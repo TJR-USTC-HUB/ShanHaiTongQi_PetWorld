@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "tsx scripts/run-tests.ts",
     "test:watch": "vitest",
     "e2e": "playwright test",
     "db:migrate": "prisma migrate dev",
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@prisma/client": "6.17.1",
+    "dotenv": "16.4.7",
     "lucide-react": "0.468.0",
     "next": "15.5.29",
     "react": "19.1.0",
