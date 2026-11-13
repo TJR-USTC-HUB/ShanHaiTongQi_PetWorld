@@ -11,7 +11,7 @@
 | 现在该做哪一步、检查点 | `docs/plan.md` |
 | 做了什么、结果如何 | `docs/progress.md`（最新的在最上面） |
 | 每张任务卡 | `docs/tasks/`（F0–F8） |
-| 给 Codex 的提示词 | `docs/codex-prompts.md` |
+| 背景流程总览、甲和乙各自的提示词 | `docs/prompts/` |
 | 设计令牌和文案语气 | `docs/spec/05-界面设计.md` |
 | 技术安全要求 | `docs/spec/06-合规与安全.md` |
 | 长期事实和约束 | `docs/memory/context.md` |

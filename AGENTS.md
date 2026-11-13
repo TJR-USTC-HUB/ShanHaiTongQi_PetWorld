@@ -34,7 +34,7 @@
 - 需要改对方拥有的文件时：不要直接改，写进 `progress.md` 的"需要甲合并"或"需要乙合并"，先用现有接口继续。F0 会一次建完方案第 7.1 节的全部表，正常情况下之后不需要再改表。
 - 每个任务包做完就 `git pull --rebase origin main`、合入 `main`、`git push`，保证 `main` 随时可运行。
 - 代码目录按方案第 7.7 节。模块之间通过领域服务函数调用，不直接读写别的模块的表。
-- 开发机是 Windows：`package.json` 的脚本要跨平台。数据库只要求 `DATABASE_URL` 可连的 PostgreSQL（Docker 或本机安装均可）。
+- 开发机有 macOS 也有 Windows：`package.json` 的脚本要跨平台。数据库只要求 `DATABASE_URL` 可连的 PostgreSQL（Docker 或本机安装均可）。
 
 ## 核心规则（违反即视为未完成）
 
