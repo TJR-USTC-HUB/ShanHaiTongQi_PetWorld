@@ -1,0 +1,6 @@
+import { sourceRefSchema, type SourceRef } from "@/lib/schemas";
+export type CarePlanTask = { id: string; title: string; instruction: string; sourceRef: SourceRef; origin: "confirmed_profile" | "general_guidance" };
+export type CarePlanDraft = { tasks: CarePlanTask[]; mode: "fake" | "real"; model?: string };
+export interface CarePlanAdapter { generate(input: { petName: string; profile: Record<string, unknown> }): Promise<CarePlanDraft>; }
+export class FakeCarePlanAdapter implements CarePlanAdapter { async generate(input: { petName: string; profile: Record<string, unknown> }): Promise<CarePlanDraft> { const hasDiet = typeof input.profile.diet === "string"; const sourceRef = sourceRefSchema.parse({ kind: hasDiet ? "pet_profile" : "general_guidance", path: "diet", displayLabel: hasDiet ? `${input.petName}的饮食习惯` : "通用照护建议" }); return { mode: "fake", tasks: [{ id: "task-feed", title: "按确认的安排喂食", instruction: hasDiet ? String(input.profile.diet) : "请按主人确认的饮食安排执行", sourceRef, origin: hasDiet ? "confirmed_profile" : "general_guidance" }, { id: "task-check", title: "记录状态变化", instruction: "完成后记录实际情况，有异常及时联系主人或兽医。", sourceRef: sourceRefSchema.parse({ kind: "general_guidance", path: "care", displayLabel: "通用照护建议" }), origin: "general_guidance" }] }; } }
+export function getCarePlanAdapter(): CarePlanAdapter { return new FakeCarePlanAdapter(); }

@@ -1,0 +1,572 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+enum PetEventType {
+  care_entry
+  service_completed
+  activity_attended
+}
+
+enum Visibility {
+  PRIVATE
+  PUBLIC
+}
+
+enum ProviderType {
+  individual
+  business
+}
+
+enum ProviderStatus {
+  pending
+  approved
+  rejected
+  suspended
+}
+
+enum ServiceRequestType {
+  home_feeding
+  boarding
+}
+
+enum ServiceRequestStatus {
+  draft
+  open
+  matched
+  booked
+  completed
+  cancelled
+}
+
+enum CarePlanStatus {
+  draft
+  confirmed
+  archived
+}
+
+enum BookingStatus {
+  pending
+  confirmed
+  in_service
+  completed
+  declined
+  cancelled
+}
+
+enum VisitStatus {
+  started
+  submitted
+}
+
+enum ServiceReportStatus {
+  draft
+  confirmed
+}
+
+enum PostVisibility {
+  public
+  friends
+  private
+}
+
+enum PetFriendStatus {
+  pending
+  accepted
+  declined
+  blocked
+}
+
+enum ActivityStatus {
+  draft
+  published
+  cancelled
+  ended
+}
+
+enum ActivityParticipationStatus {
+  joined
+  cancelled
+}
+
+enum HelpRequestStatus {
+  open
+  assigned
+  done
+  cancelled
+}
+
+enum HelpResponseStatus {
+  offered
+  selected
+  withdrawn
+}
+
+enum ConversationType {
+  direct
+  group
+  activity_group
+}
+
+enum MemberStatus {
+  active
+  left
+}
+
+enum ReportStatus {
+  open
+  reviewing
+  resolved
+  dismissed
+}
+
+enum ConsentStatus {
+  granted
+  revoked
+}
+
+model User {
+  id          String    @id @default(cuid())
+  phone       String?   @unique
+  displayName String
+  role        UserRole  @default(USER)
+  demoKey     String?   @unique
+  avatarUrl   String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  pets        Pet[]     @relation("PetOwner")
+  sessions    Session[]
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Pet {
+  id              String           @id @default(cuid())
+  ownerId         String
+  slug            String           @unique
+  name            String
+  species         String
+  birthApprox     String?
+  avatarMediaId   String?
+  profile         Json
+  publicPrefs     Json
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+  owner           User             @relation("PetOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  careEntries     CareEntry[]
+  reminders       Reminder[]
+  events          PetEvent[]
+  media           Media[]
+  serviceRequests ServiceRequest[]
+  posts           Post[]
+
+  @@index([ownerId])
+}
+
+model CareEntry {
+  id         String   @id @default(cuid())
+  petId      String
+  type       String
+  value      String?
+  unit       String?
+  note       String?
+  occurredAt DateTime
+  createdBy  String
+  createdAt  DateTime @default(now())
+  pet        Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@index([petId, occurredAt])
+}
+
+model Reminder {
+  id          String    @id @default(cuid())
+  petId       String
+  title       String
+  dueAt       DateTime
+  status      String    @default("pending")
+  completedAt DateTime?
+  createdAt   DateTime  @default(now())
+  pet         Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@index([petId, dueAt])
+}
+
+model PetEvent {
+  id         String       @id @default(cuid())
+  petId      String
+  type       PetEventType
+  refType    String
+  refId      String
+  occurredAt DateTime
+  visibility Visibility   @default(PRIVATE)
+  createdAt  DateTime     @default(now())
+  pet        Pet          @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@unique([petId, type, refType, refId])
+  @@index([petId, occurredAt])
+}
+
+model Media {
+  id            String     @id @default(cuid())
+  petId         String?
+  ownerId       String
+  storageKey    String     @unique
+  mimeType      String
+  sizeBytes     Int
+  visibility    Visibility @default(PRIVATE)
+  exifSanitized Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  pet           Pet?       @relation(fields: [petId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, visibility])
+}
+
+model ProviderProfile {
+  id                 String         @id @default(cuid())
+  userId             String?
+  type               ProviderType
+  serviceTypes       String[]
+  species            String[]
+  districts          String[]
+  priceText          String
+  bio                String
+  status             ProviderStatus @default(pending)
+  linkedPublicPetIds String[]
+  isExample          Boolean        @default(false)
+  isListed           Boolean        @default(true)
+  businessName       String?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@unique([userId, type])
+  @@index([status, isListed])
+}
+
+model ProviderApplication {
+  id           String         @id @default(cuid())
+  applicantId  String
+  profileId    String?
+  serviceTypes String[]
+  species      String[]
+  districts    String[]
+  priceText    String
+  bio          String
+  status       ProviderStatus @default(pending)
+  reviewReason String?
+  reviewedBy   String?
+  reviewedAt   DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  @@index([applicantId, status])
+}
+
+model ServiceRequest {
+  id        String               @id @default(cuid())
+  ownerId   String
+  petId     String
+  type      ServiceRequestType
+  district  String
+  startAt   DateTime
+  endAt     DateTime?
+  budgetCny Decimal?             @db.Decimal(10, 2)
+  note      String?
+  status    ServiceRequestStatus @default(draft)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+  pet       Pet                  @relation(fields: [petId], references: [id], onDelete: Cascade)
+  carePlans CarePlan[]
+  bookings  Booking[]
+
+  @@index([ownerId, status])
+}
+
+model CarePlan {
+  id          String         @id @default(cuid())
+  requestId   String
+  petId       String
+  version     Int
+  tasks       Json
+  sourceRefs  Json
+  status      CarePlanStatus @default(draft)
+  confirmedBy String?
+  confirmedAt DateTime?
+  createdAt   DateTime       @default(now())
+  request     ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@unique([requestId, version])
+  @@index([petId, status])
+}
+
+model Booking {
+  id          String         @id @default(cuid())
+  requestId   String
+  providerId  String
+  ownerId     String
+  petId       String
+  status      BookingStatus  @default(pending)
+  confirmedAt DateTime?
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  request     ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  visits      Visit[]
+  report      ServiceReport?
+  reviews     Review[]
+
+  @@index([providerId, status])
+  @@index([ownerId, status])
+}
+
+model Visit {
+  id              String      @id @default(cuid())
+  bookingId       String
+  clientRequestId String
+  status          VisitStatus @default(started)
+  startedAt       DateTime?
+  submittedAt     DateTime?
+  taskResults     Json
+  note            String?
+  mediaIds        String[]
+  createdAt       DateTime    @default(now())
+  booking         Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, clientRequestId])
+}
+
+model ServiceReport {
+  id           String              @id @default(cuid())
+  bookingId    String              @unique
+  summary      String?
+  evidenceRefs Json
+  status       ServiceReportStatus @default(draft)
+  confirmedBy  String?
+  confirmedAt  DateTime?
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+  booking      Booking             @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id           String   @id @default(cuid())
+  bookingId    String
+  authorUserId String
+  rating       Int
+  text         String?
+  createdAt    DateTime @default(now())
+  booking      Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, authorUserId])
+}
+
+model Post {
+  id           String         @id @default(cuid())
+  petId        String
+  authorUserId String
+  text         String
+  mediaIds     String[]
+  visibility   PostVisibility @default(public)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  pet          Pet            @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@index([petId, createdAt])
+}
+
+model PostComment {
+  id           String   @id @default(cuid())
+  postId       String
+  authorUserId String
+  text         String
+  createdAt    DateTime @default(now())
+
+  @@index([postId, createdAt])
+}
+
+model PostReaction {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  @@unique([postId, userId])
+}
+
+model PetFriend {
+  id          String          @id @default(cuid())
+  petIdLow    String
+  petIdHigh   String
+  requestedBy String
+  status      PetFriendStatus @default(pending)
+  acceptedAt  DateTime?
+  createdAt   DateTime        @default(now())
+
+  @@unique([petIdLow, petIdHigh])
+}
+
+model Activity {
+  id              String         @id @default(cuid())
+  hostUserId      String
+  title           String
+  description     String?
+  district        String
+  placePublicName String
+  startsAt        DateTime
+  capacity        Int
+  status          ActivityStatus @default(published)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([district, startsAt, status])
+}
+
+model ActivityParticipation {
+  id         String                      @id @default(cuid())
+  activityId String
+  userId     String
+  petId      String?
+  status     ActivityParticipationStatus @default(joined)
+  attendedAt DateTime?
+  createdAt  DateTime                    @default(now())
+
+  @@unique([activityId, userId])
+  @@index([activityId, status])
+}
+
+model HelpRequest {
+  id             String            @id @default(cuid())
+  ownerId        String
+  petId          String?
+  type           String
+  district       String
+  startsAt       DateTime?
+  description    String
+  status         HelpRequestStatus @default(open)
+  assignedUserId String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@index([district, status])
+}
+
+model HelpResponse {
+  id              String             @id @default(cuid())
+  requestId       String
+  responderUserId String
+  status          HelpResponseStatus @default(offered)
+  createdAt       DateTime           @default(now())
+
+  @@unique([requestId, responderUserId])
+}
+
+model Conversation {
+  id         String           @id @default(cuid())
+  type       ConversationType
+  activityId String?
+  title      String?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+}
+
+model ConversationMember {
+  id             String       @id @default(cuid())
+  conversationId String
+  userId         String
+  status         MemberStatus @default(active)
+  joinedAt       DateTime     @default(now())
+  leftAt         DateTime?
+
+  @@unique([conversationId, userId])
+  @@index([userId, status])
+}
+
+model ChatMessage {
+  id             String   @id @default(cuid())
+  conversationId String
+  senderId       String
+  text           String
+  createdAt      DateTime @default(now())
+
+  @@index([conversationId, createdAt])
+}
+
+model Report {
+  id         String       @id @default(cuid())
+  reporterId String
+  targetType String
+  targetId   String
+  reason     String
+  status     ReportStatus @default(open)
+  reviewedBy String?
+  reviewedAt DateTime?
+  createdAt  DateTime     @default(now())
+
+  @@index([status, createdAt])
+}
+
+model BlockRelation {
+  id        String   @id @default(cuid())
+  blockerId String
+  blockedId String
+  createdAt DateTime @default(now())
+
+  @@unique([blockerId, blockedId])
+}
+
+model Consent {
+  id        String        @id @default(cuid())
+  subjectId String
+  resource  String
+  scope     String
+  grantedBy String
+  status    ConsentStatus @default(granted)
+  revokedAt DateTime?
+  createdAt DateTime      @default(now())
+
+  @@index([subjectId, resource, status])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  actorId      String
+  action       String
+  resourceType String
+  resourceId   String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  @@index([actorId, createdAt])
+}
+
+model UsageLog {
+  id           String   @id @default(cuid())
+  userId       String?
+  feature      String
+  mode         String
+  model        String?
+  inputTokens  Int?
+  outputTokens Int?
+  costCny      Decimal? @db.Decimal(10, 6)
+  createdAt    DateTime @default(now())
+
+  @@index([feature, createdAt])
+}
