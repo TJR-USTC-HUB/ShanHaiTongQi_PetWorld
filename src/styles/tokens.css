@@ -1,0 +1,19 @@
+:root {
+  --bg: #FAF6EF;
+  --surface: #FFFFFF;
+  --brand: #E8742A;
+  --brand-strong: #B9531A;
+  --brand-soft: #FFE9D2;
+  --trust: #2E6F62;
+  --trust-soft: #E1F0EC;
+  --text: #2A2420;
+  --text-muted: #7A6F66;
+  --line: #EDE5DA;
+  --attention: #B7791F;
+  --danger: #C0392B;
+  --success: #2F8F5B;
+  --radius-card: 16px;
+  --radius-button: 12px;
+  --radius-sheet: 24px;
+  --shadow-card: 0 2px 12px rgba(42,36,32,.06);
+}
