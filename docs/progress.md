@@ -4,6 +4,18 @@
 
 ---
 
+## 2026-11-13 19:48  F0 共同基础  [完成]
+- 做了什么：在 `main` 完成 F0-甲、F0-乙；建立 Next.js App Router、TypeScript 严格模式、Tailwind、Prisma、Vitest、Playwright 基座；建立全部方案 7.1 实体、状态枚举和 7.2 唯一约束；完成服务器会话、演示身份、宠物权限、公开字段白名单、`recordPetEvent()` 幂等入口、媒体本地存储/EXIF 清理、AI fake adapter、seed、最小宠物 API；完成设计令牌、通用 UI、五项导航、方案 3.2 页面空壳、登录、建档和 390px e2e。
+- 验收结果：通过：`node --version`=`v22.23.5`、`pnpm --version`=`11.25.0`、`psql --version`=`16.16`；`petworld` 与 `petworld_test` 连接查询均返回当前库和用户；`pnpm prisma migrate dev --name init`、`pnpm db:seed`、`pnpm build`（27 个页面）通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 测试库 2 个测试通过，覆盖跨账号宠物读写拒绝、PetEvent 幂等和声明的重复业务键；`pnpm e2e` 在 390×844 下 A、B 两个测试均通过，覆盖登录→建档→刷新→五项导航。
+- 改动：`prisma/schema.prisma` 与初始迁移；`prisma/seed.ts`；`src/server/auth`、`src/server/pets`、`src/server/media`、`src/server/ai`、`src/lib/schemas`；认证、宠物、公开宠物、媒体、健康 API；UI 组件、布局、页面与 e2e；`scripts/run-tests.ts` 让测试自动使用 `DATABASE_URL_TEST`。
+- 共享接口清单：认证 `POST /api/auth/demo`、`POST /api/auth/login`、`GET /api/auth/me`、`POST /api/auth/logout`；宠物 `GET/POST /api/pets`、`GET/PATCH /api/pets/:id`；公开宠物 `GET /api/public-pets/:slug`；媒体 `POST /api/media`；健康 `GET /api/health`。领域函数：`requireCurrentUser()`、`requirePetOwner()`、`canReadPet()`、`canReadBooking()`、`canReadConversation()`、`canContact()`、`getPublicPet()`、`recordPetEvent()`、`storeImage()`、`getCarePlanAdapter()`。公开字段白名单：`id`、`slug`、`name`、`species`、按偏好返回的 `birthApprox`、`avatarUrl`、`publicBio`；不返回完整 `profile`、养护记录、地址、电话或私密媒体 URL。PetEvent 仅 `care_entry`、`service_completed`、`activity_attended`，唯一键为 `(petId,type,refType,refId)`。核心状态枚举包括 `ProviderStatus`、`BookingStatus`（`pending→confirmed→in_service→completed`，另有 `declined/cancelled`）、`CarePlanStatus`、`ActivityStatus`、`HelpRequestStatus`、`ConversationType` 等。实际依赖版本：Next 15.5.29、React 19.1.0、Prisma 6.17.1、TypeScript 5.7.2、Vitest 2.1.8、Playwright 1.55.0、sharp 0.33.5。
+- fake / 真实模型：F0 仅实现并验证 fake adapter；未运行真实模型，没有模型密钥。
+- 新成员克隆后的启动步骤：`git clone https://github.com/TJR-USTC-HUB/ShanHaiTongQi_PetWorld.git`；进入目录；复制 `.env.example` 为 `.env`（Windows 使用 `copy .env.example .env`，macOS/Linux 使用 `cp .env.example .env`）；填写 `DATABASE_URL` 与 `DATABASE_URL_TEST`，保持 `AI_MODE=fake`、`DEMO_MODE=true`；运行 `pnpm install`、`pnpm db:migrate`、`pnpm db:seed`、`pnpm dev`；检查运行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm e2e`。
+- 遗留问题：F0 只提供业务页面空壳，F1–F8 业务功能尚未开始；Next 开发服务器在 Playwright 使用 `127.0.0.1` 时会提示未来版本的 `allowedDevOrigins` 跨源警告，但当前构建和 e2e 均通过。
+- 需要甲合并 / 需要乙合并：无；当前由同一开发者在 `main` 完成 F0-甲和 F0-乙。
+- 需要决定：无。
+- commit：`a5dd4c0`（骨架）、`97948e4`（数据表与认证）、`d49ea9f`（测试库隔离与 seed）、`eba3e81`（界面基础），均已推送 `origin/main`。
+
 ## 2026-11-13（晚）  [规划] 补齐缺失文件，修正 Codex 指出的不一致  [完成]（Claude）
 - 背景：Mac 上的新仓库只解压了更新包，缺少方案原文、`05-界面设计.md`、`06-合规与安全.md` 等；Codex 另指出 5 处不一致。
 - 做了什么：提供完整包补齐文件；F8 改为"两位开发者的分支"；F0 改为一人做完再分工；仓库名改为实际的 `TJR-USTC-HUB/ShanHaiTongQi_PetWorld`；数据库说明改为本机 PostgreSQL 优先、Docker 非必需；补充约定新增第 10 节。
