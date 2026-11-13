@@ -1,3 +1,4 @@
+/* eslint-disable no-var */
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 

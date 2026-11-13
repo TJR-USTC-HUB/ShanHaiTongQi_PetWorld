@@ -12,3 +12,10 @@ export const createPetSchema = z.object({ name: z.string().trim().min(1).max(40)
 export const updatePetSchema = createPetSchema.partial();
 export function success<T>(data: T) { return { data }; }
 export function failure(code: ErrorCode, message: string) { return { error: { code, message } }; }
+
+export const petEventTypeSchema = z.enum(["care_entry", "service_completed", "activity_attended"]);
+export const bookingStatusSchema = z.enum(["pending", "confirmed", "in_service", "completed", "declined", "cancelled"]);
+export const providerStatusSchema = z.enum(["pending", "approved", "rejected", "suspended"]);
+export const activityStatusSchema = z.enum(["draft", "published", "cancelled", "ended"]);
+export const helpRequestStatusSchema = z.enum(["open", "assigned", "done", "cancelled"]);
+export const conversationTypeSchema = z.enum(["direct", "group", "activity_group"]);

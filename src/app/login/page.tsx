@@ -1,0 +1,9 @@
+"use client";
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { Button, Card, Input, StatusCard } from "@/components/ui";
+export default function LoginPage() {
+  const router = useRouter(); const [phone, setPhone] = useState(""); const [code, setCode] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
+  async function submit(path: string, body: unknown) { setBusy(true); setError(""); try { const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); const result = await response.json(); if (!response.ok) throw new Error(result.error?.message ?? "登录失败"); router.push("/onboarding"); router.refresh(); } catch (e) { setError(e instanceof Error ? e.message : "登录失败"); } finally { setBusy(false); } }
+  return <main className="auth-page"><Card className="auth-card"><div className="brand-mark">山海同栖 · PET WORLD</div><h1>让每只宠物成为自己世界的主角</h1><p>记录生活，找到值得托付的人，也认识同城宠友。</p>{error && <StatusCard type="error" title="登录没有完成" description={error} />}<div className="form-stack"><label className="form-label">手机号<Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="输入手机号" inputMode="tel" /></label><label className="form-label">验证码<Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="演示验证码 246810" /></label><Button disabled={busy || !phone || !code} onClick={() => submit("/api/auth/login", { phone, code })}>{busy ? "正在进入" : "进入山海同栖"}</Button></div><div className="divider">受控演示身份</div><p className="muted">当前为 fake 模式，演示身份只在受控环境开启。</p><div className="demo-grid">{["A", "B", "C", "ADMIN"].map((key) => <Button key={key} variant="secondary" disabled={busy} onClick={() => submit("/api/auth/demo", { demoKey: key })}>进入 {key}</Button>)}</div></Card></main>;
+}

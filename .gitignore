@@ -11,3 +11,5 @@ uploads/
 *.zip
 .DS_Store
 *.log
+
+*.tsbuildinfo
