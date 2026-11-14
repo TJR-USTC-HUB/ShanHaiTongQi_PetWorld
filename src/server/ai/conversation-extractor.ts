@@ -190,7 +190,7 @@ export function extractWithRules(input: { message: string; context: Conversation
     const source = context.sourceSpans.find((span) => span.field === field);
     if (source) { (known as Record<string, unknown>)[field] = value; sourceSpans.push(source); }
   }
-  const unsupportedService = /遛狗|寄养|洗澡|美容|写真|(?:照护|照顾|照料|喂养).{0,5}(?:狗|犬)|(?:狗|犬).{0,5}(?:上门|照护)/.test(message);
+  const unsupportedService = /遛狗|喂(?:狗|犬)|寄养|洗澡|美容|写真|(?:照护|照顾|照料|喂养).{0,5}(?:狗|犬)|(?:狗|犬).{0,5}(?:上门|照护)/.test(message);
   const intent = serviceIntent.test(message) || Object.keys(context.known).some((field) => ["serviceType", "preferredStart", "budgetCents", "serviceAddressRef"].includes(field)) || /预算|报价|服务区域|开始时间|服务时间/.test(message);
   if (unsupportedService) delete known.serviceType;
   else if (intent && (/猫|喂猫|喂(?:我的)?(?:宠物|它|这只)/.test(message) || context.pets.some((pet) => pet.species === "猫"))) {

@@ -55,6 +55,87 @@ async function bindSessionOrder(sessionId: string, ownerId: string, orderId: str
   if (result.count !== 1) throw new OrderError("FORBIDDEN", "会话不存在或不属于当前用户");
 }
 
+type ProviderProfileForMatching = {
+  id: string;
+  userId: string | null;
+  serviceTypes: string[];
+  species: string[];
+  districts: string[];
+  latitude: number | null;
+  longitude: number | null;
+  serviceRadiusM: number | null;
+};
+
+function serviceLocation(value: unknown): { latitude: number; longitude: number } | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const recordValue = value as Record<string, unknown>;
+  const nested = recordValue.serviceLocation;
+  const location = nested && typeof nested === "object" && !Array.isArray(nested) ? nested as Record<string, unknown> : recordValue;
+  const latitude = typeof location.latitude === "number" ? location.latitude : null;
+  const longitude = typeof location.longitude === "number" ? location.longitude : null;
+  return latitude !== null && longitude !== null && Number.isFinite(latitude) && Number.isFinite(longitude) ? { latitude, longitude } : null;
+}
+
+function distanceM(first: { latitude: number; longitude: number }, second: { latitude: number; longitude: number }) {
+  const radians = (value: number) => value * Math.PI / 180;
+  const latitudeDelta = radians(second.latitude - first.latitude);
+  const longitudeDelta = radians(second.longitude - first.longitude);
+  const a = Math.sin(latitudeDelta / 2) ** 2 + Math.cos(radians(first.latitude)) * Math.cos(radians(second.latitude)) * Math.sin(longitudeDelta / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function providerOffer(order: { ownerId: string; serviceType: string; district: string | null; pet: { species: string }; pricingSnapshot: Prisma.JsonValue | null; requestParsed: Prisma.JsonValue | null }, provider: ProviderProfileForMatching) {
+  if (!provider.userId || provider.serviceTypes.length && !provider.serviceTypes.includes(order.serviceType)) return null;
+  if (provider.species.length && !provider.species.includes(order.pet.species)) return null;
+  if (order.district && provider.districts.length && !provider.districts.includes(order.district)) return null;
+  const location = serviceLocation(order.pricingSnapshot) ?? serviceLocation(order.requestParsed);
+  if (!location || provider.latitude === null || provider.longitude === null || provider.serviceRadiusM === null) {
+    // Older demo orders can lack coordinates. Keep them discoverable after
+    // the district/species checks; the exact quote is resolved on acceptance.
+    return { distanceM: null, quoteCents: null };
+  }
+  const distance = Math.round(distanceM(location, { latitude: provider.latitude, longitude: provider.longitude }));
+  if (distance > provider.serviceRadiusM) return null;
+  return { distanceM: distance, quoteCents: calculateDistanceTierQuote(distance).priceCents };
+}
+
+/**
+ * Returns the task inbox for one approved sitter. Unassigned PROVIDER_PENDING
+ * orders are offers; orders already bound to this profile are the sitter's
+ * active/history records. The page consumes this domain result instead of
+ * reading another module's tables directly.
+ */
+export async function listProviderTaskOffers(providerUserId: string, db: Db = defaultPrisma) {
+  const profile = await db.providerProfile.findFirst({
+    where: { userId: providerUserId },
+    select: { id: true, userId: true, status: true, isListed: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true },
+  });
+  if (!profile || profile.status !== "approved" || !profile.isListed) return { profile, recommended: [], accepted: [], history: [] };
+  const orders = await db.order.findMany({
+    where: {
+      ownerId: { not: providerUserId },
+      OR: [
+        { providerId: null, status: "PROVIDER_PENDING" },
+        { providerId: profile.id, status: { in: ["PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS"] } },
+        { providerId: profile.id, status: { in: ["COMPLETED", "ARCHIVED"] } },
+      ],
+    },
+    orderBy: { updatedAt: "asc" },
+    select: { id: true, ownerId: true, status: true, updatedAt: true, providerId: true, priceCents: true, district: true, serviceType: true, pricingSnapshot: true, requestParsed: true, pet: { select: { name: true, species: true } } },
+  });
+  const withOffer = orders.flatMap((order) => {
+    const offer = providerOffer(order, profile);
+    if (!offer) return [];
+    return [{ id: order.id, status: order.status, updatedAt: order.updatedAt, providerId: order.providerId, priceCents: order.priceCents ?? offer.quoteCents, distanceM: offer.distanceM, district: order.district, serviceType: order.serviceType, pet: order.pet }];
+  });
+  return {
+    profile,
+    recommended: withOffer.filter((order) => order.status === "PROVIDER_PENDING"),
+    accepted: withOffer.filter((order) => ["CONFIRMED", "IN_PROGRESS"].includes(order.status)),
+    history: withOffer.filter((order) => ["COMPLETED", "ARCHIVED"].includes(order.status)).sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()).slice(0, 50),
+  };
+}
+
 export async function createPlatformOrderFromConversation(sessionId: string, ownerId: string, db: Db = defaultPrisma, requestedPetId?: string) {
   const state = await getConversationServices().readConversation(sessionId, ownerId);
   const request = requestFromState(state);
@@ -92,13 +173,19 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
   const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: { include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" } } } } }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, eventType: true, payload: true, createdAt: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
   const isOwner = order.ownerId === actorId;
-  const isProvider = Boolean(order.providerId && await db.providerProfile.findFirst({ where: { id: order.providerId, userId: actorId, status: "approved" }, select: { id: true } }));
+  const providerProfile = await db.providerProfile.findFirst({ where: { userId: actorId, status: "approved", isListed: true }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true } });
+  const assignedProvider = Boolean(order.providerId && providerProfile?.id === order.providerId);
+  const availableProvider = Boolean(providerProfile && order.status === "PROVIDER_PENDING" && (!order.providerId || order.providerId === providerProfile.id) && providerOffer(order, providerProfile));
+  const isProvider = assignedProvider || availableProvider;
   if (!isOwner && !isProvider) throw new OrderError("FORBIDDEN", "无权查看该订单");
   const providerHasAccepted = ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED", "ARCHIVED"].includes(order.status);
-  if (isProvider && providerHasAccepted) await db.auditLog.create({ data: { actorId, action: "read_order_address", resourceType: "Order", resourceId: order.id, metadata: { orderId: order.id } } });
+  if (assignedProvider && providerHasAccepted) await db.auditLog.create({ data: { actorId, action: "read_order_address", resourceType: "Order", resourceId: order.id, metadata: { orderId: order.id } } });
   const providerVisits = order.visitsV13.map((visit) => ({ ...visit, tasks: visit.tasks.map((task) => ({ ...task, evidences: task.evidences.map((evidence) => ({ id: evidence.id, evidenceRole: evidence.evidenceRole, sourceState: evidence.sourceState, duplicateFlag: evidence.duplicateFlag, receivedAt: evidence.receivedAt })), verifications: task.verifications.map((verification) => ({ id: verification.id, version: verification.version, fulfillmentState: verification.fulfillmentState, reason: verification.reason, ruleFindings: verification.ruleFindings, createdAt: verification.createdAt })), issues: task.issues.map((issue) => ({ id: issue.id, type: issue.type, status: issue.status, reason: issue.reason, resubmissionCount: issue.resubmissionCount })) })) }));
   const providerView = isProvider ? { ...order, requestRaw: null, requestParsed: null, addressRef: providerHasAccepted ? order.addressRef : null, visitsV13: providerVisits } : order;
-  return { ...providerView, viewerRole: isOwner ? "owner" as const : "provider" as const, pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species }, contracts: isOwner ? order.contracts : [], visitsV13: isOwner || order.status !== "DRAFT" ? providerView.visitsV13 : [] };
+  // The approved plan is the task preview a sitter needs before accepting.
+  // It contains no owner address, phone, or raw conversation content.
+  const visibleContracts = isOwner ? order.contracts : order.contracts.map((contract) => ({ id: contract.id, version: contract.version, approvalStatus: contract.approvalStatus, content: contract.content }));
+  return { ...providerView, viewerRole: isOwner ? "owner" as const : "provider" as const, pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species }, contracts: visibleContracts, visitsV13: isOwner || order.status !== "DRAFT" ? providerView.visitsV13 : [] };
 }
 
 export async function rateProductOrder(input: { orderId: string; actorId: string; kind: "plan" | "service"; score: number; sessionId?: string }, db: Db = defaultPrisma) {
@@ -157,13 +244,22 @@ export async function selectProductProvider(orderId: string, ownerId: string, pr
 }
 
 export async function providerAcceptProductOrder(orderId: string, providerUserId: string, db: Db = defaultPrisma, quoteCents?: number) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { species: true } }, contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
-  if (!order.providerId || !(await db.providerProfile.findFirst({ where: { id: order.providerId, userId: providerUserId, status: "approved", isListed: true }, select: { id: true } }))) throw new OrderError("FORBIDDEN", "只有被指定的服务方可以接单");
   if (order.status !== "PROVIDER_PENDING") throw new OrderError("CONFLICT", "当前订单阶段不能接单");
+  const profile = await db.providerProfile.findFirst({ where: { userId: providerUserId, status: "approved", isListed: true }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true } });
+  if (!profile || (order.providerId && order.providerId !== profile.id)) throw new OrderError("FORBIDDEN", "只有符合条件的已审核服务方可以接单");
+  const offer = providerOffer(order, profile);
+  if (!offer) throw new OrderError("CONFLICT", "该任务不在你的服务范围内");
+  if (typeof record(record(order.requestParsed).known).budgetCents === "number" && offer.quoteCents !== null && offer.quoteCents > Number(record(record(order.requestParsed).known).budgetCents)) throw new OrderError("CONFLICT", "报价高于主人预算，暂时不能接单");
   const contract = order.contracts[0];
   if (!contract) throw new OrderError("CONFLICT", "主人尚未确认协议");
-  return acceptOrderByProvider({ orderId, providerUserId, quoteCents: order.priceCents ?? quoteCents, idempotencyKey: `provider-accept:${orderId}` }, db);
+  const acceptedQuote = offer.quoteCents ?? order.priceCents ?? quoteCents;
+  if (!order.providerId) {
+    const bound = await db.order.updateMany({ where: { id: order.id, status: "PROVIDER_PENDING", providerId: null }, data: { providerId: profile.id, sitterId: providerUserId, ...(acceptedQuote === undefined ? {} : { priceCents: acceptedQuote }), ...(offer.distanceM === null ? {} : { pricingSnapshot: { ...record(order.pricingSnapshot), distanceM: offer.distanceM, quoteCents: acceptedQuote } as Prisma.InputJsonValue }) } });
+    if (bound.count !== 1) throw new OrderError("CONFLICT", "任务刚刚被其他服务方接取，请刷新任务列表");
+  }
+  return acceptOrderByProvider({ orderId, providerUserId, quoteCents: acceptedQuote, idempotencyKey: `provider-accept:${orderId}` }, db);
 }
 
 export async function createMerchantOrder(input: { merchantUserId: string; ownerId: string; petId: string; providerId: string; district?: string; requestRaw?: string; requestParsed?: Prisma.InputJsonValue }, db: Db = defaultPrisma) {

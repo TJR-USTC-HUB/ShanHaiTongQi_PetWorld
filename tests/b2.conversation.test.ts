@@ -133,6 +133,8 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const f = fixture(); const response = await f.service.respond(turn("明天帮我遛狗，预算100元。"), "owner-1");
     expect(response.unsupportedService).toBe(true); expect(response.text).toContain("暂不支持");
     expect(response.cards).toEqual([]); expect(f.services.createdPets.size).toBe(0);
+    const feedingDog = await fixture().service.respond(turn("我希望明天喂狗"), "owner-1");
+    expect(feedingDog.unsupportedService).toBe(true); expect(feedingDog.text).toContain("暂不支持"); expect(feedingDog.cards).toEqual([]);
   });
   it("streams status then validated text/cards, and never emits done after a domain failure", async () => {
     const f = fixture(); const events: ConversationStreamEvent[] = [];

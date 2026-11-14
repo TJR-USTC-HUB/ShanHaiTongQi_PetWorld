@@ -68,6 +68,17 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
   readonly kind = "prisma" as const;
   constructor(private readonly db: Db = defaultPrisma) {}
 
+  /**
+   * A conversation is shared across the owner workspace, so its authorized
+   * pet context must reflect pets added after the session was first opened.
+   * Keep request drafts and revisions intact while refreshing only the public
+   * pet fields used by the assistant.
+   */
+  private async refreshPetContext(state: ConversationState): Promise<ConversationState> {
+    const pets = await this.db.pet.findMany({ where: { ownerId: state.ownerId }, select: { id: true, name: true, species: true, profile: true }, orderBy: { createdAt: "asc" }, take: 20 });
+    return conversationStateSchema.parse({ ...state, context: { ...state.context, pets: pets.map(petContext) } });
+  }
+
   async createConversation(ownerId: string, orderId?: string): Promise<ConversationState> {
     const [owner, pets] = await Promise.all([
       this.db.user.findUnique({ where: { id: ownerId }, select: { id: true } }),
@@ -109,7 +120,7 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       where: { ownerId },
       orderBy: { updatedAt: "desc" },
     });
-    return row ? asState(row) : null;
+    return row ? this.refreshPetContext(asState(row)) : null;
   }
 
   async getOrCreateConversation(ownerId: string, orderId?: string): Promise<ConversationState> {
@@ -130,7 +141,7 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     const row = await this.db.agentSession.findUnique({ where: { id: conversationId } });
     if (!row) throw new ConversationPersistenceError("NOT_FOUND", "会话不存在");
     if (row.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权读取该会话");
-    return asState(row);
+    return this.refreshPetContext(asState(row));
   }
 
   async readConversationHistory(conversationId: string, actorId: string, limit = 100): Promise<ConversationMessage[]> {

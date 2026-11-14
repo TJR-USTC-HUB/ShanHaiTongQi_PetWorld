@@ -8,6 +8,7 @@ import {
   createOrder,
   transitionOrder,
 } from "@/server/orders/state-machine";
+import { getProductOrder, listProviderTaskOffers, providerAcceptProductOrder } from "@/server/orders/product-system";
 import { listIdentityHistory } from "@/server/identity/history";
 
 const suffix = `a3-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -17,6 +18,7 @@ let providerId = "";
 let providerUserId = "";
 let petId = "";
 let orderId = "";
+let unassignedOrderId = "";
 let applicationId = "";
 
 describe("provider registration and task history", () => {
@@ -112,9 +114,43 @@ describe("provider registration and task history", () => {
     const history = await listIdentityHistory(providerUserId, "sitter");
     expect(history.orders?.map((item) => item.id)).toContain(orderId);
   });
+
+  it("lists an unassigned matching task and lets the sitter inspect then accept it", async () => {
+    const order = await createOrder({
+      ownerId,
+      petId,
+      source: "PLATFORM_MATCHED",
+      district: "海淀区",
+      priceCents: 8_000,
+      pricingSnapshot: { serviceLocation: { latitude: 39.98, longitude: 116.3 } },
+    });
+    unassignedOrderId = order.id;
+    await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "NEEDS_INFO", idempotencyKey: `${suffix}-open-needs` });
+    await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "PLAN_REVIEW", idempotencyKey: `${suffix}-open-plan` });
+    const contract = await createCareContractVersion({
+      orderId: order.id,
+      actorId: ownerId,
+      content: { tasks: [{ code: "feed", title: "喂食", instruction: "按方案喂食", requiredEvidence: ["PHOTO"] }] },
+      contractHash: `${suffix}-open-contract`,
+    });
+    await approveCareContractVersion(contract.id, ownerId);
+    await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "PROVIDER_PENDING", idempotencyKey: `${suffix}-open-provider-pending` });
+
+    const inbox = await listProviderTaskOffers(providerUserId);
+    expect(inbox.recommended.map((item) => item.id)).toContain(order.id);
+    const preview = await getProductOrder(order.id, providerUserId);
+    expect(preview.viewerRole).toBe("provider");
+    expect(preview.addressRef).toBeNull();
+    expect(preview.contracts).toHaveLength(1);
+
+    const accepted = await providerAcceptProductOrder(order.id, providerUserId);
+    expect(accepted.order.status).toBe("CONFIRMED");
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { providerId: true, sitterId: true } }))).toMatchObject({ providerId, sitterId: providerUserId });
+  });
 });
 
 afterAll(async () => {
+  if (unassignedOrderId) await prisma.order.delete({ where: { id: unassignedOrderId } });
   if (orderId) await prisma.order.delete({ where: { id: orderId } });
   if (applicationId) await prisma.providerApplication.delete({ where: { id: applicationId } });
   if (providerId) await prisma.providerProfile.delete({ where: { id: providerId } });

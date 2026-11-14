@@ -125,6 +125,7 @@ test("主人与宠托师身份的导航和历史抽屉按当前身份过滤", as
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("对话");
   await page.getByRole("button", { name: "切换身份" }).click();
   await page.getByRole("button", { name: "宠托师" }).click();
+  await expect(page).toHaveURL(/\/sitter\/tasks$/);
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("任务");
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("进行中");
   await page.getByRole("button", { name: "历史会话" }).click();
@@ -171,4 +172,21 @@ test("主人用自然表达发布需求后会收到待确认草稿回复", async
   await expect(page.locator(".conversation-message.assistant").last()).toContainText("待确认草稿");
   await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
   await expect(page.getByText("服务类型：猫咪上门基础照护")).toBeVisible();
+});
+
+test("确认完整需求后对话页显示真实照护方案卡", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await page.getByLabel("手机号").fill(`136${String(Date.now()).slice(-8)}`);
+  await page.getByLabel("验证码").fill("246810");
+  await page.getByRole("button", { name: "进入山海同栖" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  const petResponse = await page.request.post("/api/pets", { data: { name: `规划展示猫${Date.now()}`, species: "猫" } });
+  expect(petResponse.ok()).toBeTruthy();
+  await page.goto("/assistant");
+  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("请明天9点在海淀区上门喂我的宠物，预算80元");
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
+  await page.getByRole("button", { name: "确认需求并建单" }).click();
+  await expect(page.getByRole("heading", { name: /照护方案 v1/ })).toBeVisible({ timeout: 10_000 });
 });
