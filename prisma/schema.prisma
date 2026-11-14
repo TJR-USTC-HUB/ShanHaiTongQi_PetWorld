@@ -49,6 +49,7 @@ enum ProviderStatus {
 enum ServiceRequestType {
   home_feeding
   boarding
+  CAT_HOME_VISIT
 
   @@schema("public")
 }
@@ -267,6 +268,16 @@ enum CaptureTokenStatusV13 {
   @@schema("public")
 }
 
+enum AgentInteractionStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  EXPIRED
+
+  @@schema("public")
+}
+
 model User {
   id               String            @id @default(cuid())
   phone            String?           @unique
@@ -283,6 +294,7 @@ model User {
   visitsV13        VisitV13[]        @relation("VisitSitter")
   agentSessions    AgentSession[]
   notificationsV13 NotificationV13[]
+  agentInteractions AgentInteraction[] @relation("AgentInteractionActor")
 
   @@schema("public")
 }
@@ -839,6 +851,10 @@ model Order {
   agentSessions       AgentSession[]
   verificationsV13    VerificationV13[]
   notificationsV13    NotificationV13[]
+  agentInteractions   AgentInteraction[]
+  agentToolCalls      AgentToolCall[]
+  agentRuns           AgentRun[]
+  agentContext        OrderAgentContext?
 
   @@index([ownerId, status])
   @@index([providerId, status])
@@ -1073,6 +1089,99 @@ model NotificationV13 {
 
   @@index([userId, createdAt])
   @@index([orderId, createdAt])
+  @@schema("public")
+}
+
+/// Durable interaction requested by an AI stage. The actor is the owner or
+/// sitter who must respond; the AI never receives a private value directly.
+model AgentInteraction {
+  id             String                 @id @default(cuid())
+  orderId        String
+  actorId        String
+  stage          String
+  toolName       String
+  audience       String
+  input          Json
+  status         AgentInteractionStatus @default(PENDING)
+  result         Json?
+  activeKey      String?                @unique
+  idempotencyKey String?
+  expiresAt      DateTime
+  respondedAt    DateTime?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  order          Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  actor          User                   @relation("AgentInteractionActor", fields: [actorId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, status])
+  @@index([actorId, status])
+  @@unique([orderId, idempotencyKey])
+  @@schema("public")
+}
+
+/// Append-only, redacted tool audit. Inputs and outputs are digests or safe
+/// projections; raw prompts, addresses, phones and credentials never enter it.
+model AgentToolCall {
+  id             String    @id @default(cuid())
+  orderId        String
+  runId          String?
+  stage          String
+  toolName       String
+  inputDigest    String
+  outputDigest   String?
+  inputRedacted  Json?
+  outputRedacted Json?
+  durationMs     Int?
+  isError        Boolean   @default(false)
+  degraded       Boolean   @default(false)
+  traceId        String
+  createdAt      DateTime  @default(now())
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  run            AgentRun? @relation(fields: [runId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, createdAt])
+  @@index([runId, createdAt])
+  @@schema("public")
+}
+
+/// One durable stage execution. The skill hash and memory version make an AI
+/// action reproducible without treating AI output as business truth.
+model AgentRun {
+  id               String          @id @default(cuid())
+  orderId          String
+  stage            String
+  trigger          String
+  skillVersionHash String
+  memoryVersion    Int
+  modelMode        String
+  steps            Int             @default(0)
+  degraded         Boolean         @default(false)
+  status           String
+  traceId           String
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+  order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  toolCalls        AgentToolCall[]
+
+  @@index([orderId, stage, createdAt])
+  @@schema("public")
+}
+
+/// Versioned four-part order memory. Each stage updates only its own JSON
+/// section while authoritative order, evidence and money stay in tables.
+model OrderAgentContext {
+  id           String   @id @default(cuid())
+  orderId      String   @unique
+  version      Int      @default(1)
+  intake       Json
+  plan         Json
+  verification Json
+  summary      Json
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId, version])
   @@schema("public")
 }
 

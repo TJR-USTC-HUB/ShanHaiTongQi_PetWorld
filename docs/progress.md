@@ -1,5 +1,51 @@
 # 执行日志
 
+## 2026-11-14 20:10  AI 可信服务运营官：工具、Skill 与订单工作记忆加固  [部分完成]
+- 做了什么：按粘贴任务把需求规划、逐任务核验、完成摘要统一到 `runStage(orderId, stage, trigger)`；工具注册表使用 MCP 形状定义、Zod 输入/输出校验、阶段和身份白名单；新增三个版本化 `SKILL.md`、`AgentInteraction`、`AgentRun`、`AgentToolCall`、`OrderAgentContext`，并把对话、协议、任务提交、证据、签退、报告验收接入可审计阶段触发。
+- 安全与边界：模型上下文、工作记忆和工具审计只保留授权宠物字段、区级地点和脱敏事实；详细地址、电话、门禁、原始坐标、采集凭据和密钥会被过滤。工具调用必须匹配当前订单、阶段、受众和 Skill；模型没有确认下单、验收、定价、改订单状态或扣款工具。模型失败、空输出、坏 JSON、非法工具调用最多重试一次，之后走确定性规则。
+- 可靠性：交互支持挂起、接受、拒绝、取消、过期、重复响应幂等和恢复；工作记忆初始化使用 upsert，避免并发首次创建冲突；核验结果、工单、通知、报告草稿带版本/幂等键并写订单事件；UsageLog 记录模型调用的功能、模型、token、耗时、缓存和回退原因。
+- 真实模型评测：`AI_MODE=real REAL_BUSINESS_OUTPUT=experiments/real-business-current.json pnpm exec tsx evals/real-business/run.ts` 输出 `total=13、passed=13、failed=0、realResults=8、fallbackResults=5`；未输出上游原文或密钥。5 条回退均标明原因，未计为模型直出。
+- 自动检查：`pnpm lint` 通过；`pnpm typecheck` 在 `pnpm build` 完成后通过；`pnpm test`（真实模型配置、测试数据库）本轮修复前为 `36` 个测试文件、`213` 个测试通过，新增交互和订单范围用例后待提交前重跑；`pnpm build` 通过并生成 `53` 个页面/路由；`CI=1 AI_MODE=fake DEMO_MODE=true ./node_modules/.bin/playwright test e2e/full-chain.spec.ts --reporter=line --trace=off` 输出 `1 passed、1 skipped (11.7s)`。完整 `pnpm e2e` 的真实模式在第 13 项后长时间无输出而停止，未宣称全套真实 e2e 通过。
+- 演示脚本：`AI_MODE=fake DEMO_MODE=true pnpm demo:run` 输出撮合单 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`、商家自有单 `COMPLETED + TOOL_FEE/SIMULATED`，最终 `PASS`。
+- 差异与遗留：可选 `/api/mcp` 端点未实现；`list_saved_addresses` 仍返回空并使用区级/手动地点引用；DeepSeek 当前配置不接收图片，图片内容只由客观证据规则处理；真机 HTTPS、真实定位和真实相机未验证。完整真实 e2e 仍需在没有其他测试进程时单独定位第 14 项阻塞。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：是否后续新增独立地址表和可选 MCP 端点；是否把真实模型 e2e 纳入发布门槛（当前真实模型单请求会因重试耗时，fake e2e 才是稳定全量门槛）。
+- commit：待提交。
+
+## 2026-11-14 20:50  AI 可信服务运营官：真实模型工作流加固  [部分完成]
+- 做了什么：把需求规划、逐任务核验、完成摘要统一走 `runStage(orderId, stage, trigger)`，运行时加载三个 `SKILL.md`，通过 MCP 形状工具注册表校验阶段、受众、Zod 参数/结果和规则替代路径；新增并持久化 `AgentInteraction`、`AgentRun`、`AgentToolCall`、`OrderAgentContext`，工作记忆按 intake/plan/verification/summary 累计版本且只保存脱敏投影。模型不能确认下单、验收、定价、改订单状态或扣款。
+- 安全与可靠性：模型上下文只含授权宠物字段、区级地点、协议任务/审核点和脱敏事实；详细地址、电话、门禁、原始坐标、凭据和密钥不会进入模型请求、工作记忆或 AgentToolCall。模型空输出、坏 JSON、非 `stop`、工具调用或 Zod/grounding 失败最多重试一次，仍失败走确定性规则；核验发现、工单、通知、报告草稿在落库前再次脱敏并按幂等键写订单事件。补充了工作流提示体隐私拦截测试和会话抽取重试测试。
+- 真实模型评测：`AI_MODE=real REAL_BUSINESS_OUTPUT=experiments/real-business-current.json pnpm exec tsx evals/real-business/run.ts` 输出 `total=13、passed=13、failed=0、realResults=8、fallbackResults=5`；DeepSeek 文本/工具调用只通过既有无副作用探针验证，未输出密钥。5 条回退均有明确原因，不能把规则结果计为模型直出。
+- 自动检查：`pnpm test`（测试进程继承 `.env` 的 `AI_MODE=real`，使用 `DATABASE_URL_TEST` 和仅测试手机号密钥）实跑 `36` 个测试文件、`213` 个测试通过；`pnpm lint` 退出码 `0`；`pnpm typecheck` 退出码 `0`；`pnpm build` 成功，生成 `53` 个静态页面。真实浏览器分组 `CI=1 AI_MODE=real DEMO_MODE=true ./node_modules/.bin/playwright test e2e/a2.spec.ts --reporter=line --trace=off` 为 `9 passed (24.6s)`。
+- E2E 限制：整套 `pnpm e2e` 本轮曾在另一条仍运行的 `owner-provider-mainline.spec.ts` 共享 Next/数据库进程干扰下被系统以 `137` 终止，未据此宣称全套通过；应在没有其他 Codex 线程占用 3000 端口和测试库时重跑整套。真机 HTTPS、真实定位、真实相机仍未验证。
+- 差异与遗留：可选 `/api/mcp` 端点未实现；仓库仍没有独立地址表，`list_saved_addresses` 返回空并使用区级/手动引用；DeepSeek 当前配置不接收图片，图片内容只由客观证据规则处理。阶段触发是业务提交后的可审计 best-effort 调用，订单状态机仍是唯一权威。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：是否在后续迭代新增独立地址表和可选 MCP 端点；整套 e2e 是否在停止其他并行线程后重新跑并作为发布门槛。
+- commit：待提交。
+
+## 2026-11-14 19:35  AI 可信服务运营官：工具、skill 与订单工作记忆  [完成]
+- 做了什么：把需求规划、逐任务核验、完成摘要统一到 `runStage(orderId, stage, trigger)`；阶段提示分别由 `intake-planning`、`verification`、`summary` 三个 `SKILL.md` 加载。新增 MCP 形状工具注册表（Zod 输入/输出和 JSON Schema、阶段/受众限制、规则替代路径），明确没有确认下单、验收、定价、改订单状态和扣款工具。新增 `AgentInteraction`（挂起、接受、拒绝、取消、过期、幂等）、`AgentRun`、`AgentToolCall` 和带版本的 `OrderAgentContext`，工作记忆按 intake/plan/verification/summary 分段并脱敏。
+- 做了什么：对话绑定订单后触发 intake；协议草案/确认后触发规划；任务提交和证据上传后触发 verification；签退、报告验收后触发 summary。工具处理器按真实订单、协议审核点和事实表校验：核验结果写版本化 `VerificationV13` 与 `AGENT_CHECK_FINDING_RECORDED`；报告草稿校验所有 factRefs 后写 `ReportV13` 与 `AGENT_REPORT_DRAFT_WRITTEN`。新增交互响应卡片、订单与管理员的 Agent 动作时间线，以及显式阶段重试接口。假适配器使用固定的只读剧本并经过同一注册表；模型工具调用失败、非法调用、超步数走规则路径。
+- 数据库：新增迁移 `20261114200000_agent_workflow`，开发库与测试库均已 `prisma migrate deploy`，包含 4 张工作流表及必要索引/外键。
+- 验收结果：`pnpm exec tsx evals/b1-live.ts` 真实 DeepSeek 探针通过；文本耗时 `919ms`、输入 `13`/输出 `1` token，工具调用耗时 `835ms`、输入 `319`/输出 `39` token。最终 `pnpm lint` 通过（0 errors、0 warnings）；`pnpm typecheck` 通过（退出码 0）；`pnpm test` 真实输出 `35` 个测试文件、`204` 个测试通过（15.35s）；`AI_MODE=fake DEMO_MODE=true pnpm e2e` 真实输出 `17` 个通过、`1` 个跳过（阶段补证用例按既有条件跳过，42.2s）；`pnpm build` 通过，生成 `52` 个页面/路由。`AI_MODE=fake DEMO_MODE=true pnpm demo:run` 两轮通过：撮合单 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`，商家自有单 `COMPLETED + TOOL_FEE/SIMULATED`。
+- 测试覆盖：工具元数据和阶段限制、工作记忆版本递增与敏感字段脱敏、交互去重/三种响应幂等、模型无工具调用时 JSON 动作回退、连续失败降级、真实版本化核验和报告引用校验；既有 35 个测试文件和 18 个 e2e 用例保留。
+- fake / 真实模型：真实 DeepSeek 仅做无业务副作用的文本与工具连通探针；业务全链路演示和 e2e 用 `AI_MODE=fake`/确定性规则运行。模型路径支持 DeepSeek tool calls 和不支持工具调用时的 JSON 动作回退；DeepSeek 当前配置不接收图片，图片内容仍只由客观规则和证据记录处理。
+- 差异与遗留：按提示词可选的 `/api/mcp` 端点未实现且默认关闭；仓库没有独立地址表，`list_saved_addresses` 返回空并走手动区级地点替代；交互卡片已接入对话页，任务线的相机/定位仍由既有正式接口负责，真机 HTTPS、相机和定位未验证。工作流触发是业务提交后的可审计 best-effort 调用，业务状态机始终是唯一权威。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：是否在后续迭代新增独立地址表和可选 MCP 端点；本轮未自行扩展范围。
+- commit：待提交。
+
+## 2026-11-14 19:11  AI 工作流第一段：工具、skill 与订单工作记忆  [部分完成]
+- 现状盘点：原有 `AgentSession` 只保存对话草稿，不是订单工作记忆；能力注册表已存在于 `src/lib/contracts/capabilities.ts`，协议 `checks` 与确定性核验已存在；地址只有订单的 `addressRef`/区级快照，没有独立的已存地址查询表；原有 agent 入口是 `coordinator.ts`、`llm-planner.ts` 和 `conversation.ts`，没有阶段工具注册、交互挂起或持久 AgentRun。当前 `deepseek-flash` 按配置支持工具调用，不支持图片/视觉输入；图片判断需由已配置的视觉模型承担，配置中视觉路由与 Qwen 能力仍需联调确认。
+- 做了什么：新增 `src/server/agent/tools/` MCP 形状工具注册表，包含工具名称、标题、描述、Zod 输入/输出、JSON Schema、类型、阶段、受众和拒绝替代；禁止确认下单、验收、定价、改订单状态和扣款。新增 `intake-planning`、`verification`、`summary` 三个 `SKILL.md` 及带哈希的加载器。新增 `AgentInteraction`、`AgentToolCall`、`AgentRun`、`OrderAgentContext` 表和迁移，工作记忆按 intake/plan/verification/summary 分段递增版本并脱敏保存。新增统一 `runStage(orderId, stage, trigger)`，校验阶段、参数、受众、订单范围，连续两次非法调用后走同一工具的规则降级；交互支持挂起、接受、拒绝、取消、过期和响应幂等，并新增 `/api/agent/interactions` 查询与响应接口。
+- 测试结果：新增 `tests/agent.workflow.test.ts` 4 个测试，验证工具元数据与阶段限制、工作记忆版本/脱敏、交互去重/拒绝幂等、非法调用降级与持久 AgentRun/AgentToolCall；本段专测通过（4/4）。完整检查留在提交前运行。
+- 与提示词差异：MCP 端点 `/api/mcp` 尚未实现（可选第 4 步，默认关闭）；本段 runner 已提供规则降级和交互恢复基础，但尚未把三个阶段接入所有既有订单事件，也未完成逐审核点事实摘要校验。
+- fake / 真实模型：本段工作流测试使用显式脚本化 planner，不调用外部模型；真实模型路径保留 DeepSeek 工具调用和 JSON 动作回退，待第二段接入业务事件后联调。
+- 遗留问题：待接入需求对话、任务提交、报告生成的真实触发点；待补充交互卡片 UI、拒绝后的替代动作和完整三阶段 e2e；视觉模型能力与配置需真实连通验证。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：是否把独立地址表作为下一段甲侧领域服务补齐；当前按保守做法只暴露脱敏地址工具并不向模型发送原始地址。
+- commit：待提交。
+
 ## 2026-11-14 18:53  真实模型测试与需求追问修复  [完成]
 - 做了什么：修复自然语言需求识别和结果展示。像“我希望喂猫，明天，20G”这样的表达现在进入照护需求草稿；缺服务地点、时间、预算或猫粮位置时，服务端返回明确的“还需要确认”追问，前端在需求卡展示缺项；信息齐全时显示可核对并确认的最终决策。新增 `foodLocationRef` 的授权存储与位置接口，详细地址和猫粮位置引用不会发送给模型。
 - 测试配置：`scripts/run-tests.ts` 不再强制 `AI_MODE=fake`，继承 `.env` 的 `AI_MODE`（本次实际为 `real`）并使用 `DATABASE_URL_TEST`；测试进程使用固定的仅测试手机号密钥，不读取开发密钥。真实配置检查结果为 `AI_MODE=real`、`LLM_PROVIDER=deepseek`、密钥存在，未打印密钥。
