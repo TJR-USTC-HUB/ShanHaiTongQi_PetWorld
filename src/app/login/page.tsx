@@ -6,7 +6,7 @@ export default function LoginPage() {
   const router = useRouter(); const [phone, setPhone] = useState(""); const [code, setCode] = useState(""); const [busy, setBusy] = useState(false); const [error, setError] = useState("");
   const [wechatIntent, setWechatIntent] = useState<{ id: string; status: string; launchUrl: string; demoMode: boolean; idempotencyKey: string } | null>(null);
   const [wechatStatus, setWechatStatus] = useState("");
-  async function submit(path: string, body: unknown) { setBusy(true); setError(""); try { const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); const result = await response.json(); if (!response.ok) throw new Error(result.error?.message ?? "登录失败"); router.push("/onboarding"); router.refresh(); } catch (e) { setError(e instanceof Error ? e.message : "登录失败"); } finally { setBusy(false); } }
+  async function submit(path: string, body: unknown) { setBusy(true); setError(""); try { const response = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }); const result = await response.json(); if (!response.ok) throw new Error(result.error?.message ?? "登录失败"); router.push("/assistant"); router.refresh(); } catch (e) { setError(e instanceof Error ? e.message : "登录失败"); } finally { setBusy(false); } }
   async function startWechat() {
     setBusy(true); setError(""); setWechatStatus("");
     try {
@@ -23,7 +23,7 @@ export default function LoginPage() {
     try {
       const response = await fetch(`/api/auth/wechat/intents/${encodeURIComponent(wechatIntent.id)}/consume`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ idempotencyKey: wechatIntent.idempotencyKey }) });
       const result = await response.json(); if (!response.ok) throw new Error(result.error?.message ?? "微信授权未完成");
-      router.push("/onboarding"); router.refresh();
+      router.push("/assistant"); router.refresh();
     } catch (e) { setError(e instanceof Error ? e.message : "微信授权未完成"); } finally { setBusy(false); }
   }
   useEffect(() => {

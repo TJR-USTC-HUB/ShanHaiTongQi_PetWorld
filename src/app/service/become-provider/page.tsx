@@ -1,4 +1,3 @@
-import { PageShell } from "@/components/layout/PageShell";
-import { ProviderApplicationForm } from "@/components/providers/ProviderApplicationForm";
-import Link from "next/link";
-export default function BecomeProviderPage() { return <PageShell title="成为照护者" eyebrow="资料人工审核"><Link className="text-link provider-back-link" href="/assistant">← 返回主人端</Link><ProviderApplicationForm /></PageShell>; }
+import { redirect } from "next/navigation";
+
+export default function RedirectPage() { redirect('/sitter/me'); }

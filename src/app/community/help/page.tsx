@@ -1,5 +1,3 @@
 import { redirect } from "next/navigation";
 
-export default function CommunityHelpPage() {
-  redirect("/");
-}
+export default function RedirectPage() { redirect('/assistant'); }

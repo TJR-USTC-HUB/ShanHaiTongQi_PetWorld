@@ -1,5 +1,3 @@
 import { redirect } from "next/navigation";
 
-export default function EventPage() {
-  redirect("/");
-}
+export default function RedirectPage() { redirect('/assistant'); }

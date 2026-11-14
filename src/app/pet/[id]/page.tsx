@@ -1,3 +1,3 @@
-import { PageShell } from "@/components/layout/PageShell";
-import { PetHome } from "@/components/pets/PetHome";
-export default async function PetPage({ params }: { params: Promise<{ id: string }> }) { const { id } = await params; return <PageShell><PetHome id={id} /></PageShell>; }
+import { redirect } from "next/navigation";
+
+export default function RedirectPage() { redirect('/pets'); }

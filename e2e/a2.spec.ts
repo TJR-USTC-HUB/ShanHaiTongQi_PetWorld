@@ -8,7 +8,7 @@ test("新用户在对话中确认两张宠物卡后只写入两只宠物", async
   await page.getByLabel("手机号").fill(phone);
   await page.getByLabel("验证码").fill("246810");
   await page.getByRole("button", { name: "进入山海同栖" }).click();
-  await expect(page).toHaveURL(/\/onboarding$/);
+  await expect(page).toHaveURL(/\/assistant$/);
   const created = await page.request.post("/api/conversations", { data: {} });
   expect(created.ok()).toBeTruthy();
   const conversation = (await created.json()).data.conversation as { conversationId: string };
@@ -31,8 +31,10 @@ test("两个浏览器上下文完成平台单到 CONFIRMED 并生成上门任务
   const owner = await ownerContext.newPage();
   const provider = await providerContext.newPage();
   await owner.goto("/login");
-  await owner.getByRole("button", { name: "进入 A", exact: true }).click();
-  await expect(owner).toHaveURL(/\/onboarding$/);
+  await owner.getByLabel("手机号").fill(`136${String(Date.now()).slice(-8)}`);
+  await owner.getByLabel("验证码").fill("246810");
+  await owner.getByRole("button", { name: "进入山海同栖" }).click();
+  await expect(owner).toHaveURL(/\/assistant$/);
   const petResponse = await owner.request.post("/api/pets", { data: { name: `联调猫${Date.now()}`, species: "猫", profile: { personality: "温顺", diet: "每次30克猫粮" } } });
   expect(petResponse.ok()).toBeTruthy();
   const petBody = (await petResponse.json()).data.pet as { id: string; name: string };
@@ -57,7 +59,8 @@ test("两个浏览器上下文完成平台单到 CONFIRMED 并生成上门任务
   expect(selected.ok()).toBeTruthy();
   await provider.goto("/login");
   await provider.getByRole("button", { name: "进入 C", exact: true }).click();
-  await expect(provider).toHaveURL(/\/onboarding$/);
+  await provider.request.post("/api/auth/demo", { data: { demoKey: "C" } });
+  await expect(provider).toHaveURL(/\/assistant$/);
   const accepted = await provider.request.post(`/api/orders/${orderId}/provider-accept`, { data: {} });
   expect(accepted.ok()).toBeTruthy();
   const acceptedBody = (await accepted.json()).data;
@@ -78,7 +81,8 @@ test("商家自有单由宠主确认协议后由绑定商家接单", async ({ br
   const merchant = await merchantContext.newPage();
   await owner.goto("/login");
   await owner.getByRole("button", { name: "进入 A", exact: true }).click();
-  await expect(owner).toHaveURL(/\/onboarding$/);
+  await owner.request.post("/api/auth/demo", { data: { demoKey: "A" } });
+  await expect(owner).toHaveURL(/\/assistant$/);
   const ownerUser = (await (await owner.request.get("/api/auth/me")).json()).data.user as { id: string };
   const petResponse = await owner.request.post("/api/pets", { data: { name: `自有单猫${Date.now()}`, species: "猫", profile: { personality: "亲人" } } });
   expect(petResponse.ok()).toBeTruthy();
@@ -86,7 +90,8 @@ test("商家自有单由宠主确认协议后由绑定商家接单", async ({ br
 
   await merchant.goto("/login");
   await merchant.getByRole("button", { name: "进入 C", exact: true }).click();
-  await expect(merchant).toHaveURL(/\/onboarding$/);
+  await merchant.request.post("/api/auth/demo", { data: { demoKey: "C" } });
+  await expect(merchant).toHaveURL(/\/assistant$/);
   const providersResponse = await merchant.request.get("/api/providers?type=business&serviceType=CAT_HOME_VISIT&district=海淀区&species=猫");
   expect(providersResponse.ok()).toBeTruthy();
   const provider = ((await providersResponse.json()).data.providers as Array<{ id: string; hasBookingAccount: boolean }>).find((item) => item.hasBookingAccount);
@@ -114,13 +119,14 @@ test("商家自有单由宠主确认协议后由绑定商家接单", async ({ br
 test("主人与宠托师身份的导航和历史抽屉按当前身份过滤", async ({ page }) => {
   await page.goto("/login");
   await page.getByRole("button", { name: "进入 A", exact: true }).click();
-  await expect(page).toHaveURL(/\/(?:onboarding|pet\/)/);
+  await page.request.post("/api/auth/demo", { data: { demoKey: "A" } });
+  await expect(page).toHaveURL(/\/assistant$/);
   await page.goto("/assistant");
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("对话");
   await page.getByRole("button", { name: "切换身份" }).click();
   await page.getByRole("button", { name: "宠托师" }).click();
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("任务");
-  await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("任务线");
+  await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("进行中");
   await page.getByRole("button", { name: "历史会话" }).click();
   await expect(page.getByRole("dialog", { name: "历史记录" })).toContainText(/已完成订单|还没有已完成订单/);
   await page.getByRole("button", { name: "关闭" }).click();
@@ -132,7 +138,10 @@ test("主人与宠托师身份的导航和历史抽屉按当前身份过滤", as
 test("对话编辑区固定在底部且没有外围卡片边界", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await page.getByLabel("手机号").fill(`135${String(Date.now()).slice(-8)}`);
+  await page.getByLabel("验证码").fill("246810");
+  await page.getByRole("button", { name: "进入山海同栖" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
   await page.goto("/assistant");
   const composer = page.locator(".conversation-composer");
   const bottomNav = page.locator(".bottom-nav");
@@ -152,11 +161,8 @@ test("主人用自然表达发布需求后会收到待确认草稿回复", async
   await page.getByLabel("手机号").fill(`139${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码").fill("246810");
   await page.getByRole("button", { name: "进入山海同栖" }).click();
-  await expect(page).toHaveURL(/\/onboarding$/);
-  await page.getByLabel("它的名字").fill(`需求测试猫${Date.now()}`);
-  await page.getByLabel("它是什么动物").fill("猫");
-  await page.getByRole("button", { name: "完成建档" }).click();
-  await expect(page).toHaveURL(/\/pet\//);
+  await expect(page).toHaveURL(/\/assistant$/);
+  await page.request.post("/api/pets", { data: { name: `需求测试猫${Date.now()}`, species: "猫" } });
   await page.goto("/assistant");
   await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("我需要明天中午喂我的宠物");
   await page.getByRole("button", { name: "发送" }).click();

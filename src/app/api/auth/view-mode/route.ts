@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     const input = modeSchema.parse((await request.json()).mode);
     if (input === "sitter") {
       const provider = await prisma.providerProfile.findFirst({ where: { userId: user.id }, select: { id: true, status: true } });
-      if (!provider) return jsonOk({ mode: "owner", registrationRequired: true, redirectTo: "/service/become-provider" });
+      if (!provider) return jsonOk({ mode: "owner", registrationRequired: true, redirectTo: "/sitter/me" });
     }
     const response = jsonOk({ mode: input });
     response.cookies.set(COOKIE, input, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 7 });

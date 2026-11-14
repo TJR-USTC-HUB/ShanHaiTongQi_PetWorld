@@ -11,9 +11,9 @@ const ownerNav = [
   { href: "/me", label: "我的", icon: UserRound },
 ];
 const sitterNav = [
-  { href: "/service/tasks", label: "任务", icon: HandHeart },
-  { href: "/service/orders", label: "任务线", icon: MessageCircle },
-  { href: "/me", label: "我的", icon: UserRound },
+  { href: "/sitter/tasks", label: "任务", icon: HandHeart },
+  { href: "/sitter/orders", label: "进行中", icon: MessageCircle },
+  { href: "/sitter/me", label: "我的", icon: UserRound },
 ];
 type ViewMode = "owner" | "sitter";
 type History = { sessions?: Array<{ id: string; orderId: string | null; updatedAt: string }>; orders?: Array<{ id: string; status: string; serviceType: string; pet: { name: string; species?: string }; updatedAt: string; priceCents: number | null; reportsV13: Array<{ id: string; status: string }> }> };
@@ -30,11 +30,11 @@ export function PageShell({ children, title, eyebrow }: { children: ReactNode; t
       if (!response.ok) { setRoleError(body?.error?.message ?? "暂时无法切换身份"); return; }
       if ((body as { data?: { registrationRequired?: boolean; redirectTo?: string } })?.data?.registrationRequired) {
         setRoleMenu(false);
-        window.location.assign((body as { data?: { redirectTo?: string } })?.data?.redirectTo ?? "/service/become-provider");
+        window.location.assign((body as { data?: { redirectTo?: string } })?.data?.redirectTo ?? "/sitter/me");
         return;
       }
       setMode(next); setRoleMenu(false); loadHistory(next);
-      if (next === "owner" && pathname.startsWith("/service/")) {
+      if (next === "owner" && (pathname.startsWith("/service/") || pathname.startsWith("/sitter/"))) {
         window.location.assign("/assistant");
       }
     } catch { setRoleError("网络异常，身份没有切换"); }

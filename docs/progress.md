@@ -1,5 +1,15 @@
 # 执行日志
 
+## 2026-11-14 14:16  chain: 清理旧链并统一入口  [完成]
+- 做了什么：按已确认的 V1.3 页面清单迁移宠托师入口到 `/sitter/tasks`、`/sitter/orders`、`/sitter/orders/[id]`、`/sitter/me`；旧页面统一重定向到 `/assistant`、`/pets` 或对应新入口。调用方和有效 e2e 已迁移。
+- 删除清单：删除 `/api/agent/conversations/*`、`/api/bookings/**`、`/api/service-requests/**`、`/api/care-plans/**`、`/api/service-reports/**`、`/api/reviews`；删除旧 `NewRequestForm`、`CarePlanEditor`、`ProviderBookingWorkspace`、`ServiceReportView`、`BookingView`、`PetHome`、`ProfileEditor`、`TimelineList` 组件；删除旧 `e2e/f4.spec.ts` 和 `tests/f4.service.test.ts`。数据库旧表保留。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（26 个测试文件、162 个测试）；`pnpm e2e` 通过（13 个用例，31.6s）；`pnpm build` 通过并生成 47 个路由。旧路径重定向、旧接口 404 和新宠托师入口由 e2e 覆盖。
+- fake / 真实模型：本提交未调用模型、微信或支付；仅使用现有本地 PostgreSQL 和 fake/规则流程。
+- 遗留问题：后半条链的协议核验、定位、取证、工单、报告和计费接口待提交二；新宠托师任务线页面暂为真实订单只读骨架，采集操作待提交三。真机未验证，需要 HTTPS、浏览器定位和 `getUserMedia` 权限。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。
+- commit：待提交。
+
 ## 2026-11-14 13:25  A2 对话实时进度与自然表达需求  [完成]
 - 做了什么：修复“我需要明天中午喂我的宠物”只返回泛化文字的问题；规则解析支持“喂我的宠物/喂宠物/喂它/喂这只”，单宠物会绑定 `petId`，模糊的“中午”继续保留为待确认时间。对话发送改用 SSE 流，逐步展示“读取会话和宠物档案、理解描述、提取需求、核对信息、保存草稿、生成最终回复”，完成后再追加助手最终消息和卡片；消息仍按客户端幂等键持久化。
 - 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 真实输出为 27 个测试文件、165 个测试通过；`pnpm exec playwright test e2e/a2.spec.ts --grep "自然表达发布需求" --workers=1` 真实输出为 1 个通过；`pnpm e2e` 真实输出为 14 个通过（1.1m），其中新增断言验证最终页面保留实时进度步骤和最终草稿回复；`git diff --check` 通过。
