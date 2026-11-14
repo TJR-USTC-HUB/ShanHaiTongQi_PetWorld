@@ -1,5 +1,22 @@
 # 执行日志
 
+## 2026-11-14 08:10  A2b 微信登录与支付对接层  [完成（仅假网关验证）]
+- 做了什么：读取并提交 docs/integration/微信登录与支付对接设计.md 与 target-postgresql.reference.sql；按配置交付说明把八个变量合入本地 .env（未提交密钥）。新增 integration schema 六表、V1.3 Order.paidPaymentId 一次性设置触发器、SUCCESS 事实约束兼容迁移；实现 HMAC 请求/Webhook 签名、300 秒时间窗和 nonce 防重放、服务端微信客户端及仅 DEMO_MODE=true 可用的进程内假网关；实现手机号 PKCE 登录意图、浏览器绑定 Cookie、身份映射与冲突保护；实现支付金额锁定、订单归属/状态校验、幂等、UNKNOWN、关单、支付事实、Webhook 原子入账、版本防回退、并发 Inbox 去重、异常 Outbox 和单次租约 Worker；补充登录、支付、Webhook API 与登录页演示模式文案；支持 identity.verified/updated/disabled 事件的版本保护。
+- 验收结果：1）通过：pnpm db:deploy 实际显示 10 migrations、No pending migrations；pnpm test 使用 petworld_test，9 个测试文件、26 个测试通过，覆盖固定签名、时间窗/nonce、PKCE 错 verifier、浏览器绑定、重复消费、过期意图、手机号冲突、金额重算、活跃付款（含 UNKNOWN）、订单归属、SUCCESS 事实约束、事件逆序/哈希冲突/20 次并发重复投递、事务幂等与 Outbox 租约；2）通过：支付成功只设置 Order.paidPaymentId，订单履约状态保持 CONFIRMED；3）通过：pnpm lint；4）通过：pnpm typecheck；5）通过：pnpm e2e，7 个既有 F0/F1/F3/F4 用例通过（38.6s）；6）签名固定向量测试通过。真实网关只读请求、真实登录和真实小额支付均未执行，因为交付说明明确 WECHAT_GATEWAY_BASE_URL 为空且网关尚未部署/注册，不能用占位地址冒充联调。
+- 改动：prisma/schema.prisma 增加 schemas=["public","integration"]，Prisma 6.17.1 多 schema 已稳定，无需 preview feature；新增 20261114075000_a2b_wechat_integration 和 20261114080100_a2b_success_evidence_check 两个迁移，原生 SQL 保留部分唯一索引、跨 schema 外键和 paidPaymentId trigger；.env.example 只增加变量名。
+- 共享接口清单：createAuthIntent()、getAuthIntentForBrowser()、consumeAuthIntent()、applyIdentity()、createPayment()、getPaymentStatus()、closePayment()、applyWechatPaymentEvent()、eventFromWebhook()、applyIdentityEvent()、leaseBusinessOutbox()、runBusinessOutboxOnce()；API 为 POST/GET /api/auth/wechat/intents、POST /api/auth/wechat/intents/:id/consume、POST /api/payments、GET /api/payments/:id、POST /api/payments/:id/close、POST /api/integrations/wechat/events。所有版本号接口转十进制字符串，金额为整数分；支付成功事件使用 payment.succeeded，关单使用 payment.closed，身份事件支持 identity.verified/updated/disabled。
+- 对接需求清单：需要组员提供已验收的 HTTPS 网关地址及可用时间；注册后的 projectId、keyId 与两把网关密钥的受控交付/轮换方式；已启用 channelId；returnRouteKey 取值；登记的 Webhook 地址和 H5 域名；测试小程序与商户；以及真实网关与本设计文档在路径、字段、签名、错误码上的差异。当前交付说明只给出拟定标识，未完成网关注册。
+- fake / 真实：自动化登录、支付、Webhook 均只在 DEMO_MODE=true 的假网关和本地 PostgreSQL 上验证；界面显示“演示模式：未连接真实微信服务，未发生真实授权和扣款”。未输出或提交任何密钥，手机号密文使用 AES-256-GCM，手机号检索使用独立 HMAC。
+- 新成员克隆后的启动步骤：git clone https://github.com/TJR-USTC-HUB/ShanHaiTongQi_PetWorld.git；复制 .env.example 为 .env（Windows 用 copy，macOS/Linux 用 cp）；填写 DATABASE_URL、DATABASE_URL_TEST，本地演示保持 DEMO_MODE=true、AI_MODE=fake，如需微信假网关保持 WECHAT_GATEWAY_BASE_URL 为空；运行 pnpm install、pnpm db:deploy、pnpm db:seed、pnpm dev；检查运行 pnpm lint、pnpm typecheck、pnpm test、pnpm e2e。
+- 遗留问题：真实 WechatIntegrationGateway 尚未部署/注册，故真实签名只读自检、真实登录和真实小额支付未跑；当前没有 A2b 专用 Playwright 双浏览器 UI 用例，A2b 领域验收在 Vitest 完成。登录/支付写接口沿用现有项目的 SameSite Cookie 与会话鉴权，未新增统一 Origin/CSRF 中间件。
+- 需要甲合并 / 需要乙合并：无；未修改乙拥有的 tokens、通用 UI、布局或导航。
+- 需要决定：真实网关注册后确认其实际路径、字段、签名头和错误码是否与设计一致；确认 returnRouteKey、Webhook/H5 域名、测试小程序/商户；确认历史用户/订单是否需要迁移到 integration ledger；真实网关上线后再做真机小额支付和支付异常对账。
+- 实际依赖版本：Node v22.23.5、pnpm 11.25.0、PostgreSQL 16.16、Next 15.5.29、Prisma 6.17.1、TypeScript 5.7.2、Vitest 2.1.8、Playwright 1.55.0。
+- commit：`951f871`。
+
+---
+
+
 倒序记录，最新的在最上面。只追加，不改写已有内容。格式见 `AGENTS.md`。
 
 ## 2026-11-14 14:33  B1 模型配置与工具契约  [完成]
