@@ -14,7 +14,7 @@
 - 遗留问题：F0 业务页面仍是空壳，F1–F8 尚未开始。
 - 需要甲合并 / 需要乙合并：无；当前在 `main` 直接完成。
 - 需要决定：无。
-- commit：待本次复核提交后填写。
+- commit：`154583b`（约束、helper 与测试）；本记录随后以独立提交推送。
 
 ## 2026-11-13 19:48  F0 共同基础  [完成]
 - 做了什么：在 `main` 完成 F0-甲、F0-乙；建立 Next.js App Router、TypeScript 严格模式、Tailwind、Prisma、Vitest、Playwright 基座；建立全部方案 7.1 实体、状态枚举和 7.2 唯一约束；完成服务器会话、演示身份、宠物权限、公开字段白名单、`recordPetEvent()` 幂等入口、媒体本地存储/EXIF 清理、AI fake adapter、seed、最小宠物 API；完成设计令牌、通用 UI、五项导航、方案 3.2 页面空壳、登录、建档和 390px e2e。
