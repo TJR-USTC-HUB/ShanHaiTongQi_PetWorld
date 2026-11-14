@@ -8,6 +8,7 @@ import { IntegrationError } from "@/server/integration/identity-sync";
 import { WechatGatewayError } from "@/lib/server/wechat-client";
 import { PaymentSyncError } from "@/server/integration/payment-sync";
 import { ConversationPersistenceError } from "@/server/conversation/prisma";
+import { OrderError } from "@/server/orders/state-machine";
 
 export function jsonOk<T>(data: T, init?: ResponseInit) { return NextResponse.json(success(data), init); }
 export function jsonError(code: ErrorCode, message: string, status: number) { return NextResponse.json(failure(code, message), { status }); }
@@ -24,6 +25,7 @@ export function handleError(error: unknown) {
   if (error instanceof WechatGatewayError) return jsonIntegrationError(error.code, error.message, error.status);
   if (error instanceof PaymentSyncError) return jsonIntegrationError(error.code, error.message, error.status);
   if (error instanceof ConversationPersistenceError) return jsonError(error.code, error.message, error.code === "NOT_FOUND" ? 404 : error.code === "FORBIDDEN" ? 403 : error.code === "INVALID_INPUT" ? 400 : 409);
+  if (error instanceof OrderError) return jsonError(error.code, error.message, error.status);
   if (error instanceof Error && error.message === "DEMO_MODE_REQUIRED") return jsonError("DEMO_MODE_REQUIRED", "演示身份切换未开启", 403);
   console.error(error);
   return jsonError("INTERNAL_ERROR", "服务暂时不可用", 500);
