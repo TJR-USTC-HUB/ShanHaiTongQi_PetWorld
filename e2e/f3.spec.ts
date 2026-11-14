@@ -1,0 +1,56 @@
+import { test, expect, type Page } from "@playwright/test";
+
+async function loginDemo(page: Page, key: string) {
+  await page.goto("/login");
+  await page.getByRole("button", { name: `进入 ${key}`, exact: true }).click();
+  await expect(page).toHaveURL(/\/onboarding$/);
+}
+
+test("E04：申请照护者、管理员通过后进入目录", async ({ page }) => {
+  await loginDemo(page, "B");
+  await page.goto("/service/become-provider");
+  await page.getByRole("checkbox", { name: "上门喂养" }).check();
+  await page.getByRole("textbox", { name: "价格说明（仅文字）" }).fill("F3 测试价格 88 元/次");
+  await page.getByRole("textbox", { name: "经验自述" }).fill("F3 测试经验，仅供资料人工审核。");
+  await page.getByRole("button", { name: "提交申请" }).click();
+  await expect(page.getByText("已提交，当前状态：资料人工审核。")).toBeVisible();
+
+  await loginDemo(page, "ADMIN");
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { name: "管理后台" })).toBeVisible();
+  await page.getByRole("button", { name: "通过" }).first().click();
+  await expect(page.getByText("暂无待审核资料")).toBeVisible();
+
+  await loginDemo(page, "B");
+  await page.goto("/service");
+  await expect(page.getByText("F3 测试价格 88 元/次")).toBeVisible();
+  await expect(page.getByText("资料人工审核")).toBeVisible();
+});
+
+test("E07：示例商家来源清楚，无账号商家不能预约", async ({ page }) => {
+  await loginDemo(page, "B");
+  const response = await page.request.get("/api/providers?type=business");
+  expect(response.ok()).toBeTruthy();
+  const body = await response.json();
+  const providers = body.data.providers as Array<{ id: string; businessName: string; hasBookingAccount: boolean; isExample: boolean }>;
+  const bound = providers.find((provider) => provider.businessName === "山野照护示例店");
+  const unbound = providers.find((provider) => provider.businessName === "未开通在线接单示例店");
+  expect(bound?.isExample).toBe(true);
+  expect(unbound?.isExample).toBe(true);
+  expect(bound?.hasBookingAccount).toBe(true);
+  expect(unbound?.hasBookingAccount).toBe(false);
+  if (!bound || !unbound) throw new Error("seed providers missing");
+
+  await page.goto(`/service/provider/${bound.id}`);
+  await expect(page.getByText("专业商家")).toBeVisible();
+  await expect(page.getByText("示例资料")).toBeVisible();
+  await expect(page.getByRole("link", { name: "进入预约" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /豆包/ })).toBeVisible();
+  await expect(page.getByText(/支付|付款/)).toHaveCount(0);
+
+  await page.goto(`/service/provider/${unbound.id}`);
+  await expect(page.getByText("该商家暂未开通在线接单（示例资料）").last()).toBeVisible();
+  await expect(page.getByRole("link", { name: "进入预约" })).toHaveCount(0);
+  const bookingResponse = await page.request.post("/api/bookings", { data: { providerId: unbound.id } });
+  expect(bookingResponse.status()).toBe(403);
+});

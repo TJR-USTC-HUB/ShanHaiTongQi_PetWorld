@@ -19,6 +19,19 @@ export type PublicPetView = {
   publicCareNotes: string | null;
 };
 
+export async function getPublicPetsByIds(petIds: string[], ownerId?: string): Promise<PublicPetView[]> {
+  if (!petIds.length) return [];
+  const pets = await prisma.pet.findMany({ where: { id: { in: petIds }, ...(ownerId ? { ownerId } : {}) }, select: { id: true, slug: true } });
+  const views = await Promise.all(pets.map((pet) => getPublicPet(pet.slug)));
+  return views.filter((pet): pet is PublicPetView => Boolean(pet));
+}
+
+export async function listOwnedPublicPets(ownerId: string): Promise<PublicPetView[]> {
+  const pets = await prisma.pet.findMany({ where: { ownerId }, select: { id: true, slug: true } });
+  const views = await Promise.all(pets.map((pet) => getPublicPet(pet.slug)));
+  return views.filter((pet): pet is PublicPetView => Boolean(pet));
+}
+
 /** 独立公开查询：只组装白名单 DTO，不把完整 Pet/profile 发给调用方。 */
 export async function getPublicPet(slug: string): Promise<PublicPetView | null> {
   const pet = await prisma.pet.findUnique({
