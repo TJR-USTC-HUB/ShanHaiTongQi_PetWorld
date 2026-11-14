@@ -11,17 +11,18 @@ export type LocationState = 'LOCATION_PLAUSIBLE' | 'LOCATION_UNVERIFIED' | 'LOCA
 export type BillingState = 'SIMULATED' | 'INVOICED' | 'PAID' | 'CANCELLED';
 export type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'SUBMITTED';
 export type ReportStatus = 'DRAFT' | 'READY_FOR_REVIEW' | 'ACCEPTED' | 'DISPUTED';
-export type EvidenceSourceState = 'CAMERA' | 'UPLOAD' | 'UNKNOWN';
+export type EvidenceSourceState = 'CAPTURE_FLOW_BOUND' | 'SUPPLEMENTAL_UPLOAD' | 'SOURCE_UNVERIFIED' | 'SOURCE_FLAGGED';
 export type EvidenceRole = 'BEFORE' | 'AFTER' | 'SINGLE';
 export type VerificationStatus = 'PENDING' | 'COMPLETED';
-export type ExceptionType = 'MISSING_EVIDENCE' | 'INCONSISTENT_ANSWER' | 'LOCATION_UNVERIFIED' | 'LATE_CHECKIN' | 'OTHER';
+export type ExceptionType = 'MISSING_EVIDENCE' | 'DUPLICATE_MEDIA' | 'LOCATION_CONFLICT' | 'TIME_CONFLICT' | 'PET_SAFETY_CONCERN';
 export type AgentActionState = 'REQUESTED' | 'SUCCEEDED' | 'FAILED';
 export type ServiceType = 'CAT_HOME_VISIT';
 export type CaptureTokenStatus = 'ISSUED' | 'CONSUMED' | 'EXPIRED';
+export type CheckinMethod = 'GPS' | 'MANUAL_CHECKIN';
 
 export interface SourceSpan { field: string; text: string; source: string; }
 export interface ParsedRequest { requestId: string; known: Record<string, unknown>; missingRequired: string[]; ownerQuestions: string[]; sourceSpans: SourceSpan[]; }
-export interface ContractTask { code: string; title: string; instruction: string; requiredEvidence: EvidenceRole[]; verificationQuestions?: Array<{ id: string; prompt: string; kind: 'number' | 'choice' | 'text'; options?: string[] }>; sourceRef?: string; }
+export interface ContractTask { code: string; title: string; instruction: string; requiredEvidence: EvidenceRole[]; verificationQuestions?: Array<{ id: string; prompt: string; kind: 'number' | 'choice' | 'text'; options?: string[] }>; sourceRef?: Record<string, unknown>; }
 export interface CareContractDraft { orderId: string; version: number; schemaVersion: string; tasks: ContractTask[]; contentHash: string; }
 export interface VerificationResult { taskId: string; contractVersion: number; evidenceIds: string[]; ruleFindings: string[]; fulfillmentState: FulfillmentState; reason?: string; recommendedAction?: 'REQUEST_RESUBMISSION' | 'HUMAN_REVIEW' | 'ACCEPT'; modelVersion?: string; }
 export interface ReportItem { taskId: string; evidenceIds: string[]; verificationIds: string[]; issueIds: string[]; fulfillmentState: FulfillmentState; note?: string; }
@@ -33,18 +34,18 @@ export interface IssueContext { issueId: string; orderId: string; taskId?: strin
 
 export interface OrderDomainServices {
   readOrderContext(orderId: string, actorId: string): Promise<OrderContext>;
-  saveParsedRequest(requestId: string, actorId: string, parsed: ParsedRequest): Promise<{ requestId: string }>;
-  writeContractDraft(orderId: string, actorId: string, draft: CareContractDraft): Promise<{ contractId: string; version: number }>;
+  saveParsedRequest(requestId: string, actorId: string, parsed: ParsedRequest, idempotencyKey: string): Promise<{ requestId: string }>;
+  writeContractDraft(orderId: string, actorId: string, draft: CareContractDraft, idempotencyKey: string): Promise<{ contractId: string; version: number }>;
   listCandidateProviders(orderId: string, actorId: string): Promise<Array<{ providerId: string; distanceM: number; demo: boolean }>>;
-  generateVisitAndTasks(orderId: string, actorId: string, contractVersion: number): Promise<{ visitId: string; taskIds: string[] }>;
+  generateVisitAndTasks(orderId: string, actorId: string, contractVersion: number, idempotencyKey: string): Promise<{ visitId: string; taskIds: string[] }>;
   readTask(taskId: string, actorId: string): Promise<TaskContext>;
   readEvidenceMetadata(taskId: string, actorId: string): Promise<EvidenceMetadata[]>;
   writeVerification(taskId: string, actorId: string, result: VerificationResult, idempotencyKey: string): Promise<{ verificationId: string }>;
   openIssue(input: { orderId: string; taskId?: string; type: ExceptionType; reason: string }, actorId: string, idempotencyKey: string): Promise<IssueContext>;
-  requestEvidenceFix(issueId: string, actorId: string, reason: string): Promise<{ notificationId: string }>;
-  updateIssue(issueId: string, actorId: string, status: IssueStatus, resolution?: string): Promise<IssueContext>;
-  updateTask(taskId: string, actorId: string, status: TaskStatus): Promise<TaskContext>;
-  writeReportDraft(orderId: string, actorId: string, report: ReportSnapshot): Promise<{ reportId: string; version: number }>;
+  requestEvidenceFix(issueId: string, actorId: string, reason: string, idempotencyKey: string): Promise<{ notificationId: string }>;
+  updateIssue(issueId: string, actorId: string, status: IssueStatus, resolution: string | undefined, idempotencyKey: string): Promise<IssueContext>;
+  updateTask(taskId: string, actorId: string, status: TaskStatus, idempotencyKey: string): Promise<TaskContext>;
+  writeReportDraft(orderId: string, actorId: string, report: ReportSnapshot, idempotencyKey: string): Promise<{ reportId: string; version: number }>;
   appendOrderEvent(orderId: string, actorId: string, eventType: string, payload: Record<string, unknown>, idempotencyKey: string, traceId: string): Promise<{ eventId: string }>;
 }
 

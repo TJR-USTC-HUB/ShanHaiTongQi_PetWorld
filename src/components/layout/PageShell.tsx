@@ -1,11 +1,13 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, HeartPulse, HandHeart, Users, UserRound, ChevronDown } from "lucide-react";
+import { Home, HandHeart, UserRound, ChevronDown } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 type Pet = { id: string; name: string; species: string };
-const nav = [{ href: "world", label: "世界", icon: Home }, { href: "/care", label: "养护", icon: HeartPulse }, { href: "/service", label: "服务", icon: HandHeart }, { href: "/community", label: "宠友", icon: Users }, { href: "/me", label: "我的", icon: UserRound }];
+// V1.3 only exposes the trusted-care order line. Social and daily-care
+// routes remain archived for data compatibility but have no navigation entry.
+const nav = [{ href: "world", label: "世界", icon: Home }, { href: "/service", label: "服务", icon: HandHeart }, { href: "/me", label: "我的", icon: UserRound }];
 
 export function PageShell({ children, title, eyebrow }: { children: ReactNode; title?: string; eyebrow?: string }) {
   const pathname = usePathname(); const [pets, setPets] = useState<Pet[]>([]); const [current, setCurrent] = useState<Pet | null>(null);
