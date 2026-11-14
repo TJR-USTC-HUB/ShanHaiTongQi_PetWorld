@@ -135,6 +135,23 @@ describe("B2 grounded conversation extraction", () => {
       expect(JSON.stringify(result)).not.toContain("synthetic-private-error");
     }
   });
+  it("retries one malformed model extraction before accepting a grounded result", async () => {
+    const message = "需要2030-01-03 09:00到10:00上门喂猫，预算80元。";
+    const candidate = bare(extractWithRules({ message, context }));
+    let attempts = 0;
+    const retrying: LlmAdapter = {
+      ...metadata,
+      async complete() {
+        attempts += 1;
+        return { ...metadata, content: attempts === 1 ? "{broken" : JSON.stringify(candidate), toolCalls: [], finishReason: "stop" as const };
+      },
+      async *stream() { throw new Error("not used"); },
+    };
+    const result = await extractConversation({ message, context, adapter: retrying });
+    expect(attempts).toBe(2);
+    expect(result.mode).toBe("real");
+    expect(result.request.known.budgetCents).toBe(8000);
+  });
   it("rejects model-hallucinated prices and unauthorized pet IDs", async () => {
     const message = "需要2030-01-03 09:00上门喂猫，预算80元。";
     const base = bare(extractWithRules({ message, context }));

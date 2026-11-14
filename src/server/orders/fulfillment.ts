@@ -141,7 +141,9 @@ async function openIssue(input: { orderId: string; taskId?: string; actorId?: st
   const existing = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
   if (existing && typeof existing.payload === "object" && existing.payload && "issueId" in existing.payload && typeof existing.payload.issueId === "string") return db.issueV13.findUniqueOrThrow({ where: { id: existing.payload.issueId } });
   const decision = await chooseExceptionAction({ issueType: input.type, reason: input.reason, taskId: input.taskId, usage: { orderId: input.orderId, userId: input.actorId } });
-  const humanReview = decision.action === "HUMAN_REVIEW";
+  // A denied location has no coordinate to re-submit against.  It must go to
+  // manual confirmation instead of being presented as a normal evidence fix.
+  const humanReview = decision.action === "HUMAN_REVIEW" || (input.type === "LOCATION_CONFLICT" && /未验证|拒绝|人工确认/.test(input.reason));
   const issue = await db.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, severity: humanReview ? "HIGH" : input.severity ?? "MEDIUM", reason: decision.instruction, status: humanReview ? "HUMAN_REVIEW" : "WAITING_RESUBMISSION" } });
   await appendOrderEvent({ orderId: input.orderId, actorId: input.actorId, eventType: "ISSUE_OPENED", payload: { issueId: issue.id, taskId: input.taskId, type: input.type, reason: decision.instruction, action: decision.action, modelMode: decision.mode }, idempotencyKey: input.idempotencyKey }, db);
   const order = await db.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { ownerId: true } });
@@ -313,7 +315,8 @@ export async function acceptFulfillmentReport(reportId: string, ownerId: string,
 export async function getLatestFulfillmentReport(orderId: string, actorId: string, db: Db = defaultPrisma) {
   const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
   if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
-  return db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } });
+  const accepted = await db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } });
+  return accepted ?? db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } });
 }
 
 /** Read the report and every record it references for an authorised order
@@ -322,8 +325,9 @@ export async function getLatestFulfillmentReport(orderId: string, actorId: strin
 export async function getFulfillmentReportDetails(orderId: string, actorId: string, db: Db = defaultPrisma) {
   const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
   if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
-  const [report, tasks, billing] = await Promise.all([
+  const [latestReport, acceptedReport, tasks, billing] = await Promise.all([
     db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } }),
+    db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
     db.taskV13.findMany({
       where: { orderId }, orderBy: { sequenceNo: "asc" },
       select: {
@@ -335,7 +339,10 @@ export async function getFulfillmentReportDetails(orderId: string, actorId: stri
     }),
     db.billingEntryV13.findMany({ where: { orderId }, orderBy: { createdAt: "asc" }, select: { id: true, feeType: true, grossAmountCents: true, platformFeeCents: true, state: true, createdAt: true } }),
   ]);
-  return { report, tasks, billing };
+  // A summary workflow may create a newer draft after the owner has already
+  // accepted a report. Keep the accepted result visible as the authoritative
+  // read model so the page cannot ask for a second acceptance.
+  return { report: acceptedReport ?? latestReport, tasks, billing };
 }
 
 export async function getEvidenceForActor(evidenceId: string, actorId: string, db: Db = defaultPrisma) {

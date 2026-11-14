@@ -160,6 +160,18 @@ export function createConversationService(options: {
         reportProgress?.("正在保存待确认草稿");
         await services.saveConversation(next, actorId, state.revision, `dialogue-turn:${input.conversationId}:${input.messageId}`, parsed);
       } catch { throw new Error("CONVERSATION_SAVE_FAILED"); }
+      // Once a conversation is bound to an order, let the durable workflow
+      // runner inspect this turn.  The runner is best effort here: a model or
+      // telemetry outage must never discard the already-saved conversation.
+      if (next.orderId) {
+        try {
+          const { triggerWorkflowStage } = await import("./workflow-runner");
+          await triggerWorkflowStage({ orderId: next.orderId, stage: "intake-planning", trigger: "conversation-message", actorId });
+        } catch {
+          // The order and conversation remain authoritative; the next turn or
+          // an explicit stage trigger can retry the AI run.
+        }
+      }
       reportProgress?.("正在生成最终回复");
       return conversationResponseSchema.parse({ conversationId: input.conversationId, revision: next.revision, mode: result.mode,
         text: redactAgentText(text), cards, ...(question ? { question } : {}), unsupportedService: result.unsupportedService,

@@ -60,10 +60,19 @@ export function redactAgentValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(redactAgentValue);
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => !/^(address|addressRef|homeAddress|phone|phoneNumber|door|doorCode|password|apiKey|secret|token|lat|lng|latitude|longitude|objectKey|originalObjectKey|previewObjectKey)$/i.test(key))
+      .filter(([key]) => !/^(address|addressRef|homeAddress|serviceAddress|detailedAddress|rawAddress|phone|phoneNumber|door|doorCode|password|apiKey|secret|token|captureToken|csrf|verifier|lat|lng|latitude|longitude|coordinates|coordinate|coords|position|location|rawLocation|rawCoordinates|serviceLocation|geo|objectKey|originalObjectKey|previewObjectKey)$/i.test(key))
       .map(([key, item]) => [key, redactAgentValue(item)]));
   }
   return value;
+}
+
+/**
+ * Text that is safe to persist in an agent finding, issue or notification.
+ * The model is never an authority for private data, so this helper is also
+ * used on values that originated from a model before they reach the database.
+ */
+export function redactAgentTextForStorage(value: unknown, maxLength = 500): string {
+  return redactAgentText(String(value ?? "")).slice(0, maxLength);
 }
 
 export function createAgentCoordinator(options: {

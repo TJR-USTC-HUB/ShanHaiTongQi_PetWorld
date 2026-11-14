@@ -41,7 +41,7 @@ export type LlmLimits = {
   maxModelCallsPerOrder: number;
   dailyModelCalls: number;
 };
-export type LlmMetadata = { mode: "fake" | "real"; provider: LlmProvider; model: string; supportsImages: boolean; fallbackReason?: string };
+export type LlmMetadata = { mode: "fake" | "real"; provider: LlmProvider; model: string; supportsImages: boolean; supportsToolCalls?: boolean; supportsVision?: boolean; fallbackReason?: string };
 export type LlmUsage = { inputTokens?: number; outputTokens?: number };
 export type LlmCompletion = LlmMetadata & {
   content: string | null;
@@ -163,7 +163,14 @@ export function createLlmAdapter(options: {
   const provider = selected as LlmProvider;
   const settings = config.providers[provider];
   const visionRoute = purpose === "vision" ? config.purposes.vision : undefined;
-  const metadata: LlmMetadata = { mode: "real", provider, model: visionRoute?.model ?? settings.model, supportsImages: visionRoute?.supports_images ?? settings.supports_images };
+  const metadata: LlmMetadata = {
+    mode: "real",
+    provider,
+    model: visionRoute?.model ?? settings.model,
+    supportsImages: visionRoute?.supports_images ?? settings.supports_images,
+    supportsToolCalls: Boolean(settings.supports_tool_calls),
+    supportsVision: Boolean(visionRoute?.supports_images ?? settings.supports_vision),
+  };
   const apiKey = env[settings.key_env]?.trim();
   if (env.AI_MODE === "fake" || !apiKey) return fakeAdapter({ ...metadata, model: "fake", fallbackReason: env.AI_MODE === "fake" ? "AI_MODE_FAKE" : "MISSING_API_KEY" });
   const secrets = Object.values(config.providers).map((p) => env[p.key_env]?.trim()).filter((value): value is string => Boolean(value));
