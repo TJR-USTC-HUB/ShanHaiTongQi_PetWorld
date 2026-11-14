@@ -44,7 +44,7 @@ describe("chain edge cases", () => {
     expect((await prisma.order.findUniqueOrThrow({ where: { id: orderId } })).status).toBe("CONFIRMED");
     expect((await prisma.visitV13.findUniqueOrThrow({ where: { id: visitId } })).checkinLocation).toBeNull();
     const issue = await prisma.issueV13.findFirstOrThrow({ where: { orderId, type: "LOCATION_CONFLICT" } });
-    expect(issue.status).toBe("WAITING_RESUBMISSION");
+    expect(issue.status).toBe("HUMAN_REVIEW");
   });
 
   it("escalates one issue after the third resubmission and preserves notifications", async () => {

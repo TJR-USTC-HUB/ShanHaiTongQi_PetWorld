@@ -58,8 +58,10 @@ test("两个浏览器上下文完成平台单到 CONFIRMED 并生成上门任务
   const selected = await owner.request.post(`/api/orders/${orderId}/select-provider`, { data: { providerId: candidates[0].providerId } });
   expect(selected.ok()).toBeTruthy();
   await provider.goto("/login");
-  await provider.getByRole("button", { name: "进入 C", exact: true }).click();
-  await provider.request.post("/api/auth/demo", { data: { demoKey: "C" } });
+  await Promise.all([
+    provider.waitForResponse((response) => response.url().endsWith("/api/auth/demo") && response.request().method() === "POST"),
+    provider.getByRole("button", { name: "进入 C", exact: true }).click(),
+  ]);
   await expect(provider).toHaveURL(/\/assistant$/);
   const accepted = await provider.request.post(`/api/orders/${orderId}/provider-accept`, { data: {} });
   expect(accepted.ok()).toBeTruthy();
@@ -198,6 +200,22 @@ test("主人用自然表达发布需求后会收到待确认草稿回复", async
   await expect(page.locator(".conversation-message.assistant").last()).toContainText("待确认草稿");
   await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
   await expect(page.getByText("服务类型：猫咪上门基础照护")).toBeVisible();
+});
+
+test("需求表达不完整时展示最终追问和缺项决策", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await page.getByLabel("手机号").fill(`138${String(Date.now()).slice(-8)}`);
+  await page.getByLabel("验证码").fill("246810");
+  await page.getByRole("button", { name: "进入山海同栖" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await page.request.post("/api/pets", { data: { name: `追问猫${Date.now()}`, species: "猫", profile: { diet: "每次20克猫粮" } } });
+  await page.goto("/assistant");
+  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("我希望喂猫，明天，20G");
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect(page.locator(".conversation-message.assistant").last()).toContainText("还需要确认", { timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
+  await expect(page.locator(".clarification-box")).toContainText("服务地点");
 });
 
 test("确认完整需求后对话页显示真实照护方案卡", async ({ page }) => {

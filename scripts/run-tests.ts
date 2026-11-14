@@ -23,6 +23,9 @@ const env = {
 if (!env.DATABASE_URL) { console.error("DATABASE_URL_TEST 未配置"); process.exit(1); }
 const migration = run("prisma/build/index.js", ["migrate", "deploy"], env);
 if (migration !== 0) process.exit(migration);
-// Standard test runs are deterministic and must never spend a developer's
-// real model quota. Real-model business evaluation is explicit via evals/.
-process.exit(run("vitest/vitest.mjs", ["run"], { ...env, AI_MODE: "fake", VITEST: "true" }));
+// Keep the configured model mode for business tests. With AI_MODE=real and a
+// configured provider key, tests exercise the real model; without a key the
+// adapter still reports its explicit rule fallback rather than pretending a
+// model ran. Individual unit tests may inject a local adapter when testing
+// validation and failure handling.
+process.exit(run("vitest/vitest.mjs", ["run", "--testTimeout=30000"], { ...env, AI_MODE: process.env.AI_MODE?.trim() || "real", VITEST: "true" }));

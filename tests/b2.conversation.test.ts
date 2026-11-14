@@ -98,6 +98,19 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     expect(request?.data.missingRequired).toContain("preferredStart");
     expect(response.text).toContain("待确认草稿");
   });
+  it("returns an explicit decision and asks for the next missing service fact", async () => {
+    const f = fixture({ context: { referenceTime: "2030-01-01T08:00:00+08:00", pets: [{ petId: "pet-1", name: "奶糖", species: "猫" }], known: {}, sourceSpans: [] } });
+    const response = await f.service.respond(turn("我希望喂猫，明天，20G"), "owner-1");
+    const request = response.cards.find((card) => card.kind === "REQUEST_CONFIRM");
+    expect(request?.kind).toBe("REQUEST_CONFIRM");
+    if (request?.kind !== "REQUEST_CONFIRM") throw new Error("Expected request draft");
+    expect(request.data.missingRequired).toContain("serviceAddressRef");
+    expect(request.data.missingRequired).toContain("preferredStart");
+    expect(request.data.missingRequired).toContain("foodLocationRef");
+    expect(request.data.ownerQuestions[0]).toContain("服务地点");
+    expect(response.text).toContain("还需要确认");
+    expect(response.text).toContain("服务地点");
+  });
   it("keeps one anonymous cat draft through name, diet and no-taboo short answers", async () => {
     const f = fixture();
     let response = await f.service.respond(turn("我有一只猫"), "owner-1");

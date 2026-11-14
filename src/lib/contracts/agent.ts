@@ -109,6 +109,8 @@ export const requestKnownFieldsSchema = z.object({
   preferredEnd: z.string().datetime({ offset: true }).optional(),
   district: text.optional(),
   serviceAddressRef: id.optional(),
+  /** Opaque server-issued reference for where the owner keeps the agreed food. */
+  foodLocationRef: id.optional(),
   durationMinutes: z.number().int().positive().optional(),
   budgetCents: z.number().int().nonnegative().optional(),
   feedingAmountG: z.number().positive().optional(),

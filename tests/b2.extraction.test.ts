@@ -36,6 +36,12 @@ describe("B2 grounded conversation extraction", () => {
     expect(result.request.known).toMatchObject({ serviceType: "CAT_HOME_VISIT", petId: "pet-1" });
     expect(result.request.known).not.toHaveProperty("preferredStart");
   });
+  it("recognizes hopeful feeding language as a service request and leaves missing facts unknown", () => {
+    const result = extractWithRules({ message: "我希望喂猫，明天，20G", context });
+    expect(result.request.known).toMatchObject({ serviceType: "CAT_HOME_VISIT", feedingAmountG: 20 });
+    expect(result.request.known).not.toHaveProperty("preferredStart");
+    expect(result.request.known).not.toHaveProperty("serviceAddressRef");
+  });
   it("resolves only explicit relative dates and clock times against the reference time", () => {
     const result = extractWithRules({ message: "明天下午3点到4点上门喂猫，预算80元。", context });
     expect(result.request.known).toMatchObject({ preferredStart: "2026-11-15T15:00:00+08:00", preferredEnd: "2026-11-15T16:00:00+08:00", durationMinutes: 60 });

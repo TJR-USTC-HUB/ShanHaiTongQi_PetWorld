@@ -19,8 +19,9 @@ const petQuestions = {
   careNotes: "还有哪些照护注意事项？没有也可以直接说明。",
 } as const;
 const requestQuestions = {
-  serviceAddressRef: "请在确认卡上选择服务地点。", preferredStart: "你希望哪天、几点开始服务？",
+  serviceAddressRef: "请在确认卡上选择服务地点（至少确认到区）。", preferredStart: "你希望哪天、几点开始服务？",
   budgetCents: "请确认本次服务的预算或报价。", petId: "这次要照护哪只已确认的猫？",
+  foodLocationRef: "猫粮放在哪里？请在地址授权后补充一个给宠托师看的取粮位置。",
   durationMinutes: "本次服务预计需要多长时间？", serviceType: "请确认需要猫咪上门基础照护服务。",
 } as const;
 type ProgressReporter = (message: string) => void;
@@ -56,7 +57,7 @@ function missingPetFields(draft: PetConversationDraft): string[] {
   return Object.keys(petQuestions).filter((key) => !draft.fields[key as keyof typeof petQuestions]);
 }
 export function requestMissingFields(known: RequestConversationDraft["known"]): string[] {
-  const missing = Object.keys(requestQuestions).filter((key) => key !== "durationMinutes" && known[key as keyof typeof known] === undefined);
+  const missing = Object.keys(requestQuestions).filter((key) => key !== "durationMinutes" && (key !== "foodLocationRef" || known.feedingAmountG !== undefined) && known[key as keyof typeof known] === undefined);
   if (known.durationMinutes === undefined && known.preferredEnd === undefined) missing.push("durationMinutes");
   return missing;
 }
@@ -148,7 +149,7 @@ export function createConversationService(options: {
         }
       }
       const text = result.unsupportedService ? "目前只支持猫咪上门基础照护，暂不支持遛狗等其他服务。"
-        : `${cards.length ? "已整理为待确认草稿，确认卡片前不会保存宠物档案。" : "我会根据你明确提供的信息继续整理。"}${changed.some((draft) => draft.fields.healthNotes) ? "健康信息只记录你的原话，不提供诊断或用药建议。" : ""}${question ?? "请核对并逐张确认已提供的信息。"}`;
+        : `${cards.length ? "已整理为待确认草稿，确认卡片前不会保存宠物档案。" : "我会根据你明确提供的信息继续整理。"}${changed.some((draft) => draft.fields.healthNotes) ? "健康信息只记录你的原话，不提供诊断或用药建议。" : ""}${question ? `还需要确认：${question}` : "信息已齐全，请核对并确认这张需求卡，之后我会生成照护方案。"}`;
       const next: ConversationState = { ...state, revision: state.revision + 1, petDrafts: drafts, ...(requestDraft ? { requestDraft } : {}), ...(activePetDraftId ? { activePetDraftId } : {}) };
       // A saves the conversation and its pre-authorized request draft in one transaction.
       try {

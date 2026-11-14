@@ -207,9 +207,9 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
 
   /** Persist a server-issued location reference after the owner confirms it.
    * Raw addresses and coordinates never enter the model conversation. */
-  async setServiceLocation(input: { conversationId: string; actorId: string; serviceAddressRef: string; district?: string }): Promise<ConversationState> {
+  async setServiceLocation(input: { conversationId: string; actorId: string; serviceAddressRef: string; foodLocationRef?: string; district?: string }): Promise<ConversationState> {
     const current = await this.readConversation(input.conversationId, input.actorId);
-    const known = { ...current.context.known, serviceAddressRef: input.serviceAddressRef, ...(input.district ? { district: input.district } : {}) };
+    const known = { ...current.context.known, serviceAddressRef: input.serviceAddressRef, ...(input.foodLocationRef ? { foodLocationRef: input.foodLocationRef } : {}), ...(input.district ? { district: input.district } : {}) };
     const context = conversationContextSchema.parse({ ...current.context, known, serviceAddressRef: input.serviceAddressRef });
     const requestDraft = current.requestDraft ? {
       ...current.requestDraft,
