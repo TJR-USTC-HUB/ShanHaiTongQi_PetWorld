@@ -1,11 +1,18 @@
 import "dotenv/config";
 import { spawnSync } from "node:child_process";
+import { createRequire } from "node:module";
 import path from "node:path";
 
-const bin = (name: string) => path.join(process.cwd(), "node_modules", ".bin", process.platform === "win32" ? `${name}.cmd` : name);
+const resolve = createRequire(path.join(process.cwd(), "package.json")).resolve;
+function run(entry: string, args: string[], env: NodeJS.ProcessEnv) {
+  const result = spawnSync(process.execPath, [resolve(entry), ...args], { env, stdio: "inherit" });
+  if (result.error) console.error(result.error);
+  if (result.signal) console.error(`Test subprocess terminated by signal ${result.signal}`);
+  return result.status ?? 1;
+}
+
 const env = { ...process.env, DATABASE_URL: process.env.DATABASE_URL_TEST };
 if (!env.DATABASE_URL) { console.error("DATABASE_URL_TEST 未配置"); process.exit(1); }
-const migration = spawnSync(bin("prisma"), ["migrate", "deploy"], { env, stdio: "inherit" });
-if (migration.status !== 0) process.exit(migration.status ?? 1);
-const tests = spawnSync(bin("vitest"), ["run"], { env: { ...process.env, VITEST: "true" }, stdio: "inherit" });
-process.exit(tests.status ?? 1);
+const migration = run("prisma/build/index.js", ["migrate", "deploy"], env);
+if (migration !== 0) process.exit(migration);
+process.exit(run("vitest/vitest.mjs", ["run"], { ...process.env, VITEST: "true" }));

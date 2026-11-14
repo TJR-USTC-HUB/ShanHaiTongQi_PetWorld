@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-11-14 13:54  F0/F4 测试脚本跨平台修复  [完成]
+- 原因与原始错误：Windows、Node `v24.18.0` 下，原脚本直接 `spawnSync()` 启动 `.cmd`，第一处错误为 `Error: spawnSync C:\AI\怀客松\ShanHaiTongQi_PetWorld\node_modules\.bin\prisma.cmd EINVAL`；`status` 和 `signal` 都是 `null`，但脚本没有打印 `error`，因而只显示生命周期失败。已确认 `.env` 中 `DATABASE_URL_TEST` 被读取，且不同于开发库。
+- 逐步诊断：将迁移进程的 `DATABASE_URL` 指向独立测试库后，手动执行 `pnpm exec prisma migrate deploy` 成功，测试库共 4 个迁移；再以 `VITEST=true` 执行 `pnpm exec vitest run`，4 个文件、10 个测试通过。未复现 Node 24 与当前依赖的运行兼容错误。
+- 最小改动：`scripts/run-tests.ts` 用 `createRequire().resolve()` 定位 Prisma/Vitest 的已安装 JavaScript CLI，以 `process.execPath` 启动，避开平台启动器与 shell；保留测试库隔离，并打印子进程启动错误或终止信号。`playwright.config.ts` 仅增加 `timeout: 90_000`，保持原有单 worker 和断言。
+- F4 超时诊断：Terra 高窗口运行 `pnpm exec playwright test e2e/f4.spec.ts --workers=1 --timeout=120000 --trace=on`，1 个测试通过，用例 28.8s、Playwright 总计 36.7s；trace 显示全链路完成，未复现固定卡死，末帧为预约详情的“正在加载预约”。最后一步只断言 URL，未据此声称详情内容已加载；此前 30 秒失败的原始动作被 finally 中的关闭错误遮住，无法仅由本次成功 trace 精确还原。
+- 完整验收：实际运行 `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e` 全部通过；Vitest 4 个文件、10 个测试通过，测试库无待执行迁移；Playwright 7 个测试通过（1.3m），其中 F4 为 33.5s，确实超过原 30 秒上限，采用 90 秒用例上限保留本机运行余量。
+- 范围：只改测试启动脚本、Playwright 超时和本记录；没有业务、数据库结构或依赖版本变更。附件 V1.3 仅作背景了解，未据此扩展开发范围。
+- fake / 真实模型：`AI_MODE=fake`、`DEMO_MODE=true`；未运行真实模型。
+- 遗留问题：本轮实机验证为 Windows、Node 24.18.0；macOS/Linux 未在本轮实机运行。仍有 Prisma package.json 配置弃用、Vite CJS 与 Next allowedDevOrigins 等既有提示。
+- 需要甲合并 / 需要乙合并：无；本次由用户明确授权最小修改甲维护的测试文件，并提交、同步到 main。
+- 需要决定：无。
+- commit：本记录随 `fix: 测试脚本跨平台` 提交。
+
 ## 2026-11-14 05:11  F4 服务履约  [完成]
 - 做了什么：完成可信照护主链的需求、AI 照护方案、匹配、预约、授权、签到、现场照片、报告、完成事件和评价；方案任务支持逐条编辑后确认，确认版本写入预约快照，后续档案修改不影响执行版本。照护者只能在已接受订单后读取授权上下文，地址/门禁/电话按勾选范围返回并写 `AuditLog`；报告确认前宠主不可见，完成订单与 `service_completed` 事件在同一事务中写入，时间线可回到预约详情/报告。
 - 验收结果：1）E03 通过：F4 E2E 生成 fake 方案引用奶糖实际饮食，出处链接指向该宠物档案；2）E05 通过：两个浏览器上下文完成 A 提需求→逐条改方案并确认→预约演示照护者 C→C 接受→开始履约→签到→上传照片→勾选任务/备注→生成并修改报告→确认→A 查看；3）E06 通过：完成后时间线出现服务完成事件并可点回预约，A 可评价，非订单用户及重复评价被拒绝；4）通过：状态机合法/非法跳转、预约重复提交、重复签到/到访提交、重复报告、重复完成事件均有测试；5）通过：不存在或不属于该宠物的 `sourceRef` 降级为待确认通用建议，不保留错误出处；6）通过：接受前照护者读不到上下文，接受后只返回授权字段，无关账号读不到预约报告/照片；7）仅 fake：当前无模型密钥，未运行真实模型适配器。

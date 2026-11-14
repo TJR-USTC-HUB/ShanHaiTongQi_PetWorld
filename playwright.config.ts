@@ -2,6 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  timeout: 90_000,
   fullyParallel: false,
   // Demo identities share one database; serial workers keep cross-flow seed
   // state deterministic while each F4 test still uses two browser contexts.
