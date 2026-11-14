@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 import { getPetCareContext, getPublicPet } from "@/server/pets/world";
+import { requirePetOwner } from "@/server/pets/permissions";
 
 const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let ownerId = "";
@@ -24,6 +25,7 @@ describe("F1 public/private pet views", () => {
     expect(await getPetCareContext(petId, otherUserId)).toBeNull();
     expect(await getPetCareContext(petId, null)).toBeNull();
     expect(await getPetCareContext("another-pet-id", ownerId)).toBeNull();
+    await expect(requirePetOwner(otherUserId, petId)).rejects.toMatchObject({ code: "FORBIDDEN" });
   });
 
   it("uses a separate public whitelist and immediately revokes the old slug", async () => {

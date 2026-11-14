@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { jsonOk, jsonError, handleError } from "@/app/api/_utils";
+import { jsonOk, handleError } from "@/app/api/_utils";
 import { requireCurrentUser } from "@/server/auth/session";
 import { requirePetOwner } from "@/server/pets/permissions";
 import { prisma } from "@/server/db";

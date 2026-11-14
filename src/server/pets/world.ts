@@ -21,7 +21,10 @@ export type PublicPetView = {
 
 /** 独立公开查询：只组装白名单 DTO，不把完整 Pet/profile 发给调用方。 */
 export async function getPublicPet(slug: string): Promise<PublicPetView | null> {
-  const pet = await prisma.pet.findUnique({ where: { slug } });
+  const pet = await prisma.pet.findUnique({
+    where: { slug },
+    select: { id: true, slug: true, name: true, species: true, birthApprox: true, profile: true, publicPrefs: true },
+  });
   if (!pet) return null;
   const prefs = asRecord(pet.publicPrefs);
   if (prefs.isPublic !== true) return null;

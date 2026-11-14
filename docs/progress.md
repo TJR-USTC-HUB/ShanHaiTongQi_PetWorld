@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-11-14 03:40  F1 宠物世界  [完成]
+- 做了什么：完成宠物档案编辑、独立公开宠物页、宠物世界首页、PetEvent 时间线和多宠切换；公开页在服务端调用 `getPublicPet()`，只组装白名单 DTO，撤回公开后旧 slug 立即失效；档案 PATCH 和时间线 API 均校验宠物主人权限。
+- 验收结果：1）通过：F1 e2e 建档成功，F1 单元测试验证 `requirePetOwner()` 拒绝另一账号；2）通过：换用其他 `petId` 时 `getPetCareContext()` 返回 `null`，写入守卫返回 `FORBIDDEN`；3）通过：公开 DTO 只含白名单字段，未登录 e2e 可见勾选字段，撤回后公开页显示“这只宠物暂未公开”；4）通过：e2e 创建两只宠物，第二只档案内容不出现在第一只，切换 URL 使用第二只 `petId`；5）通过：e2e 建档→编辑性格/饮食/照护须知→设置公开→退出登录访问公开页。
+- 命令与输出：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（2 个测试文件、4 个测试，测试库无待执行迁移）；`pnpm exec playwright test e2e/f1.spec.ts` 通过（2 个测试）；全量 `pnpm e2e` 在页面实现前已通过 3 个测试，页面改动后的全量结果待最终提交前复跑。
+- 改动：`src/server/pets/world.ts` 增加显式查询字段并提供 `getPublicPet()`、`getPetCareContext()`、`listPetTimeline()`；新增档案和时间线 API；新增 `ProfileEditor`、`TimelineList`；更新宠物世界首页和 `/p/[slug]`；新增 `e2e/f1.spec.ts`，扩展 `tests/f1.test.ts`。
+- 共享接口清单：领域函数 `getPublicPet(slug)`、`getPetCareContext(petId, viewerUserId)`、`listPetTimeline(petId, viewerUserId)`、`requirePetOwner(userId, petId)`；API `GET/PATCH /api/pets/:id/profile`、`GET /api/pets/:id/timeline`、`GET /api/public-pets/:slug`；公开字段白名单为 `id`、`slug`、`name`、`species`、按偏好返回的 `birthApprox`、`avatarUrl`、`publicBio`、`publicPersonality`、`publicDiet`、`publicCareNotes`；PetEvent 仅 `care_entry`、`service_completed`、`activity_attended`；共享状态枚举沿用 F0 的 `BookingStatus`、`CarePlanStatus`、`ActivityStatus`、`HelpRequestStatus`、`ConversationType` 等；实际依赖版本：Node `v22.23.5`、pnpm `11.25.0`、PostgreSQL `16.16`、Next `15.5.29`、Prisma `6.17.1`、TypeScript `5.7.2`、Vitest `2.1.8`、Playwright `1.55.0`。
+- 新成员克隆后的启动步骤：`git clone https://github.com/TJR-USTC-HUB/ShanHaiTongQi_PetWorld.git`；进入目录；macOS/Linux 执行 `cp .env.example .env`，Windows 执行 `copy .env.example .env`；填写 `DATABASE_URL` 和 `DATABASE_URL_TEST`，保持 `AI_MODE=fake`、`DEMO_MODE=true`；运行 `pnpm install`、`pnpm db:migrate`、`pnpm db:seed`、`pnpm dev`；检查运行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm e2e`。
+- fake / 真实模型：F1 未调用模型；演示身份和浏览器验收在 `DEMO_MODE=true`、无模型密钥的 fake 环境运行，未运行真实模型。
+- 遗留问题：F2 养护记录与提醒仍由乙负责；页面使用 F0 已有通用组件和布局，未改乙拥有的 tokens、UI、布局、导航文件。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。
+- commit：共享函数先行合入 `main` 为 `cf82cc5`；页面代码和本记录随本次 F1 提交推送。
+
 ## 2026-11-14 02:22  F0 测试覆盖复核  [完成]
 - 做了什么：逐条复核 F0 验收第 4、5、6 项；保留原有 2 个 Vitest 测试和 2 个 Playwright e2e。补上宠友 ID 对规范化 helper `createPetFriend()`，补上 direct 私信用户对的规范化字段与唯一约束，并增加 `ensureDirectConversation()`，防止 A/B 反向创建第二个私信会话。
 - 覆盖结果：第 4 项通过，B 读取 A 的宠物返回 `false`，B 修改 A 的宠物抛出 `FORBIDDEN`；第 5 项通过，测试重复插入 `ProviderProfile(userId,type)`、规范化 `PetFriend` ID 对（含反向输入）、`ActivityParticipation(activityId,userId)`、`ConversationMember(conversationId,userId)`、direct 私信用户对、`HelpResponse(requestId,responderUserId)`、`Visit(bookingId,clientRequestId)`、`Review(bookingId,authorUserId)` 均返回 Prisma `P2002`；第 6 项通过，同一 `(petId,type,refType,refId)` 两次调用 `recordPetEvent()` 返回同一 ID，数据库只有一条。
