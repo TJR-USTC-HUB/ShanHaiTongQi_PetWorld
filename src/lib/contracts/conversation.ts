@@ -76,6 +76,10 @@ export type ConversationStreamEvent =
 /** A owns persistence and authenticated ownership. B never accesses the underlying tables. */
 export interface ConversationDomainServices extends Pick<OrderDomainServices, "saveParsedRequest"> {
   readRequestForParsing(requestId: string, actorId: string): Promise<{ requestId: string; orderId: string; rawText: string; context: ConversationContext }>;
+  /** Returns the owner's latest unified conversation, or null when none exists. */
+  readLatestConversation(ownerId: string): Promise<ConversationState | null>;
+  /** Reopens the owner's unified conversation, creating one only when none exists. */
+  getOrCreateConversation(ownerId: string, orderId?: string): Promise<ConversationState>;
   readConversation(conversationId: string, actorId: string): Promise<ConversationState>;
   /** Atomically compare revision and save state plus its optional bound request draft. Never partially commit. */
   saveConversation(state: ConversationState, actorId: string, expectedRevision: number, idempotencyKey: string, parsedRequest?: ParsedRequest): Promise<void>;

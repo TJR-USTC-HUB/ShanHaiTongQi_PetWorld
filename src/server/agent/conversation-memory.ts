@@ -21,6 +21,31 @@ export class MemoryConversationDomainServices implements ConversationDomainServi
     return state;
   }
   async readConversation(conversationId: string, actorId: string): Promise<ConversationState> { return structuredClone(this.owned(conversationId, actorId)); }
+  private createConversation(ownerId: string, orderId?: string): ConversationState {
+    const state = conversationStateSchema.parse({
+      conversationId: `conversation-${randomUUID()}`,
+      ownerId,
+      revision: 0,
+      context: conversationContextSchema.parse({ referenceTime: new Date().toISOString(), pets: [], known: {}, sourceSpans: [] }),
+      petDrafts: [],
+      ...(orderId ? { orderId } : {}),
+    });
+    this.conversations.set(state.conversationId, state);
+    return structuredClone(state);
+  }
+  async readLatestConversation(ownerId: string): Promise<ConversationState | null> {
+    const owned = [...this.conversations.values()].filter((state) => state.ownerId === ownerId);
+    const unbound = owned.filter((state) => !state.orderId);
+    const candidate = (unbound.length ? unbound : owned).at(-1);
+    return candidate ? structuredClone(candidate) : null;
+  }
+  async getOrCreateConversation(ownerId: string, orderId?: string): Promise<ConversationState> {
+    const existing = orderId
+      ? [...this.conversations.values()].find((state) => state.ownerId === ownerId && state.orderId === orderId)
+      : await this.readLatestConversation(ownerId);
+    if (existing) return structuredClone(existing);
+    return this.createConversation(ownerId, orderId);
+  }
   async readRequestForParsing(requestId: string, actorId: string) {
     const request = this.requestInputs.get(requestId);
     if (!request || request.ownerId !== actorId) throw new Error("REQUEST_FORBIDDEN");

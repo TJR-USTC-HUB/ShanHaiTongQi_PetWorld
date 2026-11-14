@@ -9,6 +9,18 @@ afterEach(async () => {
 });
 
 describe("durable conversation domain port", () => {
+  it("reopens one owner conversation instead of creating a session per page or pet", async () => {
+    const user = await prisma.user.create({ data: { displayName: "统一会话测试用户" } });
+    createdUsers.push(user.id);
+    const domain = new PrismaConversationDomainServices();
+    const first = await domain.getOrCreateConversation(user.id);
+    const second = await domain.getOrCreateConversation(user.id);
+    const latest = await domain.readLatestConversation(user.id);
+    expect(second.conversationId).toBe(first.conversationId);
+    expect(latest?.conversationId).toBe(first.conversationId);
+    expect(await prisma.agentSession.count({ where: { ownerId: user.id } })).toBe(1);
+  });
+
   it("authorizes profile context with a private-field allow-list and persists history", async () => {
     const user = await prisma.user.create({ data: { displayName: "对话测试用户" } });
     createdUsers.push(user.id);

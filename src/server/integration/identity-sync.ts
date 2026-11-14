@@ -26,7 +26,11 @@ export function generateAuthSecrets() {
 }
 
 export function authCookieOptions(expiresAt: Date) {
-  return { httpOnly: true, sameSite: "lax" as const, secure: true, expires: expiresAt, path: "/" };
+  // Secure cookies are required in production, but browsers silently drop them
+  // on the local HTTP dev server. Keep the binding/verifier cookies usable for
+  // the fake gateway and local integration flow while retaining HTTPS-only
+  // transport in deployed environments.
+  return { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", expires: expiresAt, path: "/" };
 }
 
 export async function createAuthIntent(input?: { returnRouteKey?: string }) {

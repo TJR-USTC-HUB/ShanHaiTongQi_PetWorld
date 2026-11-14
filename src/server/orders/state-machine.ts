@@ -68,13 +68,17 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
   if (order.ownerId !== actorId) throw new OrderError("FORBIDDEN", "只有宠主可以查看候选服务方");
   const location = locationFromJson(order.pricingSnapshot) ?? locationFromJson(order.requestParsed);
   if (!location) return [];
-  const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true } });
+  const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true } });
   return providers
     .filter((provider) => provider.serviceTypes.includes(order.serviceType) && provider.species.includes(order.pet.species) && (!order.district || provider.districts.includes(order.district)))
-    .map((provider) => provider.latitude === null || provider.longitude === null || provider.serviceRadiusM === null ? null : { providerId: provider.id, distanceM: Math.round(haversineDistanceM(location, { latitude: provider.latitude, longitude: provider.longitude })), demo: provider.demoFlag, radiusM: provider.serviceRadiusM })
-    .filter((candidate): candidate is { providerId: string; distanceM: number; demo: boolean; radiusM: number } => Boolean(candidate && candidate.distanceM <= candidate.radiusM))
-    .sort((first, second) => first.distanceM - second.distanceM)
-    .map(({ providerId, distanceM, demo }) => ({ providerId, distanceM, demo }));
+    .flatMap((provider) => {
+      if (provider.latitude === null || provider.longitude === null || provider.serviceRadiusM === null) return [];
+      const distanceM = Math.round(haversineDistanceM(location, { latitude: provider.latitude, longitude: provider.longitude }));
+      if (distanceM > provider.serviceRadiusM) return [];
+      const quote = calculateDistanceTierQuote(distanceM);
+      return [{ providerId: provider.id, distanceM, demo: provider.demoFlag, providerName: provider.businessName, providerType: provider.type, priceText: provider.priceText, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM }];
+    })
+    .sort((first, second) => first.distanceM - second.distanceM);
 }
 
 type CreateOrderInput = {

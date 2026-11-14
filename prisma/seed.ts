@@ -10,8 +10,8 @@ async function main() {
   const b = await upsertDemo("B", "演示用户 B");
   const c = await upsertDemo("C", "演示用户 C");
   await upsertDemo("ADMIN", "演示管理员", UserRole.ADMIN);
-  const milk = await prisma.pet.upsert({ where: { slug: "naitang-demo" }, update: { ownerId: a.id }, create: { ownerId: a.id, slug: "naitang-demo", name: "奶糖", species: "猫", birthApprox: "2022", profile: { bio: "怕生，熟悉后很亲人", diet: "早晚各一次，每次按主人确认的份量", careNotes: "进门后先安静适应" }, publicPrefs: { isPublic: true, showAvatar: true, showBio: true, showBirthApprox: false } } });
-  const tuanzi = await prisma.pet.upsert({ where: { slug: "tuanzi-demo" }, update: { ownerId: b.id }, create: { ownerId: b.id, slug: "tuanzi-demo", name: "团子", species: "猫", birthApprox: "2021", profile: { bio: "温和的同城伙伴" }, publicPrefs: { isPublic: true, showAvatar: true, showBio: true } } });
+  const milk = await prisma.pet.upsert({ where: { slug: "naitang-demo" }, update: { ownerId: a.id, publicPrefs: { isPublic: true, showAvatar: true, showBio: true, showBirthApprox: false } }, create: { ownerId: a.id, slug: "naitang-demo", name: "奶糖", species: "猫", birthApprox: "2022", profile: { bio: "怕生，熟悉后很亲人", diet: "早晚各一次，每次按主人确认的份量", careNotes: "进门后先安静适应" }, publicPrefs: { isPublic: true, showAvatar: true, showBio: true, showBirthApprox: false } } });
+  const tuanzi = await prisma.pet.upsert({ where: { slug: "tuanzi-demo" }, update: { ownerId: b.id, publicPrefs: { isPublic: true, showAvatar: true, showBio: true } }, create: { ownerId: b.id, slug: "tuanzi-demo", name: "团子", species: "猫", birthApprox: "2021", profile: { bio: "温和的同城伙伴" }, publicPrefs: { isPublic: true, showAvatar: true, showBio: true } } });
   // V1.3 seed has exactly two test cats: 奶糖 (怕生、定量喂食) and 团子 (普通)。
   // Remove the pre-V1.3 dog fixture when seeding an existing local database.
   await prisma.pet.deleteMany({ where: { slug: "doubao-demo" } });

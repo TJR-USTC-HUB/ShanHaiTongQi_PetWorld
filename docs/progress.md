@@ -1,5 +1,17 @@
 # 执行日志
 
+## 2026-11-14  A2 线稿结构、主人统一会话与订单入口  [完成]
+- 做了什么：按 `docs/design/wireframe.html` 调整 `PageShell` 为“顶栏—可滚动主体—底部功能栏”的纵向布局，移除顶部当前宠物头像、名称和数量，主人顶栏统一显示“小栖 · 照护管家”；身份切换失败时显示后端错误。主人对话页先读取已有会话和历史，只有没有会话时才创建，宠物草稿和需求草稿继续由同一主人会话承载，不按宠物拆聊天。
+- 主链入口：`/service?orderId=...` 现在读取后端候选服务方，展示距离、距离阶梯报价和示例标记，选择后真实调用 `select-provider` 并回订单；宠托师任务列表包含 `PROVIDER_PENDING`，订单页可接受订单生成 Visit/Task、记录“我出发了”和进入 `IN_PROGRESS`，任务线只展示后端真实任务状态。未接入 V1.3 一次性采集凭据的证据上传按钮，避免伪造成功。
+- 微信：本地/测试 HTTP 的授权绑定 Cookie 在非 production 使用 `secure=false`，生产保持 `secure=true`；登录页已有微信手机号登录和 fake 网关演示提示，未连接真实微信网关。
+- 改动：`PageShell`/全局布局、统一会话 API 与持久化端口、候选服务方 DTO/页面、V1.3 provider transition API、seed 公开宠物标记、微信 Cookie 配置及 2 个 Cookie 测试；补充会话复用测试。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 真实输出为 26 个测试文件、161 个测试通过，测试库迁移无待执行项；`pnpm e2e` 真实输出为 11 个通过（56.6s）；`pnpm build` 生成 48 个页面并通过。期间首次 E07 因旧 seed 的团子公开标记缺失失败，修正 seed 后单独 `e2e/f3.spec.ts` 2 个通过，最终全量 11 个通过。
+- fake / 真实模型：单元测试中的 AI 和微信均使用 fake/规则；本轮没有连接真实微信网关，也没有把 DeepSeek 结果作为验收依据。当前 V1.3 provider 任务线的照片/定位证据采集接口仍未启用。
+- 遗留问题：V1.3 任务证据还需一次性采集凭据、上传接口和审核结果落表；页面仍保留 F4 旧 Booking 履约入口，需后续统一到 V1.3 任务线。
+- 需要甲合并 / 需要乙合并：需要乙审阅并合并 `src/components/layout/PageShell.tsx`、`src/app/globals.css` 的布局与导航改动；其余无。
+- 需要决定：无。
+- commit：待提交。
+
 ## 2026-11-14  DeepSeek 真实模型联调  [完成]
 - 配置：本机 `.env` 已设置 `AI_MODE=real`、`LLM_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`；模型为 `deepseek-flash`。密钥只存在于被 `.gitignore` 忽略的 `.env`，没有写入代码、日志、评测产物或提交。
 - 连通性：`pnpm exec tsx evals/b1-live.ts` 通过，文本探测 `887ms`，无副作用工具调用 `1265ms`，均收到预期响应。

@@ -94,6 +94,38 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     return asState(row);
   }
 
+  /**
+   * Conversations are owner-scoped. The assistant page must reopen the same
+   * owner conversation instead of creating one for each pet or each mount.
+   * Prefer an unbound conversation because order-bound sessions are retained
+   * for the order timeline; fall back to the most recently updated session
+   * when an owner has no unbound session yet.
+   */
+  async readLatestConversation(ownerId: string): Promise<ConversationState | null> {
+    const row = await this.db.agentSession.findFirst({
+      where: { ownerId, orderId: null },
+      orderBy: { updatedAt: "desc" },
+    }) ?? await this.db.agentSession.findFirst({
+      where: { ownerId },
+      orderBy: { updatedAt: "desc" },
+    });
+    return row ? asState(row) : null;
+  }
+
+  async getOrCreateConversation(ownerId: string, orderId?: string): Promise<ConversationState> {
+    if (orderId) {
+      const existing = await this.db.agentSession.findFirst({
+        where: { ownerId, orderId },
+        orderBy: { updatedAt: "desc" },
+      });
+      if (existing) return asState(existing);
+    } else {
+      const latest = await this.readLatestConversation(ownerId);
+      if (latest) return latest;
+    }
+    return this.createConversation(ownerId, orderId);
+  }
+
   async readConversation(conversationId: string, actorId: string): Promise<ConversationState> {
     const row = await this.db.agentSession.findUnique({ where: { id: conversationId } });
     if (!row) throw new ConversationPersistenceError("NOT_FOUND", "会话不存在");
