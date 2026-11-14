@@ -2,6 +2,18 @@
 
 倒序记录，最新的在最上面。只追加，不改写已有内容。格式见 `AGENTS.md`。
 
+## 2026-11-14 07:00  A1 数据模型与契约  [完成]
+- 做了什么：先提交并推送 V1.3 共享契约（`ff0897b`）；新增 `Order`、`CareContractV13`、`VisitV13`、`TaskV13`、`CaptureTokenV13`、`EvidenceV13`、`IssueV13`、`OrderEventV13`、`ReportV13`、`BillingEntryV13` 及迁移；实现订单确定性状态机、状态事件审计、跨事件幂等键、协议确认与版本冻结；seed 改为两只测试猫、三位带坐标的绑定演示服务者和一个无账号目录示例；移除导航中的养护/宠友入口并更新旧 e2e 断言。
+- 验收结果：1）契约先行提交并推送，已通过；2）`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm e2e` 均通过；3）`tests/a1.order.test.ts` 覆盖完整状态链、非法跳转返回 `OrderError.status=409`、同一幂等键只产生一个事件、每次状态变化均有事件，8 条状态事件通过；4）覆盖协议确认后新版本、旧任务仍引用旧 `contractVersion`，通过。测试命令实测为 5 files / 12 tests passed，e2e 为 7 passed（38.3s）。
+- 改动：`src/lib/contracts/index.ts`；`src/server/orders/state-machine.ts`；`prisma/schema.prisma` 与 4 个迁移；`prisma/seed.ts`；`tests/a1.order.test.ts`；导航和 e2e 断言更新。金额字段使用整数分，费用默认 `SIMULATED`，事件带 `traceId`。
+- 契约变更：补齐 `EvidenceSourceState`（`CAPTURE_FLOW_BOUND`、`SUPPLEMENTAL_UPLOAD`、`SOURCE_UNVERIFIED`、`SOURCE_FLAGGED`）、五类异常、任务/报告/签到枚举；所有领域写函数签名增加 `idempotencyKey`。
+- 数据策略判断：采用新 V1.3 `Order` 链作为迁移边界，保留旧 `ServiceRequest/Booking/CarePlan` 表和数据以便兼容；原因是旧链已在赛前提交且直接原地改表会破坏已有 e2e，A2 再提供双入口适配/回填。按适配约定单列 `BillingEntryV13`，不将账单塞进报告。
+- fake / 真实模型：本轮没有模型密钥调用，单元测试和 7 条 e2e 均在现有 fake 模式下运行；未做真实模型或真机采集。
+- 遗留问题：A2 的双入口 API、候选距离匹配、服务者确认、事件驱动的领域服务实现尚未开始；旧社交/养护路由仍可直接访问但已无导航入口；物理表中的来源/工单等字段仍需在后续接口用契约校验。
+- 需要甲处理 / 需要乙处理：需要乙按 `src/lib/contracts/` 开始 B1，并在 `src/server/agent/`、`src/server/ai/` 实现解析、核验、工单和报告草稿；无须改甲的订单表。
+- 需要决定：是否在 A2 通过兼容层把既有 `ServiceRequest/Booking` 历史回填到新 `Order`，还是只对新订单使用 V1.3 表；旧路由何时改为重定向/彻底下线。
+- commit：`888ef4b`
+
 ---
 
 ## 2026-11-14 13:54  F0/F4 测试脚本跨平台修复  [完成]
