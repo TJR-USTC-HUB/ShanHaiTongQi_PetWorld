@@ -14,7 +14,9 @@ export type EvidenceInput = {
 export async function recordEvidence(input: EvidenceInput, db: Db = defaultPrisma) {
   const existing = await db.evidenceV13.findUnique({ where: { taskId_idempotencyKey: { taskId: input.taskId, idempotencyKey: input.idempotencyKey } } }).catch(() => null);
   if (existing) return existing;
-  const duplicate = await db.evidenceV13.findFirst({ where: { sha256: input.sha256 }, orderBy: { createdAt: "asc" }, select: { id: true } });
+  // A duplicate marker is meaningful within one order's evidence trail. A
+  // hash seen in another customer's order must not leak cross-order linkage.
+  const duplicate = await db.evidenceV13.findFirst({ where: { orderId: input.orderId, sha256: input.sha256 }, orderBy: { createdAt: "asc" }, select: { id: true } });
   return db.$transaction(async (tx) => {
     const row = await tx.evidenceV13.create({ data: { ...input, duplicateFlag: Boolean(duplicate), duplicateOfId: duplicate?.id ?? null } });
     if (duplicate) {

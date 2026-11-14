@@ -1,5 +1,15 @@
 # 执行日志
 
+## 2026-11-14 15:00  chain: 后半链测试与自有单演示  [完成]
+- 做了什么：新增 `tests/chain.fulfillment.test.ts` 和 `tests/chain.edge.test.ts`，覆盖核验不足/数值不一致/核验题错误/高风险观察、核验版本、重复证据标记与幂等、采集凭据拒绝、三种定位状态、拒绝定位不进 `IN_PROGRESS`、补证超过两次转人工、报告引用校验、地址授权审计、取消订单不计费和商家工具费。新增 `demo:run` 第二轮商家自有单，并修复商家订单服务地点快照、签到任务提交、签退任务提交时序、报告版本和跨任务引用校验。
+- 验收结果：`DEMO_MODE=true AI_MODE=fake APP_URL=http://localhost:3003 pnpm demo:run` 通过，首轮输出 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`（450 分），第二轮输出 `COMPLETED + TOOL_FEE/SIMULATED`（200 分），末行 `[demo] PASS: PLATFORM_MATCHED + MERCHANT_OWNED`。`pnpm lint`、`pnpm typecheck` 均通过；`pnpm test` 通过（29 个测试文件、176 个测试，14 个迁移且无待执行）。
+- 改动：增加 `VerificationV13.version`、`IssueV13.resubmissionCount`、`NotificationV13.priority` 及迁移 `20261114150000_chain_followup`；核验记录按任务递增版本并保留旧版本；高风险通知为 HIGH；重复图像只在同一订单内标记；报告验收校验引用，验收后补证生成新报告版本；商家自有单使用区级服务位置并生成工具费。
+- fake / 真实模型：演示和测试使用 `AI_MODE=fake`、确定性规则及本机 PostgreSQL；未连接真实模型、微信或支付。
+- 遗留问题：签退路由的时间守卫已有领域测试，尚未用浏览器完整覆盖；第二段页面和第三段阶段 seed、全链路 e2e 尚未开始。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。
+- commit：待提交（本提交）。
+
 ## 2026-11-14 14:39  chain: 取证核验闭环服务端  [完成]
 - 做了什么：为 V1.3 后半条链补齐真实落库服务端。新增 `VerificationV13`、`NotificationV13`、任务提交字段及迁移；实现出发/签到/签退定位状态、一次性采集凭据、站内图片上传与 SHA-256/水印、填数/答题/观察提交、确定性规则核验、版本化核验记录、缺证/定位/高风险异常工单和通知、补证重验、报告草案与主人验收、`service_completed` 宠物事件和模拟平台费用。新增正式 HTTP 接口及 `pnpm demo:run`，脚本只调用 HTTP，不直写数据库。
 - 验收结果：`DEMO_MODE=true AI_MODE=fake APP_URL=http://localhost:3002 pnpm demo:run` 通过并输出 `[demo] PASS`；真实检查点包含建档、发需求、建单、协议确认、候选报价 `3000` 分、接单、出发签到、喂食、换水缺后图生成通知、补证、签退报告、验收评分、订单 `COMPLETED` 和 `PLATFORM_COMMISSION/SIMULATED` 费用（`450` 分）。`pnpm lint` 通过（退出码 0）；`pnpm typecheck` 通过（退出码 0）；`pnpm test` 通过（27 个测试文件、166 个测试，测试库 13 个迁移且无待执行）；`pnpm e2e` 通过（13 个用例，32.1s）。

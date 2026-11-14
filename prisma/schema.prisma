@@ -968,6 +968,7 @@ model IssueV13 {
   reason               String
   resolution           Json?
   parentVerificationId String?
+  resubmissionCount    Int            @default(0)
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
   order                Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -1032,6 +1033,7 @@ model VerificationV13 {
   visitId           String
   taskId            String
   contractVersion   Int
+  version           Int                 @default(1)
   evidenceIds       String[]
   ruleFindings      Json
   fulfillmentState  FulfillmentStateV13
@@ -1045,6 +1047,7 @@ model VerificationV13 {
 
   @@index([taskId, createdAt])
   @@index([orderId, createdAt])
+  @@unique([taskId, version])
   @@schema("public")
 }
 
@@ -1054,6 +1057,7 @@ model NotificationV13 {
   orderId   String?
   issueId   String?
   type      String
+  priority  String    @default("NORMAL")
   message   String
   traceId   String
   readAt    DateTime?

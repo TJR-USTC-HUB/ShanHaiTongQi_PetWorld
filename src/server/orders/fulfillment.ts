@@ -65,6 +65,8 @@ export async function checkInVisit(input: { visitId: string; actorId: string; lo
     const existing = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: visit.orderId, idempotencyKey: key } } });
     if (existing) return { event: existing, visit: await tx.visitV13.findUniqueOrThrow({ where: { id: visit.id } }), locationState: state };
     const updated = await tx.visitV13.update({ where: { id: visit.id }, data: { checkinState: state, checkinAt: new Date(), checkinLocation: input.location?.denied ? Prisma.JsonNull : input.location as Prisma.InputJsonValue } });
+    const checkinTask = await tx.taskV13.findFirst({ where: { visitId: visit.id, code: "CHECKIN" } });
+    if (checkinTask) await tx.taskV13.update({ where: { id: checkinTask.id }, data: { status: "SUBMITTED", submittedAt: new Date(), submission: { locationState: state } } });
     const event = await tx.orderEventV13.create({ data: { orderId: visit.orderId, actorId: input.actorId, eventType: "CHECKIN_SUBMITTED", payload: { visitId: visit.id, locationState: state, location: input.location?.denied ? null : input.location }, traceId: trace(), idempotencyKey: key } });
     return { event, visit: updated, locationState: state };
   });
@@ -133,14 +135,14 @@ export async function submitTaskData(input: { taskId: string; actorId: string; a
   return { task: saved, verification: await verifyTask(task.id, input.actorId, db) };
 }
 
-async function openIssue(input: { orderId: string; taskId?: string; actorId?: string; type: string; reason: string; idempotencyKey: string; db?: Db }) {
+async function openIssue(input: { orderId: string; taskId?: string; actorId?: string; type: string; reason: string; severity?: string; priority?: string; idempotencyKey: string; db?: Db }) {
   const db = input.db ?? defaultPrisma;
   const existing = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
   if (existing && typeof existing.payload === "object" && existing.payload && "issueId" in existing.payload && typeof existing.payload.issueId === "string") return db.issueV13.findUniqueOrThrow({ where: { id: existing.payload.issueId } });
-  const issue = await db.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, reason: input.reason, status: "WAITING_RESUBMISSION" } });
+  const issue = await db.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, severity: input.severity ?? "MEDIUM", reason: input.reason, status: "WAITING_RESUBMISSION" } });
   await appendOrderEvent({ orderId: input.orderId, actorId: input.actorId, eventType: "ISSUE_OPENED", payload: { issueId: issue.id, taskId: input.taskId, type: input.type, reason: input.reason }, idempotencyKey: input.idempotencyKey }, db);
   const order = await db.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { ownerId: true } });
-  await db.notificationV13.create({ data: { userId: order.ownerId, orderId: input.orderId, issueId: issue.id, type: "EVIDENCE_FIX_REQUIRED", message: input.reason, traceId: trace() } });
+  await db.notificationV13.create({ data: { userId: order.ownerId, orderId: input.orderId, issueId: issue.id, type: input.type === "PET_SAFETY_CONCERN" ? "PET_SAFETY_CONCERN" : "EVIDENCE_FIX_REQUIRED", priority: input.priority ?? "NORMAL", message: input.reason, traceId: trace() } });
   return issue;
 }
 
@@ -159,7 +161,17 @@ export async function reportLocationIssue(input: { visitId: string; actorId: str
   });
 }
 
-export async function verifyTask(taskId: string, actorId: string, db: Db = defaultPrisma) {
+/** Check the temporal boundary before a visit can be signed out. Tasks that
+ * are part of the visit must have a submission, and none may be timestamped
+ * after the requested checkout instant. */
+export async function assertTasksReadyForCheckout(visitId: string, at = new Date(), db: Db = defaultPrisma) {
+  const tasks = await db.taskV13.findMany({ where: { visitId }, select: { code: true, submittedAt: true } });
+  const pending = tasks.filter((task) => !["CHECKIN", "CHECKOUT"].includes(task.code) && !task.submittedAt);
+  if (pending.length) throw new OrderError("CONFLICT", "签退前必须提交所有履约任务");
+  if (tasks.some((task) => task.submittedAt && task.submittedAt > at)) throw new OrderError("CONFLICT", "签退时间早于任务提交时间");
+}
+
+export async function verifyTask(taskId: string, actorId: string, db: Db = defaultPrisma, existingIssueId?: string) {
   const task = await db.taskV13.findUnique({ where: { id: taskId }, include: { visit: true, evidences: { orderBy: { createdAt: "asc" } } } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
   await providerVisit(task.visitId, actorId, db);
@@ -183,22 +195,36 @@ export async function verifyTask(taskId: string, actorId: string, db: Db = defau
   const key = `verification:${task.id}:${createHash("sha256").update(JSON.stringify({ evidenceIds: task.evidences.map((item) => item.id), submission })).digest("hex")}`;
   const prior = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: task.orderId, idempotencyKey: key } } });
   if (prior && typeof prior.payload === "object" && prior.payload && "verificationId" in prior.payload && typeof prior.payload.verificationId === "string") return db.verificationV13.findUniqueOrThrow({ where: { id: prior.payload.verificationId } });
-  const verification = await db.verificationV13.create({ data: { orderId: task.orderId, visitId: task.visitId, taskId: task.id, contractVersion: task.contractVersion, evidenceIds: task.evidences.map((item) => item.id), ruleFindings: findings, fulfillmentState: state, reason, recommendedAction: state === "EVIDENCE_SUPPORTED" ? "ACCEPT" : state === "HUMAN_REVIEW" ? "HUMAN_REVIEW" : "REQUEST_RESUBMISSION", traceId: trace() } });
+  const latest = await db.verificationV13.aggregate({ where: { taskId: task.id }, _max: { version: true } });
+  const version = (latest._max.version ?? 0) + 1;
+  const verification = await db.verificationV13.create({ data: { orderId: task.orderId, visitId: task.visitId, taskId: task.id, contractVersion: task.contractVersion, version, evidenceIds: task.evidences.map((item) => item.id), ruleFindings: findings, fulfillmentState: state, reason, recommendedAction: state === "EVIDENCE_SUPPORTED" ? "ACCEPT" : state === "HUMAN_REVIEW" ? "HUMAN_REVIEW" : "REQUEST_RESUBMISSION", traceId: trace() } });
   await db.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: state } });
   await appendOrderEvent({ orderId: task.orderId, actorId, eventType: "TASK_VERIFIED", payload: { taskId: task.id, verificationId: verification.id, fulfillmentState: state, findings }, idempotencyKey: key }, db);
-  if (state !== "EVIDENCE_SUPPORTED") await openIssue({ orderId: task.orderId, taskId: task.id, actorId, type: state === "HUMAN_REVIEW" ? "PET_SAFETY_CONCERN" : "MISSING_EVIDENCE", reason, idempotencyKey: `verification-issue:${verification.id}`, db });
+  if (state !== "EVIDENCE_SUPPORTED") {
+    if (existingIssueId) await db.issueV13.update({ where: { id: existingIssueId }, data: { status: state === "HUMAN_REVIEW" ? "HUMAN_REVIEW" : "WAITING_RESUBMISSION", severity: state === "HUMAN_REVIEW" ? "HIGH" : undefined, parentVerificationId: verification.id, resolution: Prisma.JsonNull } });
+    else await openIssue({ orderId: task.orderId, taskId: task.id, actorId, type: state === "HUMAN_REVIEW" ? "PET_SAFETY_CONCERN" : "MISSING_EVIDENCE", severity: state === "HUMAN_REVIEW" ? "HIGH" : "MEDIUM", priority: state === "HUMAN_REVIEW" ? "HIGH" : "NORMAL", reason, idempotencyKey: `verification-issue:${verification.id}`, db });
+  } else if (existingIssueId) await db.issueV13.update({ where: { id: existingIssueId }, data: { status: "RESOLVED", resolution: { verificationId: verification.id } } });
   else await db.issueV13.updateMany({ where: { taskId: task.id, status: { in: ["OPEN", "WAITING_RESUBMISSION", "RECHECKING"] } }, data: { status: "RESOLVED", resolution: { verificationId: verification.id } } });
   return verification;
 }
 
 export async function recheckIssue(issueId: string, actorId: string, db: Db = defaultPrisma) {
-  const issue = await db.issueV13.findUnique({ where: { id: issueId }, select: { id: true, orderId: true, taskId: true } });
+  const issue = await db.issueV13.findUnique({ where: { id: issueId }, select: { id: true, orderId: true, taskId: true, status: true, resubmissionCount: true } });
   if (!issue?.taskId) throw new OrderError("NOT_FOUND", "补证工单不存在");
   const order = await db.order.findUniqueOrThrow({ where: { id: issue.orderId }, select: { providerId: true } });
   const profile = await db.providerProfile.findFirst({ where: { id: order.providerId ?? "", userId: actorId }, select: { id: true } });
   if (!profile) throw new OrderError("FORBIDDEN", "只有本订单服务方可以补证");
-  await db.issueV13.update({ where: { id: issue.id }, data: { status: "RECHECKING" } });
-  return verifyTask(issue.taskId, actorId, db);
+  const nextAttempt = issue.resubmissionCount + 1;
+  if (nextAttempt > 2) {
+    const escalated = await db.issueV13.update({ where: { id: issue.id }, data: { status: "HUMAN_REVIEW", severity: "HIGH", resubmissionCount: nextAttempt, reason: "补证超过两次，转人工复核" } });
+    const order = await db.order.findUniqueOrThrow({ where: { id: issue.orderId }, select: { ownerId: true } });
+    await db.notificationV13.create({ data: { userId: order.ownerId, orderId: issue.orderId, issueId: issue.id, type: "HUMAN_REVIEW_REQUIRED", priority: "HIGH", message: "同一工单补证超过两次，已转人工复核", traceId: trace() } });
+    return escalated;
+  }
+  await db.issueV13.update({ where: { id: issue.id }, data: { status: "RECHECKING", resubmissionCount: nextAttempt } });
+  const verification = await verifyTask(issue.taskId, actorId, db, issue.id);
+  if (verification.fulfillmentState !== "EVIDENCE_SUPPORTED") await db.issueV13.update({ where: { id: issue.id }, data: { status: "WAITING_RESUBMISSION", resolution: { verificationId: verification.id } } });
+  return verification;
 }
 
 export async function draftFulfillmentReport(orderId: string, actorId: string, db: Db = defaultPrisma) {
@@ -208,18 +234,40 @@ export async function draftFulfillmentReport(orderId: string, actorId: string, d
   if (!isOwner && !isProvider) throw new OrderError("FORBIDDEN", "无权查看报告");
   const visit = order.visitsV13[0]; if (!visit) throw new OrderError("CONFLICT", "上门任务尚未生成");
   const contractVersion = order.contracts[0]?.version ?? visit.tasks[0]?.contractVersion ?? 1;
-  const items = visit.tasks.map((task) => { const verification = task.verifications[0]; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState: verification?.fulfillmentState ?? task.fulfillmentState, ...(verification?.reason ? { note: verification.reason } : {}) }; });
-  const snapshot = reportSnapshotSchema.parse({ orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString() });
+  const items = visit.tasks.map((task) => { const verification = task.verifications[0]; const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED"); const fulfillmentState = unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState, ...(unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : verification?.reason ? { note: verification.reason } : {}) }; });
+  const snapshot = await validateFulfillmentReportSnapshot(orderId, { orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString() }, db);
   const existing = await db.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
   if (existing) return existing;
-  return db.reportV13.create({ data: { orderId, contractVersion, snapshot: snapshot as unknown as Prisma.InputJsonValue, status: "DRAFT", version: 1 } });
+  const latest = await db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" }, select: { version: true } });
+  return db.reportV13.create({ data: { orderId, contractVersion, snapshot: snapshot as unknown as Prisma.InputJsonValue, status: "DRAFT", version: (latest?.version ?? 0) + 1 } });
+}
+
+/** Validate every report reference against the same order before persistence.
+ * Reports must never contain a guessed evidence, verification or issue ID. */
+export async function validateFulfillmentReportSnapshot(orderId: string, rawSnapshot: unknown, db: Db = defaultPrisma) {
+  const snapshot = reportSnapshotSchema.parse(rawSnapshot);
+  if (snapshot.orderId !== orderId) throw new OrderError("CONFLICT", "报告订单引用不一致");
+  const tasks = await db.taskV13.findMany({ where: { orderId }, include: { evidences: { select: { id: true } }, issues: { select: { id: true } }, verifications: { select: { id: true } } } });
+  const taskIds = new Set(tasks.map((task) => task.id));
+  const references = new Map(tasks.map((task) => [task.id, {
+    evidenceIds: new Set(task.evidences.map((evidence) => evidence.id)),
+    issueIds: new Set(task.issues.map((issue) => issue.id)),
+    verificationIds: new Set(task.verifications.map((verification) => verification.id)),
+  }]));
+  for (const item of snapshot.items) {
+    const refs = references.get(item.taskId);
+    if (!taskIds.has(item.taskId) || !refs || item.evidenceIds.some((id) => !refs.evidenceIds.has(id)) || item.issueIds.some((id) => !refs.issueIds.has(id)) || item.verificationIds.some((id) => !refs.verificationIds.has(id))) throw new OrderError("CONFLICT", "报告包含不存在或不属于本任务的记录引用");
+  }
+  return snapshot;
 }
 
 export async function acceptFulfillmentReport(reportId: string, ownerId: string, db: Db = defaultPrisma) {
   const report = await db.reportV13.findUnique({ where: { id: reportId }, include: { order: true } });
   if (!report) throw new OrderError("NOT_FOUND", "报告不存在");
   if (report.order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以验收");
+  if (report.order.status === "CANCELLED") throw new OrderError("CONFLICT", "已取消订单不能验收或计费");
   if (report.status === "ACCEPTED") return report;
+  await validateFulfillmentReportSnapshot(report.orderId, report.snapshot, db);
   const accepted = await db.$transaction(async (tx) => {
     const next = await tx.reportV13.update({ where: { id: report.id }, data: { status: "ACCEPTED", acceptedBy: ownerId, acceptedAt: new Date() } });
     if (report.order.status === "SUBMITTED") await tx.order.update({ where: { id: report.orderId }, data: { status: "ACCEPTANCE_PENDING" } });

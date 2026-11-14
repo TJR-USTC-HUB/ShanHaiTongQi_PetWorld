@@ -94,7 +94,10 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
   const isOwner = order.ownerId === actorId;
   const isProvider = Boolean(order.providerId && await db.providerProfile.findFirst({ where: { id: order.providerId, userId: actorId, status: "approved" }, select: { id: true } }));
   if (!isOwner && !isProvider) throw new OrderError("FORBIDDEN", "无权查看该订单");
-  return { ...order, viewerRole: isOwner ? "owner" as const : "provider" as const, pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species }, contracts: isOwner ? order.contracts : [], visitsV13: isOwner || order.status !== "DRAFT" ? order.visitsV13 : [] };
+  const providerHasAccepted = ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED", "ARCHIVED"].includes(order.status);
+  if (isProvider && providerHasAccepted) await db.auditLog.create({ data: { actorId, action: "read_order_address", resourceType: "Order", resourceId: order.id, metadata: { orderId: order.id } } });
+  const providerView = isProvider ? { ...order, requestRaw: null, requestParsed: null, addressRef: providerHasAccepted ? order.addressRef : null } : order;
+  return { ...providerView, viewerRole: isOwner ? "owner" as const : "provider" as const, pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species }, contracts: isOwner ? order.contracts : [], visitsV13: isOwner || order.status !== "DRAFT" ? order.visitsV13 : [] };
 }
 
 export async function rateProductOrder(input: { orderId: string; actorId: string; kind: "plan" | "service"; score: number; sessionId?: string }, db: Db = defaultPrisma) {
@@ -166,5 +169,6 @@ export async function createMerchantOrder(input: { merchantUserId: string; owner
   if (input.merchantUserId === input.ownerId) throw new OrderError("FORBIDDEN", "商家不能代替宠主成为自有单的责任主体");
   const provider = await db.providerProfile.findFirst({ where: { id: input.providerId, userId: input.merchantUserId, type: "business", status: "approved", isListed: true }, select: { id: true } });
   if (!provider) throw new OrderError("FORBIDDEN", "只有绑定商家账号可以创建自有单");
-  return createOrder({ ownerId: input.ownerId, petId: input.petId, providerId: input.providerId, district: input.district, requestRaw: input.requestRaw, requestParsed: input.requestParsed, source: OrderSource.MERCHANT_OWNED }, db);
+  const districtCentre = input.district === "海淀区" ? { latitude: 39.983, longitude: 116.307 } : input.district === "朝阳区" ? { latitude: 39.93, longitude: 116.45 } : undefined;
+  return createOrder({ ownerId: input.ownerId, petId: input.petId, providerId: input.providerId, district: input.district, requestRaw: input.requestRaw, requestParsed: input.requestParsed, pricingSnapshot: districtCentre ? { serviceLocation: districtCentre } : undefined, source: OrderSource.MERCHANT_OWNED }, db);
 }
