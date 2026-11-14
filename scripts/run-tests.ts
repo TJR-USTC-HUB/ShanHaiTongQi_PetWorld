@@ -11,7 +11,15 @@ function run(entry: string, args: string[], env: NodeJS.ProcessEnv) {
   return result.status ?? 1;
 }
 
-const env = { ...process.env, DATABASE_URL: process.env.DATABASE_URL_TEST };
+// Keep integration tests independent from a developer's .env. These are
+// deterministic test-only keys supplied to the child process and never
+// written to disk or used by dev/production commands.
+const env = {
+  ...process.env,
+  DATABASE_URL: process.env.DATABASE_URL_TEST,
+  PHONE_ENC_KEY: "ERERERERERERERERERERERERERERERERERERERERERE=",
+  PHONE_HMAC_KEY: "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=",
+};
 if (!env.DATABASE_URL) { console.error("DATABASE_URL_TEST 未配置"); process.exit(1); }
 const migration = run("prisma/build/index.js", ["migrate", "deploy"], env);
 if (migration !== 0) process.exit(migration);

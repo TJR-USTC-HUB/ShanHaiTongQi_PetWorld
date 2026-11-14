@@ -281,7 +281,46 @@ model User {
   ownedOrdersV13  Order[]    @relation("OrderOwner")
   sitterOrdersV13 Order[]    @relation("OrderSitter")
   visitsV13       VisitV13[] @relation("VisitSitter")
+  agentSessions   AgentSession[]
 
+  @@schema("public")
+}
+
+/// Durable owner-scoped conversation state used by the AI dialogue ports.
+/// The JSON columns contain only validated contract snapshots; private pet
+/// fields such as address, door and phone are never copied into them.
+model AgentSession {
+  id          String    @id @default(cuid())
+  ownerId     String
+  phase       String    @default("INTAKE")
+  orderId     String?
+  revision    Int       @default(0)
+  context     Json
+  petDrafts   Json
+  requestDraft Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  order       Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  messages    AgentMessage[]
+
+  @@index([ownerId, updatedAt])
+  @@index([orderId])
+  @@schema("public")
+}
+
+model AgentMessage {
+  id             String       @id @default(cuid())
+  sessionId      String
+  role           String
+  text           String
+  card           Json?
+  clientMessageId String?
+  createdAt      DateTime     @default(now())
+  session        AgentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, clientMessageId])
+  @@index([sessionId, createdAt])
   @@schema("public")
 }
 
@@ -790,6 +829,7 @@ model Order {
   reportsV13          ReportV13[]
   billingEntriesV13   BillingEntryV13[]
   evidencesV13        EvidenceV13[]
+  agentSessions       AgentSession[]
 
   @@index([ownerId, status])
   @@index([providerId, status])
