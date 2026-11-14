@@ -215,7 +215,7 @@ test("需求表达不完整时展示最终追问和缺项决策", async ({ page 
   await page.getByRole("button", { name: "发送" }).click();
   await expect(page.locator(".conversation-message.assistant").last()).toContainText("还需要确认", { timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
-  await expect(page.locator(".clarification-box")).toContainText("服务地点");
+  await expect(page.locator(".clarification-box").filter({ hasText: "还需要确认" })).toContainText("服务地点");
 });
 
 test("确认完整需求后对话页显示真实照护方案卡", async ({ page }) => {
@@ -228,9 +228,18 @@ test("确认完整需求后对话页显示真实照护方案卡", async ({ page 
   const petResponse = await page.request.post("/api/pets", { data: { name: `规划展示猫${Date.now()}`, species: "猫" } });
   expect(petResponse.ok()).toBeTruthy();
   await page.goto("/assistant");
-  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("请明天9点在海淀区上门喂我的宠物，预算80元");
+  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("请明天9点在海淀区上门喂我的宠物1小时，预算80元，猫粮在厨房柜子里");
   await page.getByRole("button", { name: "发送" }).click();
   await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
-  await page.getByRole("button", { name: "确认需求并建单" }).click();
-  await expect(page.getByRole("heading", { name: /照护方案 v1/ })).toBeVisible({ timeout: 10_000 });
+  const requestCard = page.locator("section.ui-card").filter({ hasText: "照护需求草稿" }).last();
+  const savedAddress = requestCard.getByRole("button", { name: /使用已保存地址/ });
+  if (await savedAddress.count()) {
+    await savedAddress.click();
+  }
+  const confirmRequest = requestCard.getByRole("button", { name: "确认需求并建单" });
+  await expect(confirmRequest).toBeEnabled();
+  await confirmRequest.click();
+  // Real DeepSeek may need one retry before the contract validator accepts
+  // the draft; keep the assertion bounded while allowing that real path.
+  await expect(page.getByRole("heading", { name: /照护方案 v1/ })).toBeVisible({ timeout: 30_000 });
 });

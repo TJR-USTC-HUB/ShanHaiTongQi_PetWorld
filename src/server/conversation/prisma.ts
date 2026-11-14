@@ -209,8 +209,13 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
    * Raw addresses and coordinates never enter the model conversation. */
   async setServiceLocation(input: { conversationId: string; actorId: string; serviceAddressRef: string; foodLocationRef?: string; district?: string }): Promise<ConversationState> {
     const current = await this.readConversation(input.conversationId, input.actorId);
-    const known = { ...current.context.known, serviceAddressRef: input.serviceAddressRef, ...(input.foodLocationRef ? { foodLocationRef: input.foodLocationRef } : {}), ...(input.district ? { district: input.district } : {}) };
-    const context = conversationContextSchema.parse({ ...current.context, known, serviceAddressRef: input.serviceAddressRef });
+    // Location confirmation is an additive update. The request draft may
+    // already contain the pet, time and budget extracted from earlier turns;
+    // replacing context.known here would silently erase those facts before
+    // the owner creates the order.
+    const baseKnown = current.requestDraft?.known ?? current.context.known;
+    const known = { ...baseKnown, serviceAddressRef: input.serviceAddressRef, ...(input.foodLocationRef ? { foodLocationRef: input.foodLocationRef } : {}), ...(input.district ? { district: input.district } : {}) };
+    const context = conversationContextSchema.parse({ ...current.context, known: { ...current.context.known, ...known }, serviceAddressRef: input.serviceAddressRef });
     const requestDraft = current.requestDraft ? {
       ...current.requestDraft,
       known,

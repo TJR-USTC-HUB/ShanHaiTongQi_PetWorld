@@ -17,7 +17,7 @@ async function loginFresh(page: Page) {
 test("E04：申请照护者进入新资料页", async ({ page }) => {
   await loginFresh(page);
   await page.goto("/sitter/me");
-  await page.getByRole("checkbox", { name: "上门喂养" }).check();
+  await page.getByRole("checkbox", { name: "猫咪上门基础照护" }).check();
   await page.getByRole("textbox", { name: "价格说明（仅文字）" }).fill("F3 测试价格 88 元/次");
   await page.getByRole("textbox", { name: "经验自述" }).fill("F3 测试经验，仅供资料人工审核。");
   await page.getByRole("button", { name: "提交申请" }).click();

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Card, ErrorState, LoadingState, StatusCard } from "@/components/ui";
+import { orderStatusLabels } from "@/lib/status-labels";
 
 type CardData = { id: string; kind: string; mode: "fake" | "real"; requiresConfirmation: boolean; data: Record<string, unknown> };
 type StreamEvent =
@@ -25,6 +26,7 @@ type OrderView = {
   reportsV13: Array<{ id: string; status: string }>;
   agentSessions: Array<{ id: string }>;
 };
+type PendingInteraction = { id: string; toolName: string; stage: string; input: Record<string, unknown>; expiresAt: string; result?: Record<string, unknown> };
 const requestFieldLabels: Record<string, string> = { serviceType: "服务类型", petId: "宠物", preferredStart: "开始时间", preferredEnd: "结束时间", district: "服务区域", serviceAddressRef: "服务地点", foodLocationRef: "猫粮位置", durationMinutes: "服务时长", budgetCents: "预算", feedingAmountG: "喂食量", specialRequirements: "特别要求" };
 const missingFieldLabels: Record<string, string> = { serviceAddressRef: "服务地点", preferredStart: "服务时间", budgetCents: "预算", petId: "照护宠物", durationMinutes: "服务时长", foodLocationRef: "猫粮位置", serviceType: "服务类型" };
 function missingFields(data: Record<string, unknown>): string[] {
@@ -76,10 +78,36 @@ function streamEvents(buffer: string): { events: StreamEvent[]; remainder: strin
   return { events, remainder };
 }
 
+const districtPresets = [{ district: "海淀区", latitude: 39.983, longitude: 116.307 }, { district: "朝阳区", latitude: 39.93, longitude: 116.45 }];
+function nearestDistrict(latitude: number, longitude: number) {
+  return districtPresets.reduce((nearest, candidate) => {
+    const distance = (candidate.latitude - latitude) ** 2 + (candidate.longitude - longitude) ** 2;
+    return distance < nearest.distance ? { district: candidate.district, distance } : nearest;
+  }, { district: districtPresets[0].district, distance: Number.POSITIVE_INFINITY }).district;
+}
+
+function LocationInteractionCard({ interaction, busy, onSave, onBrowser, onRespond }: { interaction: PendingInteraction; busy: boolean; onSave: (interaction: PendingInteraction, district: string, method: "saved" | "preset" | "browser" | "manual") => Promise<void>; onBrowser: (interaction: PendingInteraction) => void; onRespond: (interaction: PendingInteraction, action: "accept" | "decline" | "cancel", result?: Record<string, unknown>) => Promise<void> }) {
+  const [manual, setManual] = useState(false);
+  const [district, setDistrict] = useState("海淀区");
+  return <Card><div className="section-heading"><h2>确认服务地点</h2><span className="tag tag-soft">待你回应</span></div><p className="muted">只记录区级地点用于匹配，原始坐标不会显示或写入日志。</p><div className="location-options"><Button variant="secondary" onClick={() => void onSave(interaction, district, "saved")} disabled={busy}>使用已保存地址 · {district}</Button><Button variant="secondary" onClick={() => void onBrowser(interaction)} disabled={busy}>使用浏览器定位</Button><Button variant="ghost" onClick={() => setManual(true)} disabled={busy}>拒绝定位，手动确认</Button></div>{manual && <div className="location-manual"><label className="form-label">选择区级预置区域<select className="ui-input" value={district} onChange={(event) => setDistrict(event.target.value)}><option value="海淀区">海淀区</option><option value="朝阳区">朝阳区</option></select></label><Button onClick={() => void onSave(interaction, district, "manual")} disabled={busy}>确认这个区域</Button></div>}<Button variant="ghost" onClick={() => void onRespond(interaction, "decline", { source: "location-card", reason: "暂不确认地点" })} disabled={busy}>暂不确认</Button></Card>;
+}
+
+function ConversationLocationPicker({ busy, onSave, onBrowser }: { busy: boolean; onSave: (district: string, method: "saved" | "browser" | "manual") => Promise<void>; onBrowser: () => void }) {
+  const [manual, setManual] = useState(false);
+  const [district, setDistrict] = useState("海淀区");
+  return <div className="location-options" data-testid="conversation-location-picker">
+    <Button variant="secondary" onClick={() => void onSave(district, "saved")} disabled={busy}>使用已保存地址 · {district}</Button>
+    <Button variant="secondary" onClick={onBrowser} disabled={busy}>使用浏览器定位</Button>
+    <Button variant="ghost" onClick={() => setManual(true)} disabled={busy}>拒绝定位，手动确认</Button>
+    {manual && <div className="location-manual"><label className="form-label">选择区级预置区域<select className="ui-input" value={district} onChange={(event) => setDistrict(event.target.value)}><option value="海淀区">海淀区</option><option value="朝阳区">朝阳区</option></select></label><Button onClick={() => void onSave(district, "manual")} disabled={busy}>确认这个区域</Button></div>}
+  </div>;
+}
+
 export function ConversationPanel() {
   const [conversationId, setConversationId] = useState<string>();
   const [orderId, setOrderId] = useState<string>();
   const [order, setOrder] = useState<OrderView>();
+  const [interactions, setInteractions] = useState<PendingInteraction[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [cards, setCards] = useState<CardData[]>([]);
   const [text, setText] = useState("");
@@ -95,6 +123,12 @@ export function ConversationPanel() {
     const body = await response.json();
     if (!response.ok) throw new Error(body.error?.message ?? "订单状态暂时打不开");
     setOrder(body.data.order as OrderView);
+  };
+  const loadInteractions = async (id: string) => {
+    const response = await fetch(`/api/agent/interactions?orderId=${encodeURIComponent(id)}`, { cache: "no-store" });
+    if (!response.ok) return;
+    const body = await response.json();
+    setInteractions((body.data.interactions ?? []) as PendingInteraction[]);
   };
   useEffect(() => {
     let cancelled = false;
@@ -116,7 +150,7 @@ export function ConversationPanel() {
       setConversationId(conversation.conversationId);
       if (conversation.orderId) {
         setOrderId(conversation.orderId);
-        try { await loadOrder(conversation.orderId); } catch (reason) { if (!cancelled) setOrderError(reason instanceof Error ? reason.message : "订单状态暂时打不开"); }
+        try { await Promise.all([loadOrder(conversation.orderId), loadInteractions(conversation.orderId)]); } catch (reason) { if (!cancelled) setOrderError(reason instanceof Error ? reason.message : "订单状态暂时打不开"); }
       }
       setMessages(normalizedHistory);
       setCards(historyCards(normalizedHistory, conversation.petDrafts ?? [], conversation.orderId));
@@ -178,8 +212,70 @@ export function ConversationPanel() {
   };
   const confirmPet = async (card: CardData) => { if (!conversationId || card.kind !== "PET_PROFILE_CONFIRM") return; const data = card.data; setBusy(true); try { const response = await fetch(`/api/conversations/${conversationId}/confirm-pet`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ draftId: data.draftId, draftRevision: data.revision }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error?.message ?? "宠物档案没有保存"); setCards((current) => current.filter((item) => item.id !== card.id)); } catch (reason) { setError(reason instanceof Error ? reason.message : "宠物档案没有保存"); } finally { setBusy(false); } };
   const refreshOrder = async (id: string) => {
-    try { setOrderError(""); await loadOrder(id); }
+    try { setOrderError(""); await Promise.all([loadOrder(id), loadInteractions(id)]); }
     catch (reason) { setOrderError(reason instanceof Error ? reason.message : "订单状态暂时打不开"); }
+  };
+  const respondInteraction = async (interaction: PendingInteraction, action: "accept" | "decline" | "cancel", result: Record<string, unknown> = { source: "owner-card" }) => {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/agent/interactions/${encodeURIComponent(interaction.id)}/respond`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, result, idempotencyKey: `${interaction.id}:${action}` }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "交互响应没有保存");
+      setInteractions((current) => current.filter((item) => item.id !== interaction.id));
+      if (orderId) await refreshOrder(orderId);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "交互响应没有保存"); }
+    finally { setBusy(false); }
+  };
+  const saveLocation = async (interaction: PendingInteraction, district: string, method: "saved" | "preset" | "browser" | "manual") => {
+    if (!conversationId || busy) return;
+    setBusy(true); setError("");
+    try {
+      const locationResponse = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/location`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ serviceAddressRef: `${method}:${district}`, district }) });
+      const locationBody = await locationResponse.json();
+      if (!locationResponse.ok) throw new Error(locationBody.error?.message ?? "服务地点没有保存");
+      const response = await fetch(`/api/agent/interactions/${encodeURIComponent(interaction.id)}/respond`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "accept", result: { method, district, source: "location-card" }, idempotencyKey: `${interaction.id}:location:${method}:${district}` }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "地点确认没有保存");
+      setInteractions((current) => current.filter((item) => item.id !== interaction.id));
+      if (orderId) await refreshOrder(orderId);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "地点确认没有保存"); }
+    finally { setBusy(false); }
+  };
+  const saveConversationLocation = async (district: string, method: "saved" | "browser" | "manual") => {
+    if (!conversationId || busy) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/location`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ serviceAddressRef: `${method}:${district}`, district }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "服务地点没有保存");
+      setCards((current) => current.map((card) => {
+        if (card.kind !== "REQUEST_CONFIRM") return card;
+        const data = card.data;
+        const known = data.known && typeof data.known === "object" && !Array.isArray(data.known) ? data.known as Record<string, unknown> : {};
+        const missingRequired = Array.isArray(data.missingRequired) ? data.missingRequired.filter((field): field is string => typeof field === "string" && field !== "serviceAddressRef") : [];
+        return { ...card, data: { ...data, known: { ...known, district, serviceAddressRef: `${method}:${district}` }, missingRequired, ownerQuestions: [] } };
+      }));
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "服务地点没有保存"); }
+    finally { setBusy(false); }
+  };
+  const useConversationBrowserLocation = () => {
+    if (!navigator.geolocation) { setError("当前浏览器不支持定位，请使用区级预置区域"); return; }
+    setBusy(true); setError("");
+    navigator.geolocation.getCurrentPosition(
+      (position) => { const district = nearestDistrict(position.coords.latitude, position.coords.longitude); setBusy(false); void saveConversationLocation(district, "browser"); },
+      () => { setBusy(false); setError("没有取得浏览器定位，请改用手动确认"); },
+      { enableHighAccuracy: false, timeout: 8_000, maximumAge: 60_000 },
+    );
+  };
+  const useBrowserLocation = (interaction: PendingInteraction) => {
+    if (!navigator.geolocation) { setError("当前浏览器不支持定位，请使用区级预置区域"); return; }
+    setBusy(true); setError("");
+    navigator.geolocation.getCurrentPosition(
+      (position) => { const district = nearestDistrict(position.coords.latitude, position.coords.longitude); setBusy(false); void saveLocation(interaction, district, "browser"); },
+      () => { setBusy(false); setError("没有取得浏览器定位，请改用手动确认"); },
+      { enableHighAccuracy: false, timeout: 8_000, maximumAge: 60_000 },
+    );
   };
   const confirmRequest = async (card: CardData) => {
     if (!conversationId || busy) return;
@@ -224,7 +320,13 @@ export function ConversationPanel() {
   const ratedService = Boolean(order?.eventsV13.some((event) => event.eventType === "SERVICE_RATED"));
   const stars = (kind: "plan" | "service", rated: boolean) => <div className="rating-row" aria-label={kind === "plan" ? "规划评分" : "服务评分"}>{[1, 2, 3, 4, 5].map((score) => <button className="rating-star" key={score} disabled={busy || rated} onClick={() => void rateOrder(kind, score)} aria-label={`${score} 分`}>{rated ? "★" : "☆"}</button>)}</div>;
   const planCard = order && order.status !== "NEEDS_INFO" && activeContract ? <Card><div className="section-heading"><h2>照护方案 v{activeContract.version}</h2><span className="tag tag-soft">{activeContract.approvalStatus === "ACTIVE" ? "主人已确认" : "待确认"}</span></div><p className="muted">{activeContract.approvalStatus === "ACTIVE" ? "方案已锁定，接下来匹配合适的宠托师。" : "以下内容由 AI 整理，确认前不会用于执行。"}</p><div className="stack" style={{ marginTop: 12 }}>{(activeContract.content.tasks ?? []).map((task) => <div className="action-card" key={task.code}><strong>{task.title}</strong><span>{task.instruction ?? "按主人确认的安排执行"}</span></div>)}</div><p className="muted">报价：{order.priceCents === null ? "待匹配服务方后计算" : `¥${(order.priceCents / 100).toFixed(2)}`}（后端按距离阶梯计算）</p>{activeContract.approvalStatus !== "ACTIVE" && <div className="quick-actions"><Button onClick={() => void orderAction(`/api/orders/${order.id}/contract`, { action: "approve", contractId: activeContract.id })} disabled={busy}>满意，继续</Button><Button variant="secondary" onClick={() => void orderAction(`/api/orders/${order.id}/contract`, { action: "draft" })} disabled={busy}>重新规划</Button></div>}{activeContract.approvalStatus === "ACTIVE" && order.status === "PLAN_REVIEW" && <Button variant="secondary" onClick={() => void orderAction(`/api/orders/${order.id}/contract`, { action: "draft" })} disabled={busy}>重新规划</Button>}{activeContract.approvalStatus === "ACTIVE" && <><p className="muted">给这次规划打分（每个方案版本一次）</p>{stars("plan", ratedPlan)}</>}</Card> : null;
-  const progressCard = order && ["PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) ? <Card><div className="section-heading"><h2>当前进度</h2><span className="tag tag-soft">{order.status}</span></div><ol className="steps">{["匹配宠托师", "宠托师已接单", "已出发", "任务进行中", "任务完成"].map((label, index) => { const done = index === 0 ? Boolean(order.providerId) : index === 1 ? ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : index === 2 ? order.eventsV13.some((event) => event.eventType === "PROVIDER_DEPARTED") : index === 3 ? ["IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : order.status === "COMPLETED"; return <li key={label}><span className={`dot ${done ? "done" : ""}`}>{done ? "✓" : ""}</span><span>{label}{index === 0 && order.providerId ? " · 已进入服务方任务列表" : ""}</span></li>; })}</ol>{order.status === "PROVIDER_PENDING" && <Link className="text-link" href={`/assistant?orderId=${encodeURIComponent(order.id)}`}>查看候选服务方</Link>}{order.status === "CONFIRMED" && <p className="muted">宠托师已接单，等待开始履约。</p>}{order.visitsV13.length > 0 && <Link className="text-link" href={`/sitter/orders/${encodeURIComponent(order.id)}`}>查看任务线</Link>}</Card> : null;
+  const progressCard = order && ["PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) ? <Card><div className="section-heading"><h2>当前进度</h2><span className="tag tag-soft">{orderStatusLabels[order.status as keyof typeof orderStatusLabels] ?? order.status}</span></div><ol className="steps">{["匹配宠托师", "宠托师已接单", "已出发", "任务进行中", "任务完成"].map((label, index) => { const done = index === 0 ? Boolean(order.providerId) : index === 1 ? ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : index === 2 ? order.eventsV13.some((event) => event.eventType === "PROVIDER_DEPARTED") : index === 3 ? ["IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : order.status === "COMPLETED"; return <li key={label}><span className={`dot ${done ? "done" : ""}`}>{done ? "✓" : ""}</span><span>{label}{index === 0 && order.providerId ? " · 已进入服务方任务列表" : ""}</span></li>; })}</ol>{order.status === "PROVIDER_PENDING" && <Link className="text-link" href={`/service?orderId=${encodeURIComponent(order.id)}`}>查看候选服务方</Link>}{order.status === "CONFIRMED" && <p className="muted">宠托师已接单，等待开始履约。</p>}{order.visitsV13.length > 0 && <Link className="text-link" href={`/sitter/orders/${encodeURIComponent(order.id)}`}>查看任务线</Link>}</Card> : null;
   const summaryCard = order && order.status === "COMPLETED" ? <Card><div className="section-heading"><h2>服务完成摘要</h2><span className="tag tag-soft">已完成</span></div><p className="muted">报告依据已提交的任务结果、备注和照片生成；宠托师确认后才对主人开放。</p><div className="quick-actions"><Link className="ui-button ui-button-secondary" href={`/orders/${encodeURIComponent(order.id)}#service-report`}>查看完整报告</Link><Button onClick={() => void orderAction(`/api/orders/${encodeURIComponent(order.id)}/rating`, { kind: "service", score: 5 })} disabled={busy || ratedService}>确认验收并评分</Button></div>{stars("service", ratedService)}</Card> : null;
-  return <div className="stack conversation-page"><section className="conversation-shell"><p className="muted">小栖会先整理需求，最终方案仍需你确认。</p><div className="conversation-list" aria-live="polite">{rendered.length ? rendered.map((message) => <div className={`conversation-message ${message.role}`} key={message.id}><span>{message.text}</span></div>) : <p className="muted">例如：我有两只猫，小雪怕生，需要下周一上门喂食。</p>}{progressSteps.length > 0 && <div className={`conversation-progress${progressActive ? " is-active" : ""}`} role="status" aria-live="polite"><strong>{progressActive ? "小栖正在处理" : "本次处理进度"}</strong><ol>{progressSteps.map((step, index) => <li key={`${step}-${index}`}><span>{progressActive && index === progressSteps.length - 1 ? "…" : "✓"}</span>{step}</li>)}</ol></div>}</div><div className="conversation-composer"><textarea className="ui-input" rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="说说宠物和这次照护需求" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} /><Button onClick={() => void send()} disabled={busy || !text.trim()}>{busy ? "正在整理" : "发送"}</Button></div></section>{error && <StatusCard type="error" title="这一步没有完成" description={error} />}{orderError && <StatusCard type="error" title="订单状态暂时打不开" description={orderError} />}{cards.map((card) => <Card key={card.id}><div className="section-heading"><h2>{card.kind === "PET_PROFILE_CONFIRM" ? "宠物档案草稿" : card.kind === "REQUEST_CONFIRM" ? "照护需求草稿" : card.kind}</h2><span className="tag tag-soft">{card.mode === "fake" ? "规则草稿" : "模型草稿"}</span></div><div className="stack" style={{ marginTop: 12 }}>{fields(card.data).map((line) => <p className="muted" key={line}>{line}</p>)}</div>{card.kind === "REQUEST_CONFIRM" && missingFields(card.data).length > 0 && <div className="clarification-box"><strong>还需要确认</strong><p>{nextQuestion(card.data) ?? "请补充标记的信息后再生成方案。"}</p><small>缺少：{missingFields(card.data).map((field) => missingFieldLabels[field] ?? field).join("、")}</small></div>}{card.kind === "PET_PROFILE_CONFIRM" && <Button variant="secondary" onClick={() => void confirmPet(card)} disabled={busy}>确认这只宠物</Button>}{card.kind === "REQUEST_CONFIRM" && <Button onClick={() => void confirmRequest(card)} disabled={busy}>确认需求并建单</Button>}</Card>)}{order?.status === "NEEDS_INFO" && <Card><StatusCard type="loading" title="还需要补充需求" description="请回到对话补充服务时间、地点、宠物和预算，确认后才能生成方案。" /></Card>}{planCard}{progressCard}{summaryCard}</div>;
+  const interactionCards = interactions.map((interaction) => {
+    if (interaction.toolName === "request_location") {
+      return <LocationInteractionCard key={interaction.id} interaction={interaction} busy={busy} onSave={saveLocation} onBrowser={useBrowserLocation} onRespond={respondInteraction} />;
+    }
+    return <Card key={interaction.id}><div className="section-heading"><h2>{interaction.toolName === "request_photo" ? "需要补拍证据" : "请确认这一步"}</h2><span className="tag tag-soft">待你回应</span></div>{Array.isArray(interaction.input.questions) && <div className="stack" style={{ marginTop: 12 }}>{interaction.input.questions.map((question, index) => <p className="muted" key={`${interaction.id}-question-${index}`}>{typeof question === "object" && question && "question" in question ? String((question as { question: unknown }).question) : String(question)}</p>)}</div>}{interaction.toolName === "request_photo" && <p className="muted">请按协议使用站内相机完成采集；无法使用时可选择转人工。</p>}<div className="quick-actions"><Button onClick={() => void respondInteraction(interaction, "accept")} disabled={busy}>同意</Button><Button variant="secondary" onClick={() => void respondInteraction(interaction, "decline")} disabled={busy}>暂不同意</Button></div></Card>;
+  });
+  return <div className="stack conversation-page"><section className="conversation-shell"><p className="muted">小栖会先整理需求，最终方案仍需你确认。</p><div className="conversation-list" aria-live="polite">{rendered.length ? rendered.map((message) => <div className={`conversation-message ${message.role}`} key={message.id}><span>{message.text}</span></div>) : <p className="muted">例如：我有两只猫，小雪怕生，需要下周一上门喂食。</p>}{progressSteps.length > 0 && <div className={`conversation-progress${progressActive ? " is-active" : ""}`} role="status" aria-live="polite"><strong>{progressActive ? "小栖正在处理" : "本次处理进度"}</strong><ol>{progressSteps.map((step, index) => <li key={`${step}-${index}`}><span>{progressActive && index === progressSteps.length - 1 ? "…" : "✓"}</span>{step}</li>)}</ol></div>}</div><div className="conversation-composer"><textarea className="ui-input" rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="说说宠物和这次照护需求" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} /><Button onClick={() => void send()} disabled={busy || !text.trim()}>{busy ? "正在整理" : "发送"}</Button></div></section>{error && <StatusCard type="error" title="这一步没有完成" description={error} />}{orderError && <StatusCard type="error" title="订单状态暂时打不开" description={orderError} />}{interactionCards}{cards.map((card) => <Card key={card.id}><div className="section-heading"><h2>{card.kind === "PET_PROFILE_CONFIRM" ? "宠物档案草稿" : card.kind === "REQUEST_CONFIRM" ? "照护需求草稿" : card.kind}</h2><span className="tag tag-soft">{card.mode === "fake" ? "规则草稿" : "模型草稿"}</span></div><div className="stack" style={{ marginTop: 12 }}>{fields(card.data).map((line) => <p className="muted" key={line}>{line}</p>)}</div>{card.kind === "REQUEST_CONFIRM" && missingFields(card.data).includes("serviceAddressRef") && <div className="clarification-box"><strong>先确认服务地点</strong><p>只记录区级地点用于匹配，原始坐标不会显示或写入日志。</p><ConversationLocationPicker busy={busy} onSave={saveConversationLocation} onBrowser={useConversationBrowserLocation} /></div>}{card.kind === "REQUEST_CONFIRM" && missingFields(card.data).length > 0 && <div className="clarification-box"><strong>还需要确认</strong><p>{nextQuestion(card.data) ?? "请补充标记的信息后再生成方案。"}</p><small>缺少：{missingFields(card.data).map((field) => missingFieldLabels[field] ?? field).join("、")}</small></div>}{card.kind === "PET_PROFILE_CONFIRM" && <Button variant="secondary" onClick={() => void confirmPet(card)} disabled={busy}>确认这只宠物</Button>}{card.kind === "REQUEST_CONFIRM" && <Button onClick={() => void confirmRequest(card)} disabled={busy || missingFields(card.data).includes("serviceAddressRef")}>确认需求并建单</Button>}</Card>)}{order?.status === "NEEDS_INFO" && <Card><StatusCard type="loading" title="还需要补充需求" description="请回到对话补充服务时间、地点、宠物和预算，确认后才能生成方案。" /></Card>}{planCard}{progressCard}{summaryCard}</div>;
 }

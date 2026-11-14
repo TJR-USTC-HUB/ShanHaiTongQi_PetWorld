@@ -15,6 +15,10 @@ export class ProviderError extends Error {
 }
 
 function arrayHas(value: string[] | undefined, item: string | undefined) { return !item || Boolean(value?.includes(item)); }
+function normalizeServiceTypes(value: string[] | undefined) {
+  const normalized = (value ?? []).map((item) => item === "home_feeding" || item === "boarding" ? "CAT_HOME_VISIT" : item);
+  return [...new Set(normalized)];
+}
 
 export type ProviderCard = {
   id: string;
@@ -32,20 +36,20 @@ export type ProviderCard = {
 };
 
 function toCard(profile: { id: string; type: ProviderType; serviceTypes: string[]; species: string[]; districts: string[]; priceText: string; bio: string; businessName: string | null; status: ProviderStatus; isExample: boolean; isListed: boolean; userId: string | null }): ProviderCard {
-  return { id: profile.id, type: profile.type, serviceTypes: profile.serviceTypes, species: profile.species, districts: profile.districts, priceText: profile.priceText, bio: profile.bio, businessName: profile.businessName, status: profile.status, isExample: profile.isExample, isListed: profile.isListed, hasBookingAccount: Boolean(profile.userId) };
+  return { id: profile.id, type: profile.type, serviceTypes: normalizeServiceTypes(profile.serviceTypes), species: profile.species, districts: profile.districts, priceText: profile.priceText, bio: profile.bio, businessName: profile.businessName, status: profile.status, isExample: profile.isExample, isListed: profile.isListed, hasBookingAccount: Boolean(profile.userId) };
 }
 
 /** Directory visibility is intentionally stricter than an admin list: approved and listed only. */
 export async function listListedProviders(filters: ProviderMarketFilters = {}): Promise<ProviderCard[]> {
   const profiles = await prisma.providerProfile.findMany({ where: { status: ProviderStatus.approved, isListed: true, ...(filters.type ? { type: filters.type } : {}) }, orderBy: [{ isExample: "desc" }, { createdAt: "asc" }] });
-  return profiles.filter((profile) => arrayHas(profile.serviceTypes, filters.serviceType) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
+  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), filters.serviceType === "home_feeding" || filters.serviceType === "boarding" ? "CAT_HOME_VISIT" : filters.serviceType) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
 }
 
 /** F4 uses this function for matching; unbound example merchants are not bookable matches. */
 export async function listBookableProviders(filters: ProviderMarketFilters = {}): Promise<ProviderCard[]> {
   if (filters.status && filters.status !== ProviderStatus.approved) return [];
   const profiles = await prisma.providerProfile.findMany({ where: { status: ProviderStatus.approved, isListed: true, userId: { not: null }, ...(filters.type ? { type: filters.type } : {}) }, orderBy: { createdAt: "asc" } });
-  return profiles.filter((profile) => arrayHas(profile.serviceTypes, filters.serviceType) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
+  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), filters.serviceType === "home_feeding" || filters.serviceType === "boarding" ? "CAT_HOME_VISIT" : filters.serviceType) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
 }
 
 export async function getProviderDetails(id: string) {
@@ -67,8 +71,9 @@ export async function createProviderApplication(input: { applicantId: string; se
   if (ownedPublicPets.length !== input.linkedPublicPetIds.length) throw new ProviderError("FORBIDDEN", "只能关联自己已公开的宠物主页");
   const existing = await prisma.providerApplication.findFirst({ where: { applicantId: input.applicantId, status: ProviderStatus.pending } });
   if (existing) throw new ProviderError("CONFLICT", "已有一份待审核资料");
-  const profile = await prisma.providerProfile.upsert({ where: { userId_type: { userId: input.applicantId, type: ProviderType.individual } }, update: { serviceTypes: input.serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds, status: ProviderStatus.pending, isListed: false }, create: { userId: input.applicantId, type: ProviderType.individual, serviceTypes: input.serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds, status: ProviderStatus.pending, isListed: false } });
-  return prisma.providerApplication.create({ data: { applicantId: input.applicantId, profileId: profile.id, serviceTypes: input.serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio } });
+  const serviceTypes = ["CAT_HOME_VISIT"];
+  const profile = await prisma.providerProfile.upsert({ where: { userId_type: { userId: input.applicantId, type: ProviderType.individual } }, update: { serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds, status: ProviderStatus.pending, isListed: false }, create: { userId: input.applicantId, type: ProviderType.individual, serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds, status: ProviderStatus.pending, isListed: false } });
+  return prisma.providerApplication.create({ data: { applicantId: input.applicantId, profileId: profile.id, serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio } });
 }
 
 export async function listAdminProviders() {

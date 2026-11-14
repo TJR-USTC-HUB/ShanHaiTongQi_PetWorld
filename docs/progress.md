@@ -1,5 +1,16 @@
 # 执行日志
 
+## 2026-11-14 21:07  A4 撮合单主线前端入口  [完成]
+- 做了什么：先将上一轮只读审查结论落档到 `docs/reviews/2026-11-15-前端审计.md`，再补齐从主人对话、地点确认、方案确认、选宠托师到订单进度和验收的页面入口。新增 `/service?orderId=...` 候选目录和幂等选择、主人 `/orders` 列表与 `/orders/[id]` 详情只读区、地点三种确认路径、统一中文状态映射、`/me` 账户入口和退出登录；统一 P0 服务类型为 `CAT_HOME_VISIT`，清理旧页面重定向，补 AdminChain 错误态与服务完成通知文案；新增双浏览器上下文页面点击 e2e，并让签退响应与报告最新读模型保持一致。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`AI_MODE=fake DEMO_MODE=true pnpm test` 实跑 36 个测试文件、216 个测试通过；`AI_MODE=fake DEMO_MODE=true pnpm e2e` 实跑 19 个用例、18 个通过、1 个跳过（阶段补证用例依赖 `pnpm demo:seed-stages` 生成的阶段订单，本次未生成，按既有条件跳过）；新增 `owner-provider-mainline.spec.ts` 通过；`pnpm build` 通过并生成 53 个页面/路由；`AI_MODE=fake DEMO_MODE=true pnpm demo:run` 通过，覆盖平台撮合单和商家自有单及模拟费用。
+- 改动：主要涉及 `src/app/service`、`src/app/orders`、`src/app/me`、`src/components/{agent,orders,providers,account,layout}`、订单/地点/退出登录 API、`src/lib/status-labels.ts`、服务类型迁移与页面点击 e2e；报告查询优先展示已验收报告，避免摘要工作流草稿遮蔽主人可验收报告。
+- 契约变更：无。
+- fake / 真实模型：本轮单测、e2e 和 demo 均在 `AI_MODE=fake` 下完成；未调用真实模型，不读取或打印密钥。
+- 遗留问题：阶段补证 e2e 仍需在生成阶段演示数据后运行；真机 HTTPS 下的相机和定位尚未验证。后端订单状态机、履约判定和核验规则未重写。
+- 需要甲处理 / 需要乙处理：无。
+- 需要决定：无。
+- commit：待提交。
+
 ## 2026-11-14 20:10  AI 可信服务运营官：工具、Skill 与订单工作记忆加固  [部分完成]
 - 做了什么：按粘贴任务把需求规划、逐任务核验、完成摘要统一到 `runStage(orderId, stage, trigger)`；工具注册表使用 MCP 形状定义、Zod 输入/输出校验、阶段和身份白名单；新增三个版本化 `SKILL.md`、`AgentInteraction`、`AgentRun`、`AgentToolCall`、`OrderAgentContext`，并把对话、协议、任务提交、证据、签退、报告验收接入可审计阶段触发。
 - 安全与边界：模型上下文、工作记忆和工具审计只保留授权宠物字段、区级地点和脱敏事实；详细地址、电话、门禁、原始坐标、采集凭据和密钥会被过滤。工具调用必须匹配当前订单、阶段、受众和 Skill；模型没有确认下单、验收、定价、改订单状态或扣款工具。模型失败、空输出、坏 JSON、非法工具调用最多重试一次，之后走确定性规则。

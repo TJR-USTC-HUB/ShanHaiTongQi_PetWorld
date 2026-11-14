@@ -1,19 +1,30 @@
 :root {
-  --bg: #FAF6EF;
-  --surface: #FFFFFF;
-  --brand: #E8742A;
-  --brand-strong: #B9531A;
-  --brand-soft: #FFE9D2;
-  --trust: #2E6F62;
-  --trust-soft: #E1F0EC;
-  --text: #2A2420;
-  --text-muted: #7A6F66;
-  --line: #EDE5DA;
+  /* 暖纸与可读墨色：对应参考线框的手账底色。 */
+  --bg: #FFF9F3;
+  --surface: #FFFDF9;
+  --paper-outer: #F6EDE1;
+  --paper-kraft: #F2DFC6;
+  --brand: #F0714F;
+  --brand-strong: #C94F35;
+  --brand-soft: #FDEBDA;
+  --trust: #4F8277;
+  --trust-soft: #E5F2EC;
+  --sitter-blue: #8FBEDF;
+  --sitter-blue-soft: #F1F8FC;
+  --text: #3E2C21;
+  --text-warm: #5A4638;
+  --text-muted: #8E796C;
+  --line: #E7D8C6;
   --attention: #B7791F;
-  --danger: #C0392B;
-  --success: #2F8F5B;
+  --danger: #B23A2E;
+  --success: #5E9660;
+  --accent-mint: #9FD8C6;
+  --accent-lilac: #C9BAEC;
+  --accent-rose: #F9A9BA;
+  --accent-honey: #FFC46E;
   --radius-card: 16px;
-  --radius-button: 12px;
+  --radius-button: 13px;
   --radius-sheet: 24px;
-  --shadow-card: 0 2px 12px rgba(42,36,32,.06);
+  --shadow-card: 2px 3px 0 rgba(196, 165, 136, .13), 0 12px 24px -14px rgba(122, 88, 66, .32);
+  --shadow-sticker: 0 3px 0 #A83D29, 0 9px 18px rgba(201, 79, 53, .24);
 }

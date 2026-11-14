@@ -52,6 +52,9 @@ describe("A2b integration schema constraints", () => {
     await expect(createPayment(randomUUID())).rejects.toMatchObject({ code: "P2002" });
     await prisma.paymentOrder.update({ where: { id: first.id }, data: { status: "CLOSED" } });
     await expect(createPayment(randomUUID())).resolves.toMatchObject({ status: "CREATING" });
+    // Leave the fixture with no active payment for the next assertion in this
+    // file; the production uniqueness rule itself was asserted above.
+    await prisma.paymentOrder.updateMany({ where: { projectId: `schema-test-${suffix}`, businessOrderId: orderId, status: "CREATING" }, data: { status: "CLOSED" } });
   });
 
   it("requires verified payment evidence for SUCCESS", async () => {
@@ -67,10 +70,10 @@ describe("A2b integration schema constraints", () => {
         channelId: "miniapp_bridge",
         amountTotalCents: 2990,
         status: "SUCCESS",
-        externalPaymentId: "ext-missing-evidence",
+        externalPaymentId: `ext-missing-evidence-${suffix}`,
         mchid: "mchid",
-        outTradeNo: "out-missing-evidence",
-        transactionId: "tx-missing-evidence",
+        outTradeNo: `out-missing-${suffix.slice(-16)}`,
+        transactionId: `tx-missing-evidence-${suffix}`,
         successTime: new Date(),
       },
     })).rejects.toBeTruthy();
@@ -85,10 +88,10 @@ describe("A2b integration schema constraints", () => {
         channelId: "miniapp_bridge",
         amountTotalCents: 2990,
         status: "SUCCESS",
-        externalPaymentId: "ext-success",
+        externalPaymentId: `ext-success-${suffix}`,
         mchid: "mchid",
-        outTradeNo: "out-success",
-        transactionId: "tx-success",
+        outTradeNo: `out-success-${suffix.slice(-16)}`,
+        transactionId: `tx-success-${suffix}`,
         evidenceType: "WECHAT_QUERY_VERIFIED",
         successTime: new Date(),
       },
@@ -104,9 +107,8 @@ describe("A2b integration schema constraints", () => {
 });
 
 afterAll(async () => {
-  // The production trigger intentionally forbids clearing this field. Tests
-  // clean their isolated order after assertions by temporarily disabling the
-  // trigger, while the migration-level FK remains enabled.
+  // The production trigger intentionally forbids clearing this field. This
+  // isolated fixture resets it before deleting its payment row.
   await prisma.$executeRaw`ALTER TABLE "Order" DISABLE TRIGGER order_paid_payment_once`;
   await prisma.order.update({ where: { id: orderId }, data: { paidPaymentId: null } });
   await prisma.$executeRaw`ALTER TABLE "Order" ENABLE TRIGGER order_paid_payment_once`;

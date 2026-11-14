@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
-import { createProviderApplication } from "@/server/providers";
+import { createProviderApplication, reviewProviderApplication } from "@/server/providers";
 import {
   acceptOrderByProvider,
   approveCareContractVersion,
   createCareContractVersion,
   createOrder,
+  listCandidateProviders,
   transitionOrder,
 } from "@/server/orders/state-machine";
 import { getProductOrder, listProviderTaskOffers, providerAcceptProductOrder } from "@/server/orders/product-system";
@@ -19,6 +20,7 @@ let providerUserId = "";
 let petId = "";
 let orderId = "";
 let unassignedOrderId = "";
+let matchingOrderId = "";
 let applicationId = "";
 
 describe("provider registration and task history", () => {
@@ -72,6 +74,15 @@ describe("provider registration and task history", () => {
     expect(application.status).toBe("pending");
     expect(profile.status).toBe("pending");
     expect(profile.isListed).toBe(false);
+  });
+
+  it("lists a newly approved provider as a matching candidate", async () => {
+    await reviewProviderApplication(applicationId, ownerId, "approved", "资料已核验");
+    const profile = await prisma.providerProfile.update({ where: { id: (await prisma.providerApplication.findUniqueOrThrow({ where: { id: applicationId }, select: { profileId: true } })).profileId! }, data: { latitude: 39.98, longitude: 116.3, serviceRadiusM: 5_000 } });
+    const order = await createOrder({ ownerId, petId, source: "PLATFORM_MATCHED", district: "海淀区", pricingSnapshot: { serviceLocation: { latitude: 39.98, longitude: 116.3 } } });
+    matchingOrderId = order.id;
+    const candidates = await listCandidateProviders(order.id, ownerId);
+    expect(candidates.map((candidate) => candidate.providerId)).toContain(profile.id);
   });
 
   it("keeps an accepted order in active tasks, then exposes it in history after completion", async () => {
@@ -151,6 +162,7 @@ describe("provider registration and task history", () => {
 
 afterAll(async () => {
   if (unassignedOrderId) await prisma.order.delete({ where: { id: unassignedOrderId } });
+  if (matchingOrderId) await prisma.order.delete({ where: { id: matchingOrderId } });
   if (orderId) await prisma.order.delete({ where: { id: orderId } });
   if (applicationId) await prisma.providerApplication.delete({ where: { id: applicationId } });
   if (providerId) await prisma.providerProfile.delete({ where: { id: providerId } });

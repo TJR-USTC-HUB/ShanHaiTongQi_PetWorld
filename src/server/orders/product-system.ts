@@ -1,4 +1,4 @@
-import { Prisma, OrderSource } from "@prisma/client";
+import { Prisma, OrderSource, OrderStatusV13 } from "@prisma/client";
 import { z } from "zod";
 import { carePetSnapshotSchema, parsedRequestSchema, type ConversationState } from "@/lib/contracts";
 import { generateCareContract } from "@/server/ai/care-contract";
@@ -170,7 +170,7 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
 }
 
 export async function getProductOrder(orderId: string, actorId: string, db: Db = defaultPrisma) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: { include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" } } } } }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, eventType: true, payload: true, createdAt: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: { orderBy: { sequenceNo: "asc" }, include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" } } } } }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, eventType: true, payload: true, createdAt: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
   const isOwner = order.ownerId === actorId;
   const providerProfile = await db.providerProfile.findFirst({ where: { userId: actorId, status: "approved", isListed: true }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true } });
@@ -186,6 +186,52 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
   // It contains no owner address, phone, or raw conversation content.
   const visibleContracts = isOwner ? order.contracts : order.contracts.map((contract) => ({ id: contract.id, version: contract.version, approvalStatus: contract.approvalStatus, content: contract.content }));
   return { ...providerView, viewerRole: isOwner ? "owner" as const : "provider" as const, pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species }, contracts: visibleContracts, visitsV13: isOwner || order.status !== "DRAFT" ? providerView.visitsV13 : [] };
+}
+
+const OWNER_ORDER_GROUPS: Record<"ACTIVE" | "ACCEPTANCE_PENDING" | "COMPLETED" | "CANCELLED", readonly OrderStatusV13[]> = {
+  ACTIVE: ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED"],
+  ACCEPTANCE_PENDING: ["ACCEPTANCE_PENDING"],
+  COMPLETED: ["COMPLETED", "ARCHIVED"],
+  CANCELLED: ["CANCELLED"],
+};
+
+export type OwnerOrderFilter = keyof typeof OWNER_ORDER_GROUPS | OrderStatusV13;
+
+function ownerOrderStatuses(filter?: OwnerOrderFilter): readonly OrderStatusV13[] | undefined {
+  if (!filter) return undefined;
+  if (filter in OWNER_ORDER_GROUPS) return OWNER_ORDER_GROUPS[filter as keyof typeof OWNER_ORDER_GROUPS];
+  return [filter as OrderStatusV13];
+}
+
+/** List only orders owned by the current主人, with a stable page boundary. */
+export async function listOwnerOrders(input: { ownerId: string; filter?: OwnerOrderFilter; page: number; pageSize: number }, db: Db = defaultPrisma) {
+  const statuses = ownerOrderStatuses(input.filter);
+  const where = { ownerId: input.ownerId, ...(statuses ? { status: { in: [...statuses] } } : {}) };
+  const [total, orders] = await Promise.all([
+    db.order.count({ where }),
+    db.order.findMany({
+      where,
+      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      skip: (input.page - 1) * input.pageSize,
+      take: input.pageSize,
+      select: {
+        id: true,
+        source: true,
+        status: true,
+        serviceType: true,
+        district: true,
+        priceCents: true,
+        createdAt: true,
+        updatedAt: true,
+        providerId: true,
+        provider: { select: { businessName: true, type: true } },
+        pet: { select: { id: true, name: true, species: true } },
+        visitsV13: { select: { plannedStart: true, plannedEnd: true }, orderBy: { createdAt: "asc" }, take: 1 },
+        reportsV13: { select: { id: true, status: true }, orderBy: { version: "desc" }, take: 1 },
+      },
+    }),
+  ]);
+  return { orders, pagination: { page: input.page, pageSize: input.pageSize, total, pageCount: Math.max(1, Math.ceil(total / input.pageSize)) } };
 }
 
 export async function rateProductOrder(input: { orderId: string; actorId: string; kind: "plan" | "service"; score: number; sessionId?: string }, db: Db = defaultPrisma) {
