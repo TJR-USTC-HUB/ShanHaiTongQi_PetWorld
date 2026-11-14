@@ -1,17 +1,23 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
-import { handleError, jsonError } from "@/app/api/_utils";
+import { handleError, jsonError, jsonOk } from "@/app/api/_utils";
 import { requireCurrentUser } from "@/server/auth/session";
+import { createBooking } from "@/server/service";
 import { assertBookableProvider } from "@/server/providers";
 
-const bookingGuardSchema = z.object({ providerId: z.string().min(1) });
+const bookingSchema = z.object({ requestId: z.string().min(1).optional(), petId: z.string().min(1).optional(), providerId: z.string().min(1), authorizedScopes: z.array(z.enum(["pet_profile", "address", "door", "phone"])).default([]) });
 
-/** F3 owns the provider guard; request/plan/booking creation is implemented by F4. */
 export async function POST(request: NextRequest) {
   try {
-    await requireCurrentUser();
-    const { providerId } = bookingGuardSchema.parse(await request.json());
-    await assertBookableProvider(providerId);
-    return jsonError("CONFLICT", "预约创建将在 F4 任务包接入", 409);
+    const user = await requireCurrentUser();
+    const input = bookingSchema.parse(await request.json());
+    // Keep the F3 provider guard meaningful for old callers while F4 requires
+    // the complete request and pet payload to create a real booking.
+    if (!input.requestId || !input.petId) {
+      await assertBookableProvider(input.providerId);
+      return jsonError("CONFLICT", "创建预约需要服务需求和宠物", 409);
+    }
+    const booking = await createBooking({ requestId: input.requestId, petId: input.petId, providerId: input.providerId, authorizationScopes: input.authorizedScopes, ownerUserId: user.id });
+    return jsonOk({ booking }, { status: 201 });
   } catch (error) { return handleError(error); }
 }

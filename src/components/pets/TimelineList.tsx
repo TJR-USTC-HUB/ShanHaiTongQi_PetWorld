@@ -8,7 +8,7 @@ type Event = { id: string; type: "care_entry" | "service_completed" | "activity_
 const labels: Record<Event["type"], string> = { care_entry: "养护记录", service_completed: "服务完成", activity_attended: "活动参加" };
 function sourceHref(id: string, event: Event) {
   if (event.type === "care_entry") return `/care?petId=${encodeURIComponent(id)}&recordId=${encodeURIComponent(event.refId)}`;
-  if (event.type === "service_completed") return `/service?petId=${encodeURIComponent(id)}&recordId=${encodeURIComponent(event.refId)}`;
+  if (event.type === "service_completed") return `/service/booking/${encodeURIComponent(event.refId)}`;
   return `/community?petId=${encodeURIComponent(id)}&activityId=${encodeURIComponent(event.refId)}`;
 }
 

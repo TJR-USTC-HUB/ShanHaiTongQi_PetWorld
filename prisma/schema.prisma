@@ -321,9 +321,12 @@ model CarePlan {
 model Booking {
   id          String         @id @default(cuid())
   requestId   String
+  carePlanId  String?
+  carePlanVersion Int?
   providerId  String
   ownerId     String
   petId       String
+  authorizedScopes String[] @default([])
   status      BookingStatus  @default(pending)
   confirmedAt DateTime?
   createdAt   DateTime       @default(now())
