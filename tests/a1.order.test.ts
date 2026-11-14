@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
-import { appendOrderEvent, approveCareContractVersion, createCareContractVersion, createOrder, createVisitTasksForContract, transitionOrder } from "@/server/orders/state-machine";
+import { acceptOrderByProvider, appendOrderEvent, approveCareContractVersion, createCareContractVersion, createOrder, createVisitTasksForContract, transitionOrder } from "@/server/orders/state-machine";
 
 const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let ownerId = "";
@@ -29,14 +29,18 @@ describe("A1 V1.3 order chain", () => {
     const ownerSteps = ["NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"] as const;
     for (const [index, nextStatus] of ownerSteps.entries()) await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus, idempotencyKey: `owner-${index}` });
     await expect(transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "CONFIRMED", idempotencyKey: "wrong-actor" })).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await transitionOrder({ orderId: order.id, actorId: providerUserId, nextStatus: "CONFIRMED", idempotencyKey: "provider-confirm" });
+    const contract = await createCareContractVersion({ orderId: order.id, actorId: ownerId, content: { tasks: [{ code: "feed", title: "喂食", instruction: "按确认方案喂食", requiredEvidence: ["SINGLE"] }] }, contractHash: "a1-first-contract" });
+    await approveCareContractVersion(contract.id, ownerId);
+    const accepted = await acceptOrderByProvider({ orderId: order.id, providerUserId, idempotencyKey: "provider-confirm" });
+    expect(accepted.order.status).toBe("CONFIRMED");
+    expect(accepted.tasks).toHaveLength(1);
     await transitionOrder({ orderId: order.id, actorId: providerUserId, nextStatus: "IN_PROGRESS", idempotencyKey: "provider-start" });
     await transitionOrder({ orderId: order.id, actorId: providerUserId, nextStatus: "SUBMITTED", idempotencyKey: "provider-submit" });
     await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "ACCEPTANCE_PENDING", idempotencyKey: "owner-review" });
     await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "COMPLETED", idempotencyKey: "owner-complete" });
     await expect(transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "IN_PROGRESS", idempotencyKey: "invalid" })).rejects.toMatchObject({ code: "CONFLICT", status: 409 });
     const eventCount = await prisma.orderEventV13.count({ where: { orderId: order.id } });
-    expect(eventCount).toBe(8);
+    expect(eventCount).toBe(9);
     const first = await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "ARCHIVED", idempotencyKey: "archive-once" });
     const retry = await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "ARCHIVED", idempotencyKey: "archive-once" });
     expect(retry.id).toBe(first.id);

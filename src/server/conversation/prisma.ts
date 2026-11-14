@@ -34,7 +34,7 @@ function record(value: unknown): Record<string, unknown> {
 
 function petContext(pet: { id: string; name: string; species: string; profile: Prisma.JsonValue }): ConversationState["context"]["pets"][number] {
   const profile = record(pet.profile);
-  const optional = (key: string) => typeof profile[key] === "string" ? profile[key] as string : undefined;
+  const optional = (key: string) => typeof profile[key] === "string" && (profile[key] as string).trim() ? (profile[key] as string).trim() : undefined;
   // This is an explicit allow-list. In particular address, door and phone are
   // intentionally absent even though they may exist in the profile JSON.
   return {
@@ -71,7 +71,7 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
   async createConversation(ownerId: string, orderId?: string): Promise<ConversationState> {
     const [owner, pets] = await Promise.all([
       this.db.user.findUnique({ where: { id: ownerId }, select: { id: true } }),
-      this.db.pet.findMany({ where: { ownerId }, select: { id: true, name: true, species: true, profile: true }, orderBy: { createdAt: "asc" } }),
+      this.db.pet.findMany({ where: { ownerId }, select: { id: true, name: true, species: true, profile: true }, orderBy: { createdAt: "asc" }, take: 20 }),
     ]);
     if (!owner) throw new ConversationPersistenceError("FORBIDDEN", "用户不存在");
     if (orderId) {
@@ -216,7 +216,9 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
         publicPrefs: { isPublic: false } as Prisma.InputJsonValue,
       } });
       draft.confirmedPetId = pet.id;
-      state.context.pets.push({ petId: pet.id, name: pet.name, species: pet.species, color: draft.fields.color, personality: draft.fields.personality, diet: draft.fields.diet, careNotes: draft.fields.careNotes });
+      // Keep the contract's bounded context while ensuring the newly confirmed
+      // pet is available to the next request turn.
+      state.context.pets = [...state.context.pets, { petId: pet.id, name: pet.name, species: pet.species, color: draft.fields.color, personality: draft.fields.personality, diet: draft.fields.diet, careNotes: draft.fields.careNotes }].slice(-20);
       await tx.agentSession.update({ where: { id: row.id }, data: { revision: row.revision + 1, context: state.context as unknown as Prisma.InputJsonValue, petDrafts: state.petDrafts as unknown as Prisma.InputJsonValue } });
       return { petId: pet.id };
     });
