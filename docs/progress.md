@@ -15,7 +15,7 @@
 - 遗留问题：F2 养护记录与提醒仍由乙负责；页面使用 F0 已有通用组件和布局，未改乙拥有的 tokens、UI、布局、导航文件。
 - 需要甲合并 / 需要乙合并：无。
 - 需要决定：无。
-- commit：共享函数先行合入 `main` 为 `cf82cc5`；页面代码和本记录随本次 F1 提交推送。
+- commit：`4c5cb02`；共享函数先行合入 `main` 为 `cf82cc5`。
 
 ## 2026-11-14 02:22  F0 测试覆盖复核  [完成]
 - 做了什么：逐条复核 F0 验收第 4、5、6 项；保留原有 2 个 Vitest 测试和 2 个 Playwright e2e。补上宠友 ID 对规范化 helper `createPetFriend()`，补上 direct 私信用户对的规范化字段与唯一约束，并增加 `ensureDirectConversation()`，防止 A/B 反向创建第二个私信会话。
