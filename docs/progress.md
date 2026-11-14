@@ -9,7 +9,7 @@
 - 遗留问题：阶段补证 e2e 仍需在生成阶段演示数据后运行；真机 HTTPS 下的相机和定位尚未验证。后端订单状态机、履约判定和核验规则未重写。
 - 需要甲处理 / 需要乙处理：无。
 - 需要决定：无。
-- commit：待提交。
+- commit：6d89830。
 
 ## 2026-11-14 20:10  AI 可信服务运营官：工具、Skill 与订单工作记忆加固  [部分完成]
 - 做了什么：按粘贴任务把需求规划、逐任务核验、完成摘要统一到 `runStage(orderId, stage, trigger)`；工具注册表使用 MCP 形状定义、Zod 输入/输出校验、阶段和身份白名单；新增三个版本化 `SKILL.md`、`AgentInteraction`、`AgentRun`、`AgentToolCall`、`OrderAgentContext`，并把对话、协议、任务提交、证据、签退、报告验收接入可审计阶段触发。
