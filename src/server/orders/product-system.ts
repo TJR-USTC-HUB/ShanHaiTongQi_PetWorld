@@ -89,7 +89,7 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
 }
 
 export async function getProductOrder(orderId: string, actorId: string, db: Db = defaultPrisma) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: true }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, eventType: true, payload: true, createdAt: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: { include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" } } } } }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, eventType: true, payload: true, createdAt: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
   const isOwner = order.ownerId === actorId;
   const isProvider = Boolean(order.providerId && await db.providerProfile.findFirst({ where: { id: order.providerId, userId: actorId, status: "approved" }, select: { id: true } }));

@@ -288,6 +288,28 @@ export async function getLatestFulfillmentReport(orderId: string, actorId: strin
   return db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } });
 }
 
+/** Read the report and every record it references for an authorised order
+ * participant. The page uses this projection so it never has to infer
+ * verification or issue state from client-only data. */
+export async function getFulfillmentReportDetails(orderId: string, actorId: string, db: Db = defaultPrisma) {
+  const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
+  if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
+  const [report, tasks, billing] = await Promise.all([
+    db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } }),
+    db.taskV13.findMany({
+      where: { orderId }, orderBy: { sequenceNo: "asc" },
+      select: {
+        id: true, title: true, code: true, status: true, fulfillmentState: true,
+        evidences: { orderBy: { receivedAt: "asc" }, select: { id: true, evidenceRole: true, sourceState: true, sha256: true, duplicateFlag: true, receivedAt: true } },
+        verifications: { orderBy: { version: "asc" }, select: { id: true, version: true, fulfillmentState: true, ruleFindings: true, reason: true, recommendedAction: true, createdAt: true } },
+        issues: { orderBy: { createdAt: "asc" }, select: { id: true, type: true, severity: true, status: true, reason: true, resolution: true, resubmissionCount: true, createdAt: true, updatedAt: true } },
+      },
+    }),
+    db.billingEntryV13.findMany({ where: { orderId }, orderBy: { createdAt: "asc" }, select: { id: true, feeType: true, grossAmountCents: true, platformFeeCents: true, state: true, createdAt: true } }),
+  ]);
+  return { report, tasks, billing };
+}
+
 export async function getEvidenceForActor(evidenceId: string, actorId: string, db: Db = defaultPrisma) {
   const evidence = await db.evidenceV13.findUnique({ where: { id: evidenceId }, include: { order: true } });
   if (!evidence || evidence.order.ownerId !== actorId && evidence.uploaderId !== actorId) throw new OrderError(evidence ? "FORBIDDEN" : "NOT_FOUND", "无权查看证据");
