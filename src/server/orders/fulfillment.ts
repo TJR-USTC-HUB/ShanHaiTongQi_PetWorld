@@ -161,6 +161,16 @@ export async function reportLocationIssue(input: { visitId: string; actorId: str
   });
 }
 
+/** A sitter can request manual review when browser capture permissions are
+ * unavailable. This creates the same durable issue/notification trail as a
+ * failed rule check; it never marks the task complete. */
+export async function requestTaskHumanReview(input: { taskId: string; actorId: string; reason?: string }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, select: { id: true, orderId: true, visitId: true } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  await providerVisit(task.visitId, input.actorId, db);
+  return openIssue({ orderId: task.orderId, taskId: task.id, actorId: input.actorId, type: "EVIDENCE_CAPTURE_UNAVAILABLE", severity: "HIGH", priority: "HIGH", reason: input.reason ?? "浏览器未授予相机权限，需要人工确认取证", idempotencyKey: `capture-manual-review:${task.id}`, db });
+}
+
 /** Check the temporal boundary before a visit can be signed out. Tasks that
  * are part of the visit must have a submission, and none may be timestamped
  * after the requested checkout instant. */
@@ -224,6 +234,7 @@ export async function recheckIssue(issueId: string, actorId: string, db: Db = de
   await db.issueV13.update({ where: { id: issue.id }, data: { status: "RECHECKING", resubmissionCount: nextAttempt } });
   const verification = await verifyTask(issue.taskId, actorId, db, issue.id);
   if (verification.fulfillmentState !== "EVIDENCE_SUPPORTED") await db.issueV13.update({ where: { id: issue.id }, data: { status: "WAITING_RESUBMISSION", resolution: { verificationId: verification.id } } });
+  if (verification.fulfillmentState === "EVIDENCE_SUPPORTED") await appendOrderEvent({ orderId: issue.orderId, actorId, eventType: "ISSUE_RESOLVED", payload: { issueId: issue.id, verificationId: verification.id }, idempotencyKey: `issue-resolved:${issue.id}:${verification.id}` }, db);
   return verification;
 }
 

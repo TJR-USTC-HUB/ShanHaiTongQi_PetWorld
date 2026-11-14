@@ -1,5 +1,15 @@
 # 执行日志
 
+## 2026-11-14 15:25  chain: 阶段演示数据与全链路 e2e  [完成]
+- 做了什么：新增 `pnpm demo:seed-stages`，生成待确认协议、待接单、服务中且有待补证工单、待验收、已完成五笔示例订单并打印主人/宠托师 URL；阶段服务中订单预置换水前图，补交后图后可重验。新增 `e2e/full-chain.spec.ts`，用两个浏览器上下文覆盖发需求、协议、匹配、接单、出发、签到、动态任务取证、签退、报告、验收、评分、计费，以及阶段订单补证后主人进度更新。任务线补齐出发后签到、相机拒绝的人工确认工单、水印预览；服务端补齐补证解决事件并对白名单后的服务方订单投影隐藏对象存储键。
+- 验收结果：`pnpm demo:seed-stages` 通过并打印 5 笔阶段订单地址；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（29 个测试文件、176 个测试，14 个迁移且无待执行）；`pnpm e2e` 通过（15 个用例，44.3s，含 `e2e/full-chain.spec.ts` 两条）；`pnpm build` 通过（生成 51 个静态页面）；`DEMO_MODE=true AI_MODE=fake APP_URL=http://localhost:3000 pnpm demo:run` 通过两轮，撮合单 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`（450 分），商家自有单 `COMPLETED + TOOL_FEE/SIMULATED`（200 分），末行 `[demo] PASS: PLATFORM_MATCHED + MERCHANT_OWNED`。全链路 e2e 同时断言 390px 页面无横向溢出。
+- 改动：`scripts/demo-seed-stages.ts`、`e2e/full-chain.spec.ts`、人工确认接口及规则事件、任务线相机/定位/采集交互、服务方字段白名单投影和 `demo:seed-stages` 脚本。
+- fake / 真实模型：全链路、阶段种子和两轮 demo 使用 `AI_MODE=fake`、确定性规则、本机 PostgreSQL 和 Playwright 测试图片；未连接真实模型、真实微信或支付。相机 `getUserMedia`、真实定位和 HTTPS 真机未验证。
+- 遗留问题：真机取证需要 HTTPS、浏览器定位和相机权限；本轮只用注入坐标和测试图片。页面仍保留历史数据库表和旧兼容路由，未在本轮删除数据表。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。
+- commit：待提交。
+
 ## 2026-11-14 15:12  chain: 任务线与报告页面  [完成]
 - 做了什么：把 `/sitter/orders/[id]` 接到真实订单、上门、任务、核验、工单和证据记录；任务线按协议核验项动态显示定位、站内相机、前/后/单张照片、填数、答题、观察和补证，接单后才显示地址。增加主人报告详情与证据水印预览、验收入口、核验历史、工单处理过程和模拟费用；进度卡读取 order_events；管理员可查看工单、订单事件、trace_id、产生记录编号、脱敏输入摘要及规则/模型触发标记；新增站内通知入口和已读接口。
 - 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（29 个测试文件、176 个测试）；`pnpm e2e e2e/full-chain.spec.ts` 通过（1 个用例，16.1s），覆盖两个浏览器上下文的订单履约、报告验收、评分和计费。
