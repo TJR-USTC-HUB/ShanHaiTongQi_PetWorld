@@ -1,5 +1,12 @@
 # 执行日志
 
+## 2026-11-14  DeepSeek 真实模型联调  [完成]
+- 配置：本机 `.env` 已设置 `AI_MODE=real`、`LLM_PROVIDER=deepseek` 和 `DEEPSEEK_API_KEY`；模型为 `deepseek-flash`。密钥只存在于被 `.gitignore` 忽略的 `.env`，没有写入代码、日志、评测产物或提交。
+- 连通性：`pnpm exec tsx evals/b1-live.ts` 通过，文本探测 `887ms`，无副作用工具调用 `1265ms`，均收到预期响应。
+- 对话解析：`pnpm eval -- --output experiments/b2-real-connectivity-check.json` 通过，`total=6`、`passed=6`、`failed=0`；其中 `realResults=1`、`fallbackResults=5`，5 条因 `MODEL_UNGROUNDED_OUTPUT` 或 `MODEL_SCHEMA_INVALID` 回退到安全规则结果。临时评测文件已删除。
+- 协议草案：`pnpm exec tsx evals/b3-run.ts --output experiments/b3-real-connectivity-check.json` 通过，`total=2`、`passed=2`、`failed=0`、`realResults=2`、`fallbackResults=0`；两条均保持 `PENDING_OWNER`，来源、敏感信息和价格约束检查通过。临时评测文件已删除。
+- 范围：这次只验证真实模型适配层和 B2/B3 评测，没有改变业务代码、数据库或前端行为；生产流程仍只把模型结果当草稿，须人工确认后才能写入。
+
 ## 2026-11-14 17:00  B3 案例补充验收与真实模型评测  [完成]
 - 同步与案例：首次 main=81780b7 未包含所指案例，按用户指示先补通用协议能力，每段后 pull/rebase；随后拉到甲的 41ee520，实际文件为 `docs/fixtures/上门宠物照护_客户需求与商户资料案例.md`。评测只读取该文件白名单字段，记录源文件 SHA-256；普通猫为明确标注的合成对照，订单 ID/source 是测试包装，不代表案例已选择订单来源或创建真实订单。未使用价格调研文件计算服务费。
 - 做了什么：补齐怕生情况下不强行抱起、追赶、拉出藏身处、非侵入取证与如实记录躲藏；将主人限定区域、禁止开窗、保留小夜灯、禁止零食/人类食物/其他猫粮等写成有出处的注意/禁止事项。修复可选观察照片污染后续模板实例的共享数组问题。只生成 PENDING_OWNER 草案，不代人确认、不计算阶梯费用、不改订单状态。
