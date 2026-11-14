@@ -79,6 +79,14 @@
 - 需要决定：无。
 - commit：`a5dd4c0`（骨架）、`97948e4`（数据表与认证）、`d49ea9f`（测试库隔离与 seed）、`eba3e81`（界面基础），均已推送 `origin/main`。
 
+## 2026-11-14 13:40  [规划] 转向 V1.3 基线  [完成]（Claude）
+- 背景：团队提交《开发基线 V1.3》；此时甲已完成并合入 F0、F1、F3、F4（main 为 2c80a3a），乙环境就绪但本机 pnpm test 和 F4 的 e2e 失败。
+- 做了什么：V1.3 放入 `docs/spec/`；新增 `docs/spec/适配约定-2026-11-14.md`；重写 `AGENTS.md`、`docs/plan.md`；新任务卡 `docs/tasks/A-产品系统.md`、`docs/tasks/B-AI与核验.md`；重写 `docs/prompts/` 三份；V3.0 FINAL、旧补充约定、F0–F8 任务卡、旧提示词移入各 `_旧版/`；`.env.example` 改为多供应商密钥变量。
+- 验收结果：仅文档，无代码。
+- 需要决定：见 `docs/plan.md` 待确认事项。
+
+(docs: 转向 V1.3 基线与适配约定)
+
 ## 2026-11-13（晚）  [规划] 补齐缺失文件，修正 Codex 指出的不一致  [完成]（Claude）
 - 背景：Mac 上的新仓库只解压了更新包，缺少方案原文、`05-界面设计.md`、`06-合规与安全.md` 等；Codex 另指出 5 处不一致。
 - 做了什么：提供完整包补齐文件；F8 改为"两位开发者的分支"；F0 改为一人做完再分工；仓库名改为实际的 `TJR-USTC-HUB/ShanHaiTongQi_PetWorld`；数据库说明改为本机 PostgreSQL 优先、Docker 非必需；补充约定新增第 10 节。
