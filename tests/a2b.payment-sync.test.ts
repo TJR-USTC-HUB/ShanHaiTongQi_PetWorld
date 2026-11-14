@@ -80,9 +80,13 @@ describe("A2b payment domain service", () => {
 afterAll(async () => {
   await prisma.businessOutbox.deleteMany({ where: { projectId: "opc_lane_care", businessOperationKey: { startsWith: `worker:${suffix}` } } });
   const payments = await prisma.paymentOrder.findMany({ where: { projectId: "opc_lane_care", businessOrderId: orderId }, select: { id: true } });
-  await prisma.$executeRaw`ALTER TABLE "Order" DISABLE TRIGGER order_paid_payment_once`;
-  await prisma.order.update({ where: { id: orderId }, data: { paidPaymentId: null } });
-  await prisma.$executeRaw`ALTER TABLE "Order" ENABLE TRIGGER order_paid_payment_once`;
+  // Prisma may use different pooled connections for separate calls. Disable
+  // the one-time-link trigger and reset the fixture on the same connection.
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`ALTER TABLE "Order" DISABLE TRIGGER order_paid_payment_once`;
+    await tx.order.update({ where: { id: orderId }, data: { paidPaymentId: null } });
+    await tx.$executeRaw`ALTER TABLE "Order" ENABLE TRIGGER order_paid_payment_once`;
+  });
   await prisma.webhookInbox.deleteMany({ where: { projectId: "opc_lane_care", eventId: { in: [`stale-${suffix}`, `concurrent-${suffix}`] } } });
   await prisma.businessOutbox.deleteMany({ where: { paymentId: { in: payments.map((payment) => payment.id) } } });
   await prisma.paymentOrder.deleteMany({ where: { id: { in: payments.map((payment) => payment.id) } } });

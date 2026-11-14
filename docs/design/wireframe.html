@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>山海同栖 线框原型</title>
+<style>
+  :root{--ink:#222;--mid:#777;--line:#bbb;--soft:#eee;--paper:#fff;--bg:#f4f4f4;--mark:#444}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif}
+  .note{max-width:420px;margin:12px auto 0;padding:0 12px;color:var(--mid);font-size:12px}
+  .phone{position:relative;width:390px;max-width:100%;height:780px;margin:8px auto 24px;background:var(--paper);border:2px solid var(--ink);border-radius:28px;overflow:hidden;display:flex;flex-direction:column}
+  header{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+  header h1{flex:1;margin:0;font-size:15px;text-align:center}
+  .icon{width:40px;height:40px;border:1.5px solid var(--ink);border-radius:50%;background:var(--paper);font-size:16px;cursor:pointer}
+  main{flex:1;overflow-y:auto;padding:12px}
+  nav{display:flex;border-top:1px solid var(--line)}
+  nav button{flex:1;padding:10px 0;border:0;background:var(--paper);font-size:13px;color:var(--mid);cursor:pointer;min-height:48px}
+  nav button.on{color:var(--ink);font-weight:700;border-top:2px solid var(--ink)}
+  .msg{max-width:82%;margin:8px 0;padding:8px 10px;border:1px solid var(--line);border-radius:12px;white-space:pre-wrap}
+  .me{margin-left:auto;background:var(--soft)}
+  .card{margin:10px 0;padding:10px;border:1.5px solid var(--ink);border-radius:12px;background:var(--paper)}
+  .card h3{margin:0 0 6px;font-size:14px}
+  .tag{display:inline-block;padding:0 6px;border:1px solid var(--line);border-radius:8px;font-size:11px;color:var(--mid)}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+  .btn{padding:8px 12px;min-height:40px;border:1.5px solid var(--ink);border-radius:10px;background:var(--paper);cursor:pointer;font-size:14px}
+  .btn.pri{background:var(--ink);color:#fff}
+  .btn:disabled{border-color:var(--line);color:var(--line);background:var(--paper);cursor:default}
+  ul.plain{margin:4px 0;padding-left:18px}
+  .steps{list-style:none;margin:6px 0;padding:0}
+  .steps li{display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px dashed var(--soft);font-size:13px}
+  .dot{flex:0 0 18px;height:18px;border:1.5px solid var(--ink);border-radius:50%;text-align:center;font-size:11px;line-height:15px}
+  .dot.done{background:var(--ink);color:#fff}
+  .stars button{border:0;background:none;font-size:22px;cursor:pointer;color:var(--line);padding:2px}
+  .stars button.on{color:var(--ink)}
+  .composer{display:flex;gap:8px;padding:8px 12px;border-top:1px solid var(--line)}
+  .composer input{flex:1;padding:8px;border:1.5px solid var(--ink);border-radius:10px;font-size:15px}
+  .cat{position:absolute;right:14px;bottom:118px;width:52px;height:52px;border:1.5px solid var(--ink);border-radius:50%;background:var(--paper);font-size:11px;cursor:pointer;animation:walk 6s ease-in-out infinite alternate}
+  @keyframes walk{from{transform:translateX(0)}to{transform:translateX(-60px)}}
+  @media (prefers-reduced-motion:reduce){.cat{animation:none}}
+  .drawer,.sheet,.pop{position:absolute;background:var(--paper);border:1.5px solid var(--ink);z-index:5;display:none}
+  .drawer{top:0;left:0;bottom:0;width:72%;padding:12px;overflow-y:auto}
+  .pop{top:56px;right:10px;padding:10px;border-radius:12px}
+  .sheet{left:0;right:0;bottom:0;height:86%;border-radius:20px 20px 0 0;padding:12px;overflow-y:auto}
+  .open{display:block}
+  .mask{position:absolute;inset:0;background:rgba(0,0,0,.25);z-index:4;display:none}
+  .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center;font-size:12px}
+  .cal div{padding:6px 0;border:1px solid var(--soft);border-radius:6px;min-height:34px}
+  .cal .used{border-color:var(--ink);font-weight:700}
+  .pet{display:flex;gap:10px;align-items:center;padding:8px;border:1px solid var(--line);border-radius:10px;margin:6px 0}
+  .ava{flex:0 0 44px;height:44px;border:1.5px solid var(--ink);border-radius:50%;display:grid;place-items:center;font-size:11px}
+  label{display:block;margin:8px 0 2px;font-size:13px}
+  input[type=text],select,textarea{width:100%;padding:8px;border:1.5px solid var(--ink);border-radius:8px;font-size:15px}
+  .hint{color:var(--mid);font-size:12px}
+  .item{padding:10px;border:1px solid var(--line);border-radius:10px;margin:8px 0;cursor:pointer}
+</style>
+</head>
+<body>
+<p class="note">低保真线框，仅表达页面结构和交互顺序。数据全部是占位示例，不连后端。带 [AI] 的内容上线时由后端返回。</p>
+
+<div class="phone">
+  <header>
+    <button class="icon" id="btnHistory" aria-label="历史会话">≡</button>
+    <h1 id="title">小栖 · 照护管家</h1>
+    <button class="icon" id="btnRole" aria-label="切换身份">⇄</button>
+  </header>
+  <main id="main"></main>
+  <div class="composer" id="composer">
+    <input id="inp" placeholder="说说你的需求…" aria-label="输入消息">
+    <button class="btn pri" id="send">发送</button>
+  </div>
+  <nav id="nav"></nav>
+
+  <button class="cat" id="cat" aria-label="打开我的">小猫</button>
+  <div class="mask" id="mask"></div>
+
+  <aside class="drawer" id="drawer"></aside>
+
+  <div class="pop" id="pop">
+    <div class="hint">切换身份</div>
+    <div class="row">
+      <button class="btn" data-role="owner">主人</button>
+      <button class="btn" data-role="sitter">宠托师</button>
+    </div>
+  </div>
+
+  <section class="sheet" id="sheet"></section>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const state = {
+  role: 'owner', tab: 'chat', stage: 0, planVersion: 1, chatScore: 0, serviceScore: 0,
+  pets: [{name:'团子', info:'英短 · 3 岁 · 怕生'}],
+  sitterReady: false, taskAccepted: false, taskView: 'list', steps: {arrive:0, feed:0, water:0, leave:0},
+  log: [{who:'ai', text:'你好，我是小栖。想给哪只毛孩子安排照护？直接说就行。'}]
+};
+const TABS = {
+  owner: [['chat','对话'],['pets','毛孩子'],['cal','喂养日历'],['me','我的']],
+  sitter: [['tasks','任务'],['line','任务线'],['me','我的']]
+};
+const stars = (key) => '<div class="stars" data-key="'+key+'">' + [1,2,3,4,5].map(n =>
+  '<button data-n="'+n+'" class="'+(state[key]>=n?'on':'')+'" aria-label="'+n+' 分">★</button>').join('') + '</div>';
+
+/* ---------- 主人：对话 ---------- */
+function planCard(){
+  const locked = state.stage >= 2;
+  return '<div class="card"><h3>照护方案 v'+state.planVersion+' <span class="tag">[AI] 生成</span></h3>'+
+    '<ul class="plain"><li>11/15 09:00–10:00 上门一次</li><li>喂指定猫粮 40g，拍照</li><li>换水、清理猫砂，各拍前后照</li><li>怕生：不强行抱起</li></ul>'+
+    '<div>报价：<b>¥35</b> <span class="hint">（后端按距离计算）</span></div>'+
+    '<div class="hint">待你确认：取消条款、疫苗情况</div>'+
+    '<div class="row"><button class="btn pri" id="ok" '+(locked?'disabled':'')+'>满意，继续</button>'+
+    '<button class="btn" id="redo" '+(locked?'disabled':'')+'>不满意，重新规划</button></div>'+
+    '<div class="hint" style="margin-top:8px">给这次规划打分（用于改进）</div>'+stars('chatScore')+'</div>';
+}
+function progressCard(){
+  const names = ['匹配宠托师','宠托师已接单','已出发','已到达（定位签到）','任务进行中','任务完成'];
+  const cur = state.stage - 2;
+  return '<div class="card"><h3>当前进度</h3><ol class="steps">'+names.map((n,i)=>
+    '<li><span class="dot '+(i<=cur?'done':'')+'">'+(i<=cur?'✓':'')+'</span><span>'+n+
+    (i===0&&cur>=0?' · 京北喵伴（示例）':'')+'</span></li>').join('')+'</ol>'+
+    (cur<5?'<button class="btn" id="next">（演示）推进一步</button>':'')+'</div>';
+}
+function summaryCard(){
+  return '<div class="card"><h3>服务完成摘要 <span class="tag">[AI] 生成</span></h3>'+
+    '<ul class="plain"><li>喂食 40g：证据充分</li><li>换水：补拍后通过</li><li>猫砂：证据充分</li><li>观察：团子躲在沙发下，未见异常</li></ul>'+
+    '<div class="row"><button class="btn">查看完整报告</button><button class="btn pri" id="accept">确认验收</button></div>'+
+    '<div class="hint" style="margin-top:8px">给这次服务打分</div>'+stars('serviceScore')+'</div>';
+}
+function viewChat(){
+  let h = state.log.map(m => '<div class="msg '+(m.who==='me'?'me':'')+'">'+m.text+'</div>').join('');
+  if (state.stage >= 1) h += planCard();
+  if (state.stage >= 2) h += progressCard();
+  if (state.stage >= 7) h += summaryCard();
+  return h;
+}
+
+/* ---------- 主人：毛孩子 / 日历 / 我的 ---------- */
+function petList(){
+  return state.pets.map(p => '<div class="pet"><div class="ava">头像</div><div><b>'+p.name+'</b><div class="hint">'+p.info+'</div></div></div>').join('');
+}
+function viewPets(){
+  return '<h3>毛孩子名片</h3>'+petList()+'<button class="btn pri" id="addPet">＋ 添加宠物</button>'+
+    '<p class="hint">也可以在对话里直接描述，[AI] 会生成确认卡。</p>';
+}
+function calendar(){
+  const used = [3,8,15];
+  let h = '<div class="cal">'+['一','二','三','四','五','六','日'].map(d=>'<div>'+d+'</div>').join('');
+  for (let d=1; d<=30; d++) h += '<div class="'+(used.includes(d)?'used':'')+'">'+d+(used.includes(d)?'<br>爪印':'')+'</div>';
+  return h+'</div><p class="hint">有服务记录的日期留下爪印，点击可查看当天报告。</p>';
+}
+function viewCal(){ return '<h3>喂养日历 · 11 月</h3>'+calendar(); }
+function viewOwnerMe(){
+  return '<h3>我的信息</h3><div class="pet"><div class="ava">头像</div><div><b>李欣然（示例）</b><div class="hint">演示余额 ¥500.00 · 非真实资金</div></div></div>'+
+    '<div class="item">订单与流水</div><div class="item">地址与紧急联系人</div><div class="item">隐私与授权</div>';
+}
+function petForm(){
+  return '<h3>添加宠物</h3><label>名字</label><input type="text" id="pn">'+
+    '<label>种类</label><select><option>猫</option><option>狗</option></select>'+
+    '<label>品种 / 毛色</label><input type="text">'+
+    '<label>年龄</label><input type="text">'+
+    '<label>性格</label><input type="text" placeholder="如：怕生、亲人">'+
+    '<label>饮食与禁忌</label><textarea rows="2"></textarea>'+
+    '<label>照片（可选，用作头像）</label><button class="btn">选择照片</button>'+
+    '<div class="row"><button class="btn pri" id="savePet">保存</button><button class="btn" id="closeSheet">取消</button></div>';
+}
+function quickSheet(){
+  return '<div class="row" style="justify-content:space-between"><h3 style="margin:0">我的</h3><button class="btn" id="closeSheet">关闭</button></div>'+
+    calendar()+'<button class="btn pri" id="addPet">＋ 添加宠物</button><h3>毛孩子名片</h3>'+petList();
+}
+
+/* ---------- 宠托师 ---------- */
+function sitterOnboard(){
+  return '<h3>首次进入：完善基本信息</h3><label>昵称</label><input type="text"><label>服务区域</label><input type="text">'+
+    '<label>可服务宠物</label><input type="text" placeholder="猫 / 小型犬…">'+
+    '<label>健康体检报告（每年提交）</label><button class="btn">上传</button>'+
+    '<div class="row"><button class="btn pri" id="sitterSave">提交审核</button></div>'+
+    '<p class="hint">提交后进入"资料人工审核"，通过后才能接单。</p>';
+}
+function viewTasks(){
+  if (!state.sitterReady) return sitterOnboard();
+  if (state.taskView === 'detail') return '<button class="btn" id="back">← 返回</button>'+
+    '<div class="card"><h3>上门喂猫 · 团子</h3><div>11/15 09:00–10:00 · 约 2.1km · ¥35</div>'+
+    '<ul class="plain"><li>喂指定猫粮 40g</li><li>换水、清理猫砂</li><li>怕生，不强行抱起；禁止开窗</li></ul>'+
+    '<div class="hint">详细地址在接单后可见</div>'+
+    '<div class="row"><button class="btn pri" id="take" '+(state.taskAccepted?'disabled':'')+'>'+(state.taskAccepted?'已接受':'接受任务')+'</button></div></div>';
+  return '<h3>可接任务</h3><div class="item" id="openTask">上门喂猫 · 团子<br><span class="hint">11/15 09:00 · 约 2.1km · ¥35</span></div>'+
+    '<div class="item" style="color:var(--mid)">遛狗 · 豆包<br><span class="hint">后续开放</span></div>';
+}
+const STEP = [
+  ['arrive','到家签到','点击获取定位','[AI] 判断：在约定区域附近'],
+  ['feed','喂食 40g','打开相机拍猫碗','[AI] 审核：证据充分'],
+  ['water','换水','拍前、后各一张','[AI] 审核：缺少"后"图，请补拍'],
+  ['leave','离开签退','终检并获取定位','[AI] 判断：记录完整']
+];
+function viewLine(){
+  if (!state.taskAccepted) return '<p class="hint">还没有进行中的任务。请先到"任务"里接单。</p>';
+  return '<h3>任务线 · 团子</h3><div class="hint">核验问题：你看到了几只猫？ <select><option>1</option><option>2</option></select></div>'+
+    STEP.map(([k,name,act,res]) => {
+      const v = state.steps[k];
+      const need = k==='water' && v===1;
+      return '<div class="card"><h3>'+name+' <span class="tag">'+(v===0?'待完成':need?'需补证':'已提交')+'</span></h3>'+
+        (v>0?'<div class="hint">'+(need?res:(k==='water'?'[AI] 审核：补拍后通过':res))+'</div>':'')+
+        '<div class="row"><button class="btn '+(v===0||need?'pri':'')+'" data-step="'+k+'" '+((v>0&&!need)?'disabled':'')+'>'+(need?'补拍':act)+'</button></div></div>';
+    }).join('');
+}
+function viewSitterMe(){
+  return '<h3>宠托师资料</h3><div class="pet"><div class="ava">头像</div><div><b>周雨桐（示例）</b><div class="hint">资料人工审核：已通过</div></div></div>'+
+    '<div class="item">累计委托：12 单</div><div class="item">加入时间：2026-03</div>'+
+    '<div class="item">健康体检报告：2026 年已提交 · 明年到期需更新</div><div class="item">演示余额与收入流水</div>';
+}
+
+/* ---------- 渲染与事件 ---------- */
+const VIEWS = {owner:{chat:viewChat,pets:viewPets,cal:viewCal,me:viewOwnerMe}, sitter:{tasks:viewTasks,line:viewLine,me:viewSitterMe}};
+function render(){
+  $('#title').textContent = state.role==='owner' ? '小栖 · 照护管家' : '宠托师工作台';
+  $('#btnHistory').setAttribute('aria-label', state.role==='owner' ? '历史会话' : '历史订单');
+  $('#nav').innerHTML = TABS[state.role].map(([k,n]) => '<button data-tab="'+k+'" class="'+(state.tab===k?'on':'')+'">'+n+'</button>').join('');
+  $('#main').innerHTML = VIEWS[state.role][state.tab]();
+  const chat = state.role==='owner' && state.tab==='chat';
+  $('#composer').style.display = chat ? 'flex' : 'none';
+  $('#cat').style.display = state.role==='owner' ? 'block' : 'none';
+  if (chat) $('#main').scrollTop = $('#main').scrollHeight;
+}
+function drawerHtml(){
+  if (state.role === 'sitter') return '<h3>历史订单</h3><p class="hint">我作为宠托师完成的订单</p>'+
+    '<div class="item">11/12 上门喂猫 · 奶糖 <span class="tag">已验收</span><br><span class="hint">收入 ¥30 · 查看报告</span></div>'+
+    '<div class="item">11/05 上门喂猫 · 团子 <span class="tag">已验收</span><br><span class="hint">收入 ¥35 · 查看报告</span></div>';
+  return '<h3>历史会话</h3>'+
+    '<div class="item">11/15 上门喂猫 · 团子 <span class="tag">已完成</span></div>'+
+    '<div class="item">11/08 上门喂猫 · 团子 <span class="tag">已完成</span></div>'+
+    '<button class="btn" id="newChat">＋ 新会话</button>';
+}
+function closeAll(){ ['#drawer','#pop','#sheet','#mask'].forEach(s => $(s).classList.remove('open')); $('#mask').style.display='none'; }
+function open(sel){ closeAll(); $(sel).classList.add('open'); $('#mask').style.display='block'; }
+function send(){
+  const v = $('#inp').value.trim(); if (!v) return;
+  state.log.push({who:'me', text:v}); $('#inp').value='';
+  if (state.stage === 0){ state.log.push({who:'ai', text:'收到。我结合团子的档案做了一份方案，你看看：'}); state.stage = 1; }
+  else state.log.push({who:'ai', text:'[AI] 回复占位'});
+  render();
+}
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t.id==='btnHistory'){ $('#drawer').innerHTML = drawerHtml(); return open('#drawer'); }
+  if (t.id==='btnRole') return open('#pop');
+  if (t.id==='mask' || t.id==='closeSheet' || t.id==='newChat') return closeAll();
+  if (t.id==='cat'){ $('#sheet').innerHTML = quickSheet(); return open('#sheet'); }
+  if (t.id==='addPet'){ $('#sheet').innerHTML = petForm(); return open('#sheet'); }
+  if (t.id==='savePet'){ state.pets.push({name: $('#pn').value || '新宠物', info:'待补充'}); closeAll(); return render(); }
+  if (t.dataset.role){ state.role = t.dataset.role; state.tab = TABS[state.role][0][0]; closeAll(); return render(); }
+  if (t.dataset.tab){ state.tab = t.dataset.tab; return render(); }
+  if (t.id==='send') return send();
+  if (t.id==='redo'){ state.planVersion++; state.log.push({who:'ai', text:'好的，已按你的意见重新规划（v'+state.planVersion+'）。'}); return render(); }
+  if (t.id==='ok'){ state.stage = 2; return render(); }
+  if (t.id==='next'){ state.stage++; return render(); }
+  if (t.id==='accept'){ state.log.push({who:'ai', text:'已验收，记录已写入团子的日历。'}); state.stage = 8; return render(); }
+  if (t.dataset.n){ state[t.parentElement.dataset.key] = +t.dataset.n; return render(); }
+  if (t.id==='sitterSave'){ state.sitterReady = true; return render(); }
+  if (t.id==='openTask' || t.closest('#openTask')){ state.taskView='detail'; return render(); }
+  if (t.id==='back'){ state.taskView='list'; return render(); }
+  if (t.id==='take'){ state.taskAccepted = true; state.tab='line'; return render(); }
+  if (t.dataset.step){ state.steps[t.dataset.step]++; return render(); }
+});
+$('#inp').addEventListener('keydown', (e) => { if (e.key==='Enter') send(); });
+render();
+</script>
+</body>
+</html>

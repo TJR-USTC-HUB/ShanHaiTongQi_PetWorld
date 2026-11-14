@@ -935,6 +935,8 @@ model EvidenceV13 {
   originalObjectKey String
   previewObjectKey  String
   sha256            String
+  duplicateFlag     Boolean  @default(false)
+  duplicateOfId     String?
   byteLength        Int
   receivedAt        DateTime @default(now())
   createdAt         DateTime @default(now())
@@ -942,8 +944,8 @@ model EvidenceV13 {
   visit             VisitV13 @relation(fields: [visitId], references: [id], onDelete: Cascade)
   task              TaskV13  @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
-  @@unique([taskId, sha256])
   @@unique([taskId, idempotencyKey])
+  @@index([taskId, sha256])
   @@index([orderId, visitId])
   @@schema("public")
 }

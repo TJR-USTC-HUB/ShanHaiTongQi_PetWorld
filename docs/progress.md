@@ -16,6 +16,19 @@
 - 需要决定：无新增裁决；本次客户与商户价格、取消条款、四类缺项仍属于双方业务确认项，乙不裁决。B3 推送后按用户要求读取 B4 并给计划，本记录不宣称已执行 B4。
 - commit：本记录随 `B3: 补齐案例约束与真实模型评测` 提交，实际提交号见 Git。
 
+## 2026-11-14 10:10  A2 第一次联调与线框适配  [完成]
+- 做了什么：接入乙的持久化对话、宠物确认和需求解析；平台撮合单与商家自有单均可通过真实 API 走到 `CONFIRMED`，确认协议后在同一事务生成 Visit/Task；增加服务地点受控引用、宠物显式选择、商家接单报价与非法状态错误映射。对话页保留 fake/real 标识，AI 写操作仍只产生草稿。
+- 前端：按新增 `docs/design/wireframe.html` 的结构补入身份切换、左上历史抽屉、主人四项导航（对话/毛孩子/喂养日历/我的）、宠托师三项导航（任务/任务线/我的）、浮动小猫入口；订单页的方案、进度（来自 `eventsV13`）和服务摘要卡使用真实接口，规划/服务评分各自以订单事件幂等保存一次。宠托师历史订单现在包含服务类型、验收状态、收入和报告入口；宠托师可在订单进度卡点击“我出发了”，服务端鉴权并幂等写入 `PROVIDER_DEPARTED`。线框文件来自用户提供的 `/Users/jiary/Downloads/wireframe.html`，已复制到 `docs/design/wireframe.html`。
+- A1 修复核对：AGENT/SYSTEM 身份仍未完整落地；管理员身份和既有 admin 守卫保留；商家自有单本轮补齐创建与绑定商家接单守卫；进入 `CONFIRMED`/`IN_PROGRESS` 守卫、Visit/Task 生成、任务提交基础表已完成；契约已补 B2/B3 对接和地点/订单端口；证据重复已改为 `duplicateFlag/duplicateOfId` 标记并建 `DUPLICATE_MEDIA` 待核实工单，不再用 `(taskId,sha256)` 唯一约束拒绝；距离阶梯报价已实现；测试案例与价格夹具已提交 `41ee520`；旧页面已重定向；`docs/design/prototype.html` 仍未在工作区或下载目录提供，无法按视觉原型伪造。
+- A2 验收：平台撮合、商家自有单两条 Playwright 流程均通过；半径、审核、报价和状态机测试通过；领域函数清单为 `createPlatformOrderFromConversation`、`createMerchantOrder`、`draftProductContract`、`approveProductContract`、`listCandidateProviders`、`selectProductProvider`、`providerAcceptProductOrder`、`transitionOrder`、`acceptOrderByProvider`、`rateProductOrder`、`markProviderDeparted`。身份历史测试验证 owner/sitter 查询互不泄露，并验证服务类型、报告状态和报告编号只在服务方历史返回。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 真实输出为 24 个测试文件、149 个测试通过，测试库 12 migrations、No pending migrations；`pnpm e2e` 真实输出为 11 个通过（包含双上下文平台单、商家自有单、两只猫分卡确认、身份抽屉）；`pnpm build` 此前真实输出生成 48 个页面并通过；`tests/a2.identity-history.test.ts`、`tests/a2.departure.test.ts` 与 `tests/a2.evidence.test.ts` 均已纳入全量测试。
+- 改动：新增 `AgentSession/AgentMessage` 联调页面/API、订单产品服务和订单评分接口、身份模式/历史领域查询、主人/宠托师页面与 e2e；`docs/design/wireframe.html`；更新导航、订单卡、F0 导航回归用例；新增证据重复标记迁移和 `recordEvidence()`；新增 `PROVIDER_DEPARTED` 共享事件、出发 API 和幂等测试；测试脚本已有跨平台密钥注入。
+- fake / 真实模型：对话和协议在本轮命令中仅以 fake/无密钥回退验证；未连接真实模型或真实微信网关。PostgreSQL 为本机测试库真实连接。
+- 遗留问题：协议草案 B3 真实实现尚未替换当前 fake 产品服务；地点目前使用区级受控中心点，完整地址选择器尚未接入；报告、宠托师任务现场采集和真实服务完成摘要仍由后续 A3/A4 接入；两套 `/api/agent/*` 与正式 `/api/conversations/*` 入口仍并存；完整 A1 的 AGENT/SYSTEM 角色模型仍需补齐。
+- 需要甲合并 / 需要乙合并：PageShell、全局样式和 F0 e2e 本轮为联调直接改动，需乙审阅并合并其布局/导航分支；无其他待甲合并。
+- 需要决定：补齐并提交 `docs/design/prototype.html` 后再按其颜色、圆角、字体和纸张质感做视觉对齐；确认地点选择器从受控区级中心点升级为浏览器定位/地址引用的产品方案；确认是否统一删除兼容的 `/api/agent/*` 入口；确认 AGENT/SYSTEM 身份的最终权限边界。
+- commit：待提交。
+
 ## 2026-11-14 15:58  B3 个性化照护协议  [完成]
 - 做了什么：在 lane-ai 同步 main，读取 AGENTS、B3 任务卡、适配约定、V1.3 第 5 节及顶部三条进度。实现固定六项任务（签到、喂食、换水、猫砂、观察、签退）的个性化草案、证据要求、字段来源与待确认冲突；通过 draft_care_contract 调用甲的领域端口保存，不改变订单状态、不代主人确认、不生成到访或履约任务实例。只做 B3，未开始 B4–B6。
 - 契约变更（已先行声明）：保留 OrderDomainServices 的函数签名、ContractTask 原 sourceRef 兼容性及旧 B1 最小草案；兼容增补服务类型、petId、服务窗口、预算/报价（整数分、SIMULATED）、取消条款、特殊要求与来源、冲突列表、明确省略的任务和 PENDING_OWNER 审批。任务新增 evidenceRequirements 区分定位、图片、数量文字、观察文字和终检；保留原 BEFORE/AFTER/SINGLE 图片角色。核验题新增 expectedAnswer/expectedSource，严格 B3 模式限制全次上门最多两题并检查必需证据。新增 readCareContractInput 授权快照端口（含主人明确的任务偏好、结构化食物/克数、服务方范围/报价、已授权历史漏项来源）及独立的严格输入/输出模式；工具结果可携带 mode、modelAttempts、fallbackReason。

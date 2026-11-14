@@ -27,9 +27,12 @@ type Db = typeof defaultPrisma;
 export type DistancePriceTier = { maxDistanceM: number; priceCents: number };
 
 export const DEFAULT_DISTANCE_PRICE_TIERS: readonly DistancePriceTier[] = [
-  { maxDistanceM: 3_000, priceCents: 6_000 },
-  { maxDistanceM: 5_000, priceCents: 8_000 },
-  { maxDistanceM: 10_000, priceCents: 10_000 },
+  // Test fixture pricing for one cat, one 30-minute visit. These are
+  // reference values, not a claim about real market prices.
+  { maxDistanceM: 3_000, priceCents: 3_000 },
+  { maxDistanceM: 5_000, priceCents: 3_500 },
+  { maxDistanceM: 7_000, priceCents: 4_000 },
+  { maxDistanceM: 9_000, priceCents: 4_500 },
 ];
 
 export function calculateDistanceTierQuote(distanceM: number, tiers: readonly DistancePriceTier[] = DEFAULT_DISTANCE_PRICE_TIERS) {
@@ -225,6 +228,18 @@ export async function appendOrderEvent(input: { orderId: string; actorId?: strin
     }
     throw error;
   }
+}
+
+/** Record the provider's departure without changing the履约 state. Check-in
+ * remains the state transition owned by the on-site capture flow. */
+export async function markProviderDeparted(input: { orderId: string; providerUserId: string; idempotencyKey: string }, db: Db = defaultPrisma) {
+  const order = await db.order.findUnique({ where: { id: input.orderId }, select: { id: true, providerId: true, status: true } });
+  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+  if (!order.providerId) throw new OrderError("CONFLICT", "订单尚未绑定服务方");
+  if (!(["CONFIRMED", "IN_PROGRESS"] as string[]).includes(order.status)) throw new OrderError("CONFLICT", `当前状态 ${order.status} 不能记录出发`);
+  const provider = await db.providerProfile.findFirst({ where: { id: order.providerId, userId: input.providerUserId, status: "approved", isListed: true }, select: { id: true } });
+  if (!provider) throw new OrderError("FORBIDDEN", "只有本订单的已审核服务方可以记录出发");
+  return appendOrderEvent({ orderId: order.id, actorId: input.providerUserId, eventType: "PROVIDER_DEPARTED", payload: { status: order.status }, idempotencyKey: input.idempotencyKey }, db);
 }
 
 export async function createCareContractVersion(input: { orderId: string; actorId: string; content: Prisma.InputJsonValue; requiredEvidence?: Prisma.InputJsonValue; verificationQuestions?: Prisma.InputJsonValue; contractHash: string }, db: Db = defaultPrisma) {

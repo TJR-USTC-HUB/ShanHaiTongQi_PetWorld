@@ -18,7 +18,7 @@ export const agentEventSchema = z.object({
   orderId: id,
   traceId: id,
   actorId: id,
-  type: z.enum(["REQUEST_CREATED", "REQUEST_COMPLETED", "CONTRACT_APPROVED", "PROVIDER_ACCEPTED", "CHECKIN_SUBMITTED", "EVIDENCE_SUBMITTED", "RESUBMISSION_RECEIVED", "CHECKOUT_SUBMITTED", "REPORT_ACCEPTED"]),
+  type: z.enum(["REQUEST_CREATED", "REQUEST_COMPLETED", "CONTRACT_APPROVED", "PROVIDER_ACCEPTED", "PROVIDER_DEPARTED", "CHECKIN_SUBMITTED", "EVIDENCE_SUBMITTED", "RESUBMISSION_RECEIVED", "CHECKOUT_SUBMITTED", "REPORT_ACCEPTED"]),
 }).strict();
 export type AgentEvent = z.infer<typeof agentEventSchema>;
 /** Implemented by A's authenticated domain layer; missing authorization fails closed. */
