@@ -1,14 +1,18 @@
 import { z } from "zod";
-import { agentPetContextSchema, careContractDraftObjectSchema, contractQuestionSchema, contractTaskSchema, orderContextSchema, parsedRequestSchema, toolContracts } from "./agent";
+import { agentPetContextSchema, careContractDraftObjectSchema, contractQuestionSchema, contractSourceSchema, contractTaskSchema, orderContextSchema, parsedRequestSchema, toolContracts } from "./agent";
 import type { OrderDomainServices } from "./index";
 
 export const careTaskCodeSchema = z.enum(["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "CHECKOUT"]);
 export type CareTaskCode = z.infer<typeof careTaskCodeSchema>;
 export const carePetSnapshotSchema = agentPetContextSchema.extend({
   species: z.enum(["猫", "猫咪"]),
+  breed: z.string().min(1).optional(), catCount: z.number().int().positive().optional(),
   taboos: z.string().min(1).optional(), healthNotes: z.string().min(1).optional(),
   feeding: z.object({ foodBrand: z.string().min(1).optional(), amountG: z.number().positive().finite().optional() }).strict().optional(),
 });
+export const sourcedCareDetailSchema = z.object({
+  value: z.string().min(1).max(4000), source: contractSourceSchema.extend({ kind: z.enum(["pet_profile", "request"]), recordId: z.string().min(1) }),
+}).strict().refine((detail) => detail.source.text.includes(detail.value), "CARE_DETAIL_NOT_GROUNDED");
 export const careContractInputSchema = z.object({
   order: orderContextSchema,
   nextVersion: z.number().int().positive(),
@@ -18,7 +22,13 @@ export const careContractInputSchema = z.object({
     providerId: z.string().min(1), serviceTypes: z.array(z.literal("CAT_HOME_VISIT")),
     taskCodes: z.array(careTaskCodeSchema), quoteCents: z.number().int().nonnegative().optional(),
     availableWindow: z.object({ start: z.string().datetime({ offset: true }), end: z.string().datetime({ offset: true }) }).strict().optional(),
-    cancellationTerms: z.string().min(1).optional(),
+    cancellationTerms: z.string().min(1).optional(), pricingTerms: z.string().min(1).optional(),
+  }).strict().optional(),
+  ownerCancellationTerms: sourcedCareDetailSchema.optional(),
+  commercialReview: z.object({ priceDisagreement: z.boolean().optional(), cancellationDisagreement: z.boolean().optional() }).strict().optional(),
+  careDetails: z.object({
+    vaccinationStatus: sourcedCareDetailSchema.optional(), waterType: sourcedCareDetailSchema.optional(),
+    suppliesLocation: sourcedCareDetailSchema.optional(), emergencyPlan: sourcedCareDetailSchema.optional(),
   }).strict().optional(),
   taskPreferences: z.array(z.object({
     code: careTaskCodeSchema, action: z.enum(["include", "omit"]),
@@ -29,6 +39,10 @@ export const careContractInputSchema = z.object({
 }).strict().superRefine((input, ctx) => {
   if (input.pet.petId !== input.order.petId || input.request.known.petId && input.request.known.petId !== input.order.petId) ctx.addIssue({ code: "custom", message: "CARE_INPUT_PET_SCOPE_MISMATCH" });
   if (input.provider && input.order.providerId && input.provider.providerId !== input.order.providerId) ctx.addIssue({ code: "custom", message: "CARE_INPUT_PROVIDER_SCOPE_MISMATCH" });
+  for (const detail of [input.ownerCancellationTerms, ...Object.values(input.careDetails ?? {})]) {
+    if (detail && (detail.source.kind === "request" ? detail.source.recordId !== input.request.requestId : detail.source.recordId !== input.pet.petId)) ctx.addIssue({ code: "custom", message: "CARE_DETAIL_SCOPE_MISMATCH" });
+  }
+  if (input.ownerCancellationTerms && input.ownerCancellationTerms.source.kind !== "request") ctx.addIssue({ code: "custom", message: "CARE_OWNER_TERMS_SOURCE_MISMATCH" });
   for (const preference of input.taskPreferences) {
     if (!input.request.known.specialRequirements?.some((text) => text.includes(preference.ownerQuote))) ctx.addIssue({ code: "custom", message: "CARE_TASK_PREFERENCE_NOT_GROUNDED" });
   }

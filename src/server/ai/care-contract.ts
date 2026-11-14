@@ -18,6 +18,7 @@ const templates: Array<{ code: CareTaskCode; title: string; instruction: string;
 const medical = /药|剂量|诊断|治疗|处方|注射/;
 const privateText = /\[REDACTED[^\]]*\]/;
 const usable = (text: string | undefined): text is string => Boolean(text?.trim() && !privateText.test(text));
+const safeClauses = (text: string) => text.split(/[，,。；;\n]+/).map((clause) => clause.trim()).filter(usable);
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
   if (value && typeof value === "object") return `{${Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`;
@@ -50,7 +51,8 @@ export function buildCareContractTemplate(raw: unknown): PersonalizedCareContrac
   const known = request.known;
   const conflicts: PersonalizedCareContract["conflicts"] = [];
   const instructions: PersonalizedCareContract["specialInstructions"] = [];
-  const problem = (code: string, fields: string[], question: string, sources: ContractSource[] = []) => conflicts.push({ code, fields, question, sources });
+  const prohibitions: NonNullable<PersonalizedCareContract["prohibitions"]> = [];
+  const problem = (code: string, fields: string[], question: string, sources: ContractSource[] = []) => conflicts.push({ code, fields, question: `待双方确认：${question}`, sources });
   const note = (id: string, text: string, sources: ContractSource[]) => { if (usable(text)) instructions.push({ id, text, sources }); };
   const petSource = (field: string, text: string) => source("pet_profile", field, text, pet.petId);
   function requestSource(field: string): ContractSource | undefined {
@@ -68,16 +70,32 @@ export function buildCareContractTemplate(raw: unknown): PersonalizedCareContrac
   const statedEnd = trusted("preferredEnd");
   const end = statedEnd ?? (start && duration ? new Date(Date.parse(start) + duration * 60_000).toISOString() : undefined);
   if (!start || !end) problem("MISSING_VISIT_WINDOW", ["preferredStart", "preferredEnd"], "请确认服务开始时间与结束时间或时长。");
-  if (start && end && (Date.parse(end) <= Date.parse(start) || duration && statedEnd && Date.parse(end) - Date.parse(start) !== duration * 60_000)) problem("TIME_WINDOW_CONFLICT", ["preferredStart", "preferredEnd", "durationMinutes"], "时间窗口与时长有冲突，请主人和服务方确认。", request.sourceSpans.filter((span) => /preferred|duration/.test(span.field)).map((span) => source("request", span.field, span.text, request.requestId)));
+  if (start && end && (Date.parse(end) <= Date.parse(start) || duration && statedEnd && Date.parse(end) - Date.parse(start) < duration * 60_000)) problem("TIME_WINDOW_CONFLICT", ["preferredStart", "preferredEnd", "durationMinutes"], "时间窗口与时长有冲突，请主人和服务方确认。", request.sourceSpans.filter((span) => /preferred|duration/.test(span.field)).map((span) => source("request", span.field, span.text, request.requestId)));
   if (provider?.availableWindow && start && end && (Date.parse(provider.availableWindow.end) <= Date.parse(provider.availableWindow.start) || Date.parse(start) < Date.parse(provider.availableWindow.start) || Date.parse(end) > Date.parse(provider.availableWindow.end))) problem("PROVIDER_TIME_CONFLICT", ["visitWindow", "provider.availableWindow"], "需求时间超出服务方可服务窗口，请双方确认。");
   const budgetCents = trusted("budgetCents");
   const offeredPriceCents = provider?.quoteCents;
   if (budgetCents === undefined || offeredPriceCents === undefined) problem("MISSING_PRICE", ["budgetCents", "provider.quoteCents"], "请确认预算和服务方报价，草案不代表已同意价格。");
-  if (budgetCents !== undefined && offeredPriceCents !== undefined && offeredPriceCents > budgetCents) problem("PRICE_CONFLICT", ["budgetCents", "provider.quoteCents"], "服务方报价高于主人预算，请双方确认。", [requestSource("budgetCents")!, source("provider_offer", "quoteCents", String(offeredPriceCents), provider!.providerId)]);
-  if (!provider?.cancellationTerms) problem("MISSING_CANCELLATION_TERMS", ["cancellationTerms"], "请双方确认取消条款。");
+  // Amounts/quote tiers are supplied by A. Never derive a service price from textual tiers here.
+  if (input.commercialReview?.priceDisagreement || budgetCents !== undefined && offeredPriceCents !== undefined && offeredPriceCents !== budgetCents) problem("PRICE_CONFLICT", ["budgetCents", "provider.quoteCents", "provider.pricingTerms"], "客户出价与商户报价存在分歧；价格由后端核定，生成器不代双方接受。", [requestSource("budgetCents"), provider?.pricingTerms ? source("provider_offer", "pricingTerms", provider.pricingTerms, provider.providerId) : offeredPriceCents !== undefined ? source("provider_offer", "quoteCents", String(offeredPriceCents), provider!.providerId) : undefined].filter((item): item is ContractSource => Boolean(item)));
+  const ownerTerms = input.ownerCancellationTerms;
+  const ownerCancellationTerms = usable(ownerTerms?.value) ? ownerTerms.value : undefined;
+  const providerCancellationTerms = usable(provider?.cancellationTerms) ? provider.cancellationTerms : undefined;
+  if (!ownerCancellationTerms || !providerCancellationTerms) problem("MISSING_CANCELLATION_TERMS", ["ownerCancellationTerms", "provider.cancellationTerms"], "请双方补充并确认各自的取消条款。");
+  const cancellationConflict = input.commercialReview?.cancellationDisagreement || Boolean(ownerCancellationTerms && providerCancellationTerms && ownerCancellationTerms !== providerCancellationTerms);
+  if (cancellationConflict) problem("CANCELLATION_CONFLICT", ["ownerCancellationTerms", "provider.cancellationTerms"], "客户与商户的取消条款不同，请双方确认；不单方选择任一条款。", [ownerTerms?.source, providerCancellationTerms ? source("provider_offer", "cancellationTerms", providerCancellationTerms, provider!.providerId) : undefined].filter((item): item is ContractSource => Boolean(item)));
+  const detailLabels = { vaccinationStatus: "疫苗情况", waterType: "饮水类型", suppliesLocation: "用品位置", emergencyPlan: "应急方案（异常联系、授权与处置安排）" };
+  for (const field of Object.keys(detailLabels) as Array<keyof typeof detailLabels>) {
+    const detail = input.careDetails?.[field];
+    if (!usable(detail?.value) || /未知|未提供|未补齐|待补|不详|未明确/.test(detail.value)) problem(`MISSING_${field.replace(/[A-Z]/g, (char) => `_${char}`).toUpperCase()}`, [field], `${detailLabels[field]}尚未补齐，请双方确认。`, detail ? [detail.source] : []);
+    else note(`detail-${field}`, `${detailLabels[field]}：${detail.value}`, [detail.source]);
+  }
 
   const shy = usable(pet.personality) && /怕生|胆小|不亲人/.test(pet.personality) && !/不怕生|不胆小/.test(pet.personality);
-  if (shy) note("shy", "不强行抱起或触碰，减少打扰；取证尽可能采用非侵入方式。", [petSource("personality", pet.personality!)]);
+  if (shy) {
+    const text = "不强行抱起、追赶或触碰；非侵入取证，避免打扰；若猫躲藏，如实记录躲藏和未能观察的情况。";
+    const sources = [petSource("personality", pet.personality!)];
+    note("shy", text, sources); prohibitions.push({ id: "shy-no-force", text: "禁止强行抱起、追赶或强迫接触。", sources });
+  }
   const perFeedAmounts = usable(pet.diet) && !medical.test(pet.diet) ? [...pet.diet.matchAll(/每次(?:投喂|喂食|喂)?\s*(\d+(?:\.\d+)?)\s*(?:克|g\b)/gi)].map((match) => Number(match[1])) : [];
   if (new Set(perFeedAmounts).size > 1) problem("AMBIGUOUS_FEED_AMOUNT", ["diet"], "档案里出现不同的每次投喂量，请主人确认本次克数。", [petSource("diet", pet.diet!)]);
   const foodBrand = usable(pet.feeding?.foodBrand) && !medical.test(pet.feeding.foodBrand) ? pet.feeding.foodBrand : undefined;
@@ -93,14 +111,18 @@ export function buildCareContractTemplate(raw: unknown): PersonalizedCareContrac
   if (foodBrand) note("food-brand", `指定食物品牌：${foodBrand}`, [petSource("feeding.foodBrand", foodBrand)]);
   if (amountG !== undefined) note("feed-amount", `本次投喂量：${amountG}g，服务者须填写实际投喂量。`, amountSources);
   if (usable(pet.taboos)) note("taboos", `主人禁忌原话：${pet.taboos}`, [petSource("taboos", pet.taboos)]);
-  for (const field of ["healthNotes", "careNotes"] as const) if (usable(pet[field])) {
-    note(field, `${field === "healthNotes" ? "主人原话（不作医疗判断）" : "主人注意事项原话"}：${pet[field]}`, [petSource(field, pet[field]!)]);
-    if (medical.test(pet[field]!)) problem("MEDICAL_REVIEW", [field], "涉及药物、诊断或治疗的内容须由专业人员与人工确认；本草案不生成相应执行任务。", [petSource(field, pet[field]!)]);
+  for (const field of ["healthNotes", "careNotes"] as const) if (pet[field]) {
+    const clauses = field === "healthNotes" && usable(pet[field]) ? [pet[field]!] : safeClauses(pet[field]!);
+    for (const [index, clause] of clauses.entries()) {
+      note(index === 0 ? field : `${field}-${index}`, `${field === "healthNotes" ? "主人原话（不作医疗判断）" : "档案注意事项原话"}：${clause}`, [petSource(field, clause)]);
+      if (medical.test(clause)) problem("MEDICAL_REVIEW", [field], "涉及药物、诊断或治疗的内容须由专业人员与人工确认；本草案不生成相应执行任务。", [petSource(field, clause)]);
+    }
   }
-  for (const [index, text] of (trusted("specialRequirements") ?? []).entries()) if (usable(text)) {
-    note(`request-${index}`, `主人本次要求：${text}`, [source("request", "specialRequirements", text, request.requestId)]);
-    if (medical.test(text)) problem("MEDICAL_REVIEW", ["specialRequirements"], "涉及药物、诊断或治疗的要求须转专业人员与人工确认。", [source("request", "specialRequirements", text, request.requestId)]);
+  for (const [index, text] of (trusted("specialRequirements") ?? []).entries()) for (const [part, clause] of safeClauses(text).entries()) {
+    note(`request-${index}-${part}`, `主人本次原话：${clause}`, [source("request", "specialRequirements", clause, request.requestId)]);
+    if (medical.test(clause)) problem("MEDICAL_REVIEW", ["specialRequirements"], "涉及药物、诊断或治疗的要求须转专业人员与人工确认。", [source("request", "specialRequirements", clause, request.requestId)]);
   }
+  for (const item of instructions) if (/(?:禁止|不得|不许|不要|不喂|不开|不能)/.test(item.sources[0].text)) prohibitions.push({ ...item, id: `prohibition-${item.id}`, text: item.sources[0].text });
   const tabooTexts = [pet.taboos, ...(trusted("specialRequirements") ?? [])].filter(usable);
   for (const taboo of tabooTexts) {
     const ingredient = taboo.match(/(?:不能(?:吃|喂)|不要(?:吃|喂)|禁食)([^，,。；;\s]{1,8})/)?.[1];
@@ -127,8 +149,8 @@ export function buildCareContractTemplate(raw: unknown): PersonalizedCareContrac
   const general = source("general_guidance", "V1.3.5.3", "猫咪上门基础照护固定任务与证据模板");
   const tasks = templates.filter((task) => !omittedTasks.some((omitted) => omitted.code === task.code)).map((task) => ({
     code: task.code, title: task.title,
-    instruction: task.instruction + (task.code === "FEED" ? (amountConflict ? "投喂量冲突，须先由主人确认。" : `${foodBrand ? `指定品牌：${foodBrand}。` : ""}${amountG !== undefined ? `本次投喂${amountG}g。` : ""}${usable(pet.taboos) ? `主人禁忌：${pet.taboos}。` : ""}`) : "") + (task.code === "OBSERVE" && shy ? "不强行抱起或触碰，远距离观察，取证减少打扰。" : ""),
-    required: true, requiredEvidence: task.roles, evidenceRequirements: task.evidence,
+    instruction: task.instruction + (task.code === "FEED" ? (amountConflict ? "投喂量冲突，须先由主人确认。" : `${foodBrand ? `指定品牌：${foodBrand}。` : ""}${amountG !== undefined ? `本次投喂${amountG}g。` : ""}${usable(pet.taboos) ? `主人禁忌：${pet.taboos}。` : ""}`) : "") + (task.code === "OBSERVE" && shy ? "不强行抱起、追赶或触碰，远距离观察，取证不打扰；若猫躲藏则如实记录，未看到的状态不猜测。" : ""),
+    required: true, requiredEvidence: [...task.roles], evidenceRequirements: [...task.evidence],
     sources: [general, ...(task.code === "FEED" ? instructions.filter((item) => ["diet", "food-brand", "feed-amount", "taboos"].includes(item.id)).flatMap((item) => item.sources) : []), ...(task.code === "OBSERVE" && shy ? [petSource("personality", pet.personality!)] : [])],
     verificationQuestions: [] as PersonalizedCareContract["tasks"][number]["verificationQuestions"],
   }));
@@ -144,13 +166,16 @@ export function buildCareContractTemplate(raw: unknown): PersonalizedCareContrac
   if (!provider || !provider.serviceTypes.includes("CAT_HOME_VISIT")) problem("PROVIDER_SERVICE_SCOPE", ["provider.serviceTypes"], "请确认服务方提供猫咪上门基础照护。");
   for (const task of tasks) if (provider && !provider.taskCodes.includes(task.code)) problem("PROVIDER_TASK_SCOPE", [task.code, "provider.taskCodes"], `服务方未声明可执行${task.title}，请双方确认。`);
   const observe = tasks.find((task) => task.code === "OBSERVE");
-  if (observe) for (const [field, prompt] of [["color", "你看到的照护对象是什么毛色？"], ["name", "本次照护对象的名字是什么？"]] as const) {
+  if (observe) for (const [field, prompt] of [["catCount", "档案中本次照护的猫有几只？"], ["color", "你看到的照护对象是什么毛色？"], ["breed", "档案中的照护对象是什么品种？"], ["name", "本次照护对象的名字是什么？"]] as const) {
+    if (observe.verificationQuestions!.length >= 2) break;
     const answer = pet[field];
-    if (usable(answer)) observe.verificationQuestions!.push({ id: `verify-${field}`, prompt, kind: "choice", options: [answer, "未能确认"].filter((item, index, values) => values.indexOf(item) === index), expectedAnswer: answer, expectedSource: { ...petSource(field, answer), kind: "pet_profile", recordId: pet.petId } });
+    if (typeof answer === "number" || usable(answer)) observe.verificationQuestions!.push({ id: `verify-${field}`, prompt, kind: typeof answer === "number" ? "number" : "choice", ...(typeof answer === "string" ? { options: [answer, "未能确认"].filter((item, index, values) => values.indexOf(item) === index) } : {}), expectedAnswer: answer, expectedSource: { ...petSource(field, String(answer)), kind: "pet_profile", recordId: pet.petId } });
   }
   const draft = { orderId: input.order.orderId, version: input.nextVersion, schemaVersion: "1.0", serviceType: "CAT_HOME_VISIT" as const, petId: pet.petId,
-    visitWindow: { start, end }, pricing: { budgetCents, offeredPriceCents, state: "SIMULATED" as const },
-    ...(usable(provider?.cancellationTerms) ? { cancellationTerms: provider.cancellationTerms } : {}), tasks, specialInstructions: instructions,
+    visitWindow: { start, end }, ...(duration !== undefined ? { durationMinutes: duration } : {}), pricing: { budgetCents, offeredPriceCents, state: "SIMULATED" as const },
+    ...(!cancellationConflict && ownerCancellationTerms && providerCancellationTerms && ownerCancellationTerms === providerCancellationTerms ? { cancellationTerms: ownerCancellationTerms } : {}),
+    commercialTerms: { ownerCancellationTerms, providerCancellationTerms, ...(usable(provider?.pricingTerms) ? { providerPricingTerms: provider.pricingTerms } : {}) },
+    tasks, specialInstructions: instructions, prohibitions,
     conflicts, omittedTasks, approval: { state: "PENDING_OWNER" as const, approvedBy: null, approvedAt: null },
   };
   return personalizedCareContractSchema.parse({ ...draft, contentHash: hashCareContract(draft) });
@@ -163,7 +188,7 @@ export function validateCareContractSnapshot(rawDraft: unknown, rawInput: unknow
   if (draft.orderId !== input.order.orderId || draft.petId !== input.pet.petId || draft.contentHash !== hashCareContract(draft)) throw new Error("CARE_CONTRACT_CONTENT_MISMATCH");
   for (const task of draft.tasks) for (const question of task.verificationQuestions ?? []) {
     const field = question.expectedSource.field;
-    if (question.expectedSource.recordId !== input.pet.petId || field !== "name" && field !== "color" || question.expectedAnswer !== input.pet[field] || question.expectedSource.text !== input.pet[field]) throw new Error("CARE_QUESTION_SOURCE_MISMATCH");
+    if (question.expectedSource.recordId !== input.pet.petId || field !== "name" && field !== "color" && field !== "catCount" && field !== "breed" || question.expectedAnswer !== input.pet[field] || question.expectedSource.text !== String(input.pet[field])) throw new Error("CARE_QUESTION_SOURCE_MISMATCH");
   }
   return draft;
 }

@@ -82,8 +82,8 @@ describe("B3 personalized contract acceptance", () => {
     input.pet.feeding = { foodBrand: "测试A猫粮", amountG: 40 };
     input.request.known.feedingAmountG = 60;
     input.request.sourceSpans.push({ field: "feedingAmountG", text: "本次喂60克", source: "owner_message" });
-    input.request.known.durationMinutes = 30;
-    input.request.sourceSpans.push({ field: "durationMinutes", text: "服务30分钟", source: "owner_message" });
+    input.request.known.durationMinutes = 90;
+    input.request.sourceSpans.push({ field: "durationMinutes", text: "服务90分钟", source: "owner_message" });
     input.provider!.quoteCents = 9900;
     input.provider!.availableWindow = { start: "2030-01-03T09:30:00+08:00", end: "2030-01-03T11:00:00+08:00" };
     input.provider!.taskCodes = ["CHECKIN", "FEED", "WATER", "OBSERVE", "CHECKOUT"];
@@ -170,5 +170,33 @@ describe("B3 personalized contract acceptance", () => {
     expect(draft.pricing.budgetCents).toBeUndefined();
     expect(draft.conflicts.map((issue) => issue.code)).toEqual(expect.arrayContaining(["UNSOURCED_REQUEST_FIELD", "MEDICAL_REVIEW"]));
     expect(draft.tasks.find((task) => task.code === "FEED")?.instruction).not.toContain("0.5g");
+  });
+  it("keeps a 30-minute service inside a 60-minute availability window without choosing its actual start", () => {
+    const input = careInput(); input.request.known.durationMinutes = 30;
+    input.request.sourceSpans.push({ field: "durationMinutes", text: "预计服务30分钟", source: "owner_message" });
+    const draft = buildCareContractTemplate(input);
+    expect(draft.durationMinutes).toBe(30); expect(draft.visitWindow).toEqual({ start: input.request.known.preferredStart, end: input.request.known.preferredEnd });
+    expect(draft.conflicts.some((issue) => issue.code === "TIME_WINDOW_CONFLICT")).toBe(false);
+  });
+  it("uses only explicitly supplied profile count and breed for numeric/choice verification", () => {
+    const input = careInput(); input.pet.catCount = 2; input.pet.breed = "测试短毛猫"; delete input.pet.color;
+    const draft = buildCareContractTemplate(input);
+    const questions = draft.tasks.flatMap((task) => task.verificationQuestions ?? []);
+    expect(questions).toHaveLength(2);
+    expect(questions[0]).toMatchObject({ kind: "number", expectedAnswer: 2, expectedSource: { field: "catCount", text: "2" } });
+    expect(questions[1]).toMatchObject({ kind: "choice", expectedAnswer: "测试短毛猫", expectedSource: { field: "breed" } });
+  });
+  it("retains both parties' different terms and missing details without calculating a tier price", () => {
+    const input = careInput(); input.request.known.budgetCents = 6000;
+    input.request.sourceSpans.find((span) => span.field === "budgetCents")!.text = "客户出价60元";
+    delete input.provider!.quoteCents; input.provider!.pricingTerms = "商户按距离阶梯报价，后端待核价";
+    input.provider!.cancellationTerms = "不足24小时退还预付款的一半";
+    input.commercialReview = { priceDisagreement: true }; delete input.careDetails;
+    const draft = buildCareContractTemplate(input);
+    expect(draft.pricing).toEqual({ budgetCents: 6000, state: "SIMULATED" });
+    expect(draft.cancellationTerms).toBeUndefined();
+    expect(draft.commercialTerms).toMatchObject({ ownerCancellationTerms: input.ownerCancellationTerms!.value, providerCancellationTerms: input.provider!.cancellationTerms, providerPricingTerms: input.provider!.pricingTerms });
+    expect(draft.conflicts.map((issue) => issue.code)).toEqual(expect.arrayContaining(["PRICE_CONFLICT", "CANCELLATION_CONFLICT", "MISSING_VACCINATION_STATUS", "MISSING_WATER_TYPE", "MISSING_SUPPLIES_LOCATION", "MISSING_EMERGENCY_PLAN"]));
+    expect(draft.conflicts.every((issue) => issue.question.startsWith("待双方确认："))).toBe(true);
   });
 });

@@ -15,6 +15,13 @@ export function careInput(overrides: Record<string, unknown> = {}) {
       ],
     },
     provider: { providerId: "provider-care-1", serviceTypes: ["CAT_HOME_VISIT"], taskCodes: ["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "CHECKOUT"], quoteCents: 8000, cancellationTerms: "提前取消由双方另行确认，费用仅为模拟。" },
+    ownerCancellationTerms: { value: "提前取消由双方另行确认，费用仅为模拟。", source: { kind: "request", recordId: "request-care-1", field: "cancellationTerms", text: "提前取消由双方另行确认，费用仅为模拟。" } },
+    careDetails: {
+      vaccinationStatus: { value: "主人已提供疫苗记录，待服务方核对", source: { kind: "pet_profile", recordId: "pet-care-1", field: "vaccinationStatus", text: "主人已提供疫苗记录，待服务方核对" } },
+      waterType: { value: "瓶装饮用水", source: { kind: "request", recordId: "request-care-1", field: "waterType", text: "瓶装饮用水" } },
+      suppliesLocation: { value: "客厅指定收纳柜", source: { kind: "request", recordId: "request-care-1", field: "suppliesLocation", text: "客厅指定收纳柜" } },
+      emergencyPlan: { value: "观察异常联系主人，失联时联系平台人工并按已确认授权处理", source: { kind: "request", recordId: "request-care-1", field: "emergencyPlan", text: "观察异常联系主人，失联时联系平台人工并按已确认授权处理" } },
+    },
     ...overrides,
   });
 }

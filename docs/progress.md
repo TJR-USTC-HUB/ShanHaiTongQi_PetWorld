@@ -1,5 +1,21 @@
 # 执行日志
 
+## 2026-11-14 17:00  B3 案例补充验收与真实模型评测  [完成]
+- 同步与案例：首次 main=81780b7 未包含所指案例，按用户指示先补通用协议能力，每段后 pull/rebase；随后拉到甲的 41ee520，实际文件为 `docs/fixtures/上门宠物照护_客户需求与商户资料案例.md`。评测只读取该文件白名单字段，记录源文件 SHA-256；普通猫为明确标注的合成对照，订单 ID/source 是测试包装，不代表案例已选择订单来源或创建真实订单。未使用价格调研文件计算服务费。
+- 做了什么：补齐怕生情况下不强行抱起、追赶、拉出藏身处、非侵入取证与如实记录躲藏；将主人限定区域、禁止开窗、保留小夜灯、禁止零食/人类食物/其他猫粮等写成有出处的注意/禁止事项。修复可选观察照片污染后续模板实例的共享数组问题。只生成 PENDING_OWNER 草案，不代人确认、不计算阶梯费用、不改订单状态。
+- 契约变更（已先行声明）：兼容增加 protocol.prohibitions、commercialTerms、durationMinutes；输入增加带来源的 ownerCancellationTerms/careDetails（疫苗、饮水、用品位置、应急方案）、商户 pricingTerms、甲后端 commercialReview 分歧标记，以及档案明确的 catCount/breed。数量/品种/毛色/名字核验题只引用实际存在的档案字段、全次最多两题、答案为 number/choice。保留旧最小契约；甲的 OrderDomainServices 原签名不变。区分可上门窗口与服务时长，09:00–10:00 窗口内服务 30 分钟不误报冲突；超出窗口才待确认，不自行挑选实际开始时刻。
+- B3 验收 1（通过，案例逐项）：FEED 明确佰萃成猫干粮和 40g；OBSERVE 明确不强行抱起/追赶、取证不打扰、躲藏如实记录。注意事项包含允许玄关/客厅/猫砂卫生间、禁止卧室/书房/阳台、全程禁止开窗、保留小夜灯；禁止事项包含不喂零食。每项均有 request（主人原话）或 pet_profile 来源。客户出价 6000 分原样保留，商户阶梯报价只保存相关原文，不产出计算报价；价格分歧、双方不同取消条款及疫苗/饮水类型/用品位置/应急方案四类缺项统一标记“待双方确认”，不选择任一方条款。普通猫与案例猫的喂食/观察指令分别不同，有独立断言。
+- B3 验收 2（通过）：案例档案明确 1 只、英国短毛猫，生成一道 number 数量题及一道 choice 品种题；expectedSource 指向 catCount/breed，期望值经档案快照复核。缺失字段不补题、不凭单宠物订单推断数量。保持旧的主人删改/新版本/hash/越权/幂等测试通过。
+- B3 验收 3（通过，mock）：坏 JSON、空输出、模拟超时和非法片段输出重试一次后回退确定性模板，保留 mode=fake/modelAttempts=2/fallbackReason；模板仍过 Zod，流程不中断且不确认草案。拆分敏感混合备注时曾触发一条健康原话完整性回归（27 passed / 1 failed），已对无敏感值健康文本保留整句原话；最终定向 `pnpm exec vitest run tests/b3.care-contract.test.ts tests/b3.tool.test.ts tests/b3.fixture.test.ts` 为 3 files / 37 tests passed。
+- 真实评测（通过）：入口 `pnpm exec tsx evals/b3-run.ts` 一次无输出退出 1，没有可核验评测结果；改用 `AI_MODE=real` 的 `node --import tsx evals/b3-run.ts` 完成。DeepSeek/deepseek-flash，total=2、passed=2、failed=0、realResults=2、fallbackResults=0；案例首轮 2733ms、普通猫对照首轮 1988ms。模型仅排列已审核片段与题目 ID，事实、动作、证据与期望答案由规则/来源约束；不把排序成功说成已同意价格或真实履约。结果 `experiments/b3-real-2026-11-14T08-56-41-047Z.json`；fake 验证同为 2/2，结果 `experiments/b3-fake-2026-11-14T08-56-27-012Z.json`。
+- 全套检查（通过）：顺序实际执行 `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e`（PowerShell 逐条检查退出码）；lint/typecheck 退出 0，Vitest 20 files / 150 tests passed；petworld_test 10 migrations、No pending migrations to apply；Playwright 7 passed（1.3m，单 worker，F4 29.2s）。AI_MODE=fake；沿用已记录的 A2b 临时测试配置，仅检查进程内随机生成 PHONE_ENC_KEY/PHONE_HMAC_KEY，不输出、不落盘，不改 .env，不声称本机正式配置已补齐。
+- 改动与安全：B 的 ai、evals、共享契约、B3 测试/合成夹具、两份脱敏评测产物与本记录；无 prisma、迁移、订单状态机、页面、接口、依赖改动。原案例的地址、电话、门锁/门禁密码不传模型、不写协议正文或实验文件；仅白名单字段构造输入，模型请求和实验文件另有隐私断言。按本机秘密值及凭据模式扫描本轮 11 个变更文件，secretFiles=0、credentialPatternFiles=0；.env 忽略且不提交。
+- fake / 真实范围：规则及失败重试为 fake/mock，保存/确认/协调器领域测试仍为 memory-fake；真实模型只做上述案例与普通猫对照片段排序评测，不含生产协议落库。全仓旧订单/假微信网关测试使用本地 PostgreSQL；七项旧 UI 回归不代表 B3 新协议页面已接通。
+- 已决定事项：用户已裁定无订单会话/草稿由甲新建会话表与消息表保存，会话含宠物/需求草稿，建单回填 orderId，消息保存文字与卡片；不再列为待决定。按段及收尾同步时甲的真实领域端口仍未合入，继续显式内存假实现，真实端口合入后再接入并重跑。
+- 需要甲处理：实现上述两表及 ConversationDomainServices、CareContractDomainServices 的真实授权读取/事务保存/持久幂等/审计；映射新增的条款、careDetails 和档案数量/品种字段，价格由后端核定并返回分歧标记。主人确认/服务方接单前解决或阻止尚存 conflicts，版本生效与履约任务生成由甲的后端控制。A2b 新成员加密变量/测试夹具问题仍待甲处理。
+- 需要决定：无新增裁决；本次客户与商户价格、取消条款、四类缺项仍属于双方业务确认项，乙不裁决。B3 推送后按用户要求读取 B4 并给计划，本记录不宣称已执行 B4。
+- commit：本记录随 `B3: 补齐案例约束与真实模型评测` 提交，实际提交号见 Git。
+
 ## 2026-11-14 15:58  B3 个性化照护协议  [完成]
 - 做了什么：在 lane-ai 同步 main，读取 AGENTS、B3 任务卡、适配约定、V1.3 第 5 节及顶部三条进度。实现固定六项任务（签到、喂食、换水、猫砂、观察、签退）的个性化草案、证据要求、字段来源与待确认冲突；通过 draft_care_contract 调用甲的领域端口保存，不改变订单状态、不代主人确认、不生成到访或履约任务实例。只做 B3，未开始 B4–B6。
 - 契约变更（已先行声明）：保留 OrderDomainServices 的函数签名、ContractTask 原 sourceRef 兼容性及旧 B1 最小草案；兼容增补服务类型、petId、服务窗口、预算/报价（整数分、SIMULATED）、取消条款、特殊要求与来源、冲突列表、明确省略的任务和 PENDING_OWNER 审批。任务新增 evidenceRequirements 区分定位、图片、数量文字、观察文字和终检；保留原 BEFORE/AFTER/SINGLE 图片角色。核验题新增 expectedAnswer/expectedSource，严格 B3 模式限制全次上门最多两题并检查必需证据。新增 readCareContractInput 授权快照端口（含主人明确的任务偏好、结构化食物/克数、服务方范围/报价、已授权历史漏项来源）及独立的严格输入/输出模式；工具结果可携带 mode、modelAttempts、fallbackReason。
