@@ -1,3 +1,15 @@
+## 2026-11-14 21:36  AI 可信服务运营官：阶段上下文与交互协议收紧  [完成]
+- 现状盘点：订单工作记忆已由 `OrderAgentContext` 持久化四段 JSON，并由 `AgentRun`/`AgentToolCall` 记录阶段执行；能力注册表在 `src/lib/contracts/capabilities.ts`；协议审核点在 `CareContractV13.content.tasks[].checks`，确定性核验落在 `VerificationV13`；独立地址表仍不存在，当前只安全暴露订单的 opaque `addressRef` 和区级 `district`；入口为对话服务、订单事件触发器和 `runStage`；配置中的 DeepSeek 支持工具调用但不支持图片/视觉输入。
+- 做了什么：模型每次工具调用后重新读取已提交的订单工作记忆；`OrderAgentContext` 初始化和更新使用并发安全的唯一行锁，避免阶段版本回退或覆盖；核验记录、`AGENT_CHECK_FINDING_RECORDED` 事件和 verification 工作记忆在同一事务提交；`list_saved_addresses` 返回订单作用域的脱敏地点引用；五个交互工具的 PENDING 结果增加 MCP `input_required`/`elicitation/create` 表单形状，仍由站内交互响应接口接受、拒绝、取消并恢复阶段。
+- 验收结果：`pnpm test` 真实输出 `37` 个测试文件、`222` 个测试通过、`7.73s`；工作流专项 `25` 个测试通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm build` 通过并生成 `53` 个页面/路由；`CI=1 pnpm e2e` 输出 `18 passed、1 skipped、57.1s`；启动本地开发服务后 `AI_MODE=real DEMO_MODE=true APP_URL=http://localhost:3000 pnpm demo:run` 输出撮合单 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`、商家自有单 `COMPLETED + TOOL_FEE/SIMULATED`，最终 `PASS`。
+- 改动：`src/server/agent/tools/registry.ts`、`src/server/agent/workflow-runner.ts`、`src/server/agent/workflow-memory.ts`、`tests/agent.workflow.test.ts`、`tests/agent.workflow.concurrent.test.ts`。
+- fake / 真实模型：`.env` 配置为 DeepSeek/real；主链 e2e 和 demo 按真实配置启动，模型不可用时仍走既有规则降级；专项单元测试使用合成适配器覆盖超时、坏 JSON、非法工具和回退边界。DeepSeek 本轮没有图片输入能力，照片只按客观证据规则处理。
+- 与提示词差异：可选 `/api/mcp` HTTP 端点和官方 TypeScript SDK 尚未加入；目前只提供 MCP 交互结果形状，未宣称支持 MCP 服务；独立地址表、真实视觉模型、真机 HTTPS/相机/定位仍未实现或验证。
+- 遗留问题：`record_check_result` 已原子化，其他草稿工具仍按各自领域事务写入后由阶段 checkpoint 记录；`list_saved_addresses` 在独立地址表完成前只返回当前订单的已选地点引用。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：是否在下一轮引入锁定版本的官方 MCP SDK 和 `/api/mcp` 端点；是否新增独立地址表及视觉模型路由。
+- commit：待提交。
+
 ## 2026-11-14 21:27  AI 可信服务运营官：能力上下文与规则结论边界  [完成]
 - 做了什么：三阶段 `runStage` 的模型上下文现在显式带上启用能力注册表（可判断什么、不能下什么结论、负担上限），并在系统提示中要求每个必做任务选择客观核验项并说明用途。模型规划失败时向下一次重试传递不含敏感信息的 `AGENT_MODEL_OUTPUT_INVALID` 提示。
 - 规则边界：观察文字的高风险和数值冲突最终标记只由确定性规则决定；模型仍可提供文字发现，但不能把“吃完了”这类普通描述升级为高风险或履约结论。新增回归测试覆盖模型误报。

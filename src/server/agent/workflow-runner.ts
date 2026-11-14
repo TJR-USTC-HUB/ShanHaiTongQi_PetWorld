@@ -9,7 +9,7 @@ import { validateFulfillmentReportSnapshot } from "@/server/orders/fulfillment";
 import { appendOrderEvent } from "@/server/orders/state-machine";
 import { redactAgentTextForStorage, redactAgentValue } from "./coordinator";
 import { loadSkill, type AgentSkill } from "./skills/loader";
-import { createAgentInteraction, createAgentRun, digestWorkflowValue, finishAgentRun, readOrderAgentMemory, recordAgentToolCall, updateOrderAgentMemory, type OrderAgentMemory } from "./workflow-memory";
+import { createAgentInteraction, createAgentRun, digestWorkflowValue, finishAgentRun, readOrderAgentMemory, recordAgentToolCall, updateOrderAgentMemory, updateOrderAgentMemoryInTransaction, type OrderAgentMemory } from "./workflow-memory";
 import { agentToolRegistry, type AgentStage, type AgentToolDefinition, type AgentToolName, type AgentAudience } from "./tools";
 
 const actionSchema = z.object({ id: z.string().min(1).max(200), name: z.string().min(1), arguments: z.unknown() }).strict();
@@ -82,6 +82,59 @@ function actorAudience(order: { ownerId: string; sitterId: string | null }, acto
   if (actorId === order.ownerId) return "OWNER";
   if (order.sitterId && actorId === order.sitterId) return "SITTER";
   throw new Error("AGENT_ACTOR_OUT_OF_SCOPE");
+}
+
+/**
+ * Convert a pending interaction into the MCP multi-round-trip result shape.
+ * The request only describes the form to show; private values stay in the
+ * authenticated browser flow and are never placed in the elicitation schema.
+ */
+function interactionResult(toolName: AgentToolName, input: Record<string, unknown>, interaction: { id: string; status: string; expiresAt: Date; result: unknown }): Record<string, unknown> {
+  const result: Record<string, unknown> = {
+    interactionId: interaction.id,
+    status: interaction.status,
+    expiresAt: interaction.expiresAt.toISOString(),
+    result: record(interaction.result),
+  };
+  if (interaction.status !== "PENDING") return result;
+  const message = toolName === "request_location" ? "请确认是否允许本次定位请求"
+    : toolName === "request_photo" ? String(input.instruction ?? "请按协议要求拍摄照片")
+      : toolName === "select_address" ? "请选择一个已保存的服务地点"
+        : toolName === "confirm_requirements" ? "请确认当前需求信息"
+          : "请补充完成本阶段所需的信息";
+  let requestedSchema: Record<string, unknown>;
+  if (toolName === "ask_user") {
+    const questions = Array.isArray(input.questions) ? input.questions : [];
+    const properties: Record<string, unknown> = {};
+    const required: string[] = [];
+    for (const value of questions.slice(0, 2)) {
+      const question = record(value);
+      const questionId = typeof question.id === "string" ? question.id : undefined;
+      if (!questionId) continue;
+      const type = question.type === "number" ? "number" : "string";
+      const field: Record<string, unknown> = { type, title: safePlanText(question.question, 200), description: safePlanText(question.reason, 300) };
+      if (question.type === "choice" && Array.isArray(question.options)) field.enum = question.options.filter((option): option is string => typeof option === "string").slice(0, 10);
+      properties[questionId] = field;
+      required.push(questionId);
+    }
+    requestedSchema = { type: "object", properties, required, additionalProperties: false };
+  } else if (toolName === "request_location") {
+    requestedSchema = { type: "object", properties: { consent: { type: "boolean", title: "允许定位", description: "仅返回是否同意、是否在范围内和精度等级" } }, required: ["consent"], additionalProperties: false };
+  } else if (toolName === "request_photo") {
+    requestedSchema = { type: "object", properties: { captured: { type: "boolean", title: "已完成拍摄", description: "请使用站内相机完成拍摄或选择稍后补拍" } }, required: ["captured"], additionalProperties: false };
+  } else if (toolName === "select_address") {
+    requestedSchema = { type: "object", properties: { addressId: { type: "string", title: "服务地点引用", minLength: 1 } }, required: ["addressId"], additionalProperties: false };
+  } else {
+    requestedSchema = { type: "object", properties: { confirmed: { type: "boolean", title: "确认需求", description: "确认后才会进入后续业务流程" } }, required: ["confirmed"], additionalProperties: false };
+  }
+  result.inputRequired = {
+    resultType: "input_required",
+    inputRequests: {
+      [interaction.id]: { method: "elicitation/create", params: { mode: "form", message: safePlanText(message, 500), requestedSchema } },
+    },
+    requestState: interaction.id,
+  };
+  return result;
 }
 
 export async function buildStageInput(orderId: string, stage: AgentStage, trigger: string, db: Db = defaultPrisma): Promise<StageInput> {
@@ -195,13 +248,25 @@ function audienceFromArgs(args: Record<string, unknown>, fallback: AgentAudience
 
 export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<AgentToolName, Handler> {
   return {
-    async ask_user(input, context) { const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: context.audience === "OWNER" ? (await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true } })).ownerId : (await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { sitterId: true } })).sitterId ?? context.actorId, stage: context.stage, toolName: "ask_user", audience: context.audience, input }); return { interactionId: interaction.id, status: interaction.status, expiresAt: interaction.expiresAt.toISOString(), result: record(interaction.result) }; },
-    async request_location(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true, sitterId: true } }); const actorId = context.audience === "OWNER" ? order.ownerId : order.sitterId ?? context.actorId; const interaction = await createAgentInteraction({ orderId: context.orderId, actorId, stage: context.stage, toolName: "request_location", audience: context.audience, input }); return { interactionId: interaction.id, status: interaction.status, expiresAt: interaction.expiresAt.toISOString(), result: record(interaction.result) }; },
-    async request_photo(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { sitterId: true } }); const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: order.sitterId ?? context.actorId, stage: context.stage, toolName: "request_photo", audience: "SITTER", input }); return { interactionId: interaction.id, status: interaction.status, expiresAt: interaction.expiresAt.toISOString(), result: record(interaction.result) }; },
-    async select_address(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true } }); const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: order.ownerId, stage: context.stage, toolName: "select_address", audience: "OWNER", input }); return { interactionId: interaction.id, status: interaction.status, expiresAt: interaction.expiresAt.toISOString(), result: record(interaction.result) }; },
-    async confirm_requirements(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true } }); const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: order.ownerId, stage: context.stage, toolName: "confirm_requirements", audience: "OWNER", input }); return { interactionId: interaction.id, status: interaction.status, expiresAt: interaction.expiresAt.toISOString(), result: record(interaction.result) }; },
+    async ask_user(input, context) { const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: context.audience === "OWNER" ? (await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true } })).ownerId : (await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { sitterId: true } })).sitterId ?? context.actorId, stage: context.stage, toolName: "ask_user", audience: context.audience, input }); return interactionResult("ask_user", input, interaction); },
+    async request_location(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true, sitterId: true } }); const actorId = context.audience === "OWNER" ? order.ownerId : order.sitterId ?? context.actorId; const interaction = await createAgentInteraction({ orderId: context.orderId, actorId, stage: context.stage, toolName: "request_location", audience: context.audience, input }); return interactionResult("request_location", input, interaction); },
+    async request_photo(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { sitterId: true } }); const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: order.sitterId ?? context.actorId, stage: context.stage, toolName: "request_photo", audience: "SITTER", input }); return interactionResult("request_photo", input, interaction); },
+    async select_address(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true } }); const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: order.ownerId, stage: context.stage, toolName: "select_address", audience: "OWNER", input }); return interactionResult("select_address", input, interaction); },
+    async confirm_requirements(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { ownerId: true } }); const interaction = await createAgentInteraction({ orderId: context.orderId, actorId: order.ownerId, stage: context.stage, toolName: "confirm_requirements", audience: "OWNER", input }); return interactionResult("confirm_requirements", input, interaction); },
     async get_pet_profile(input, context) { const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } } } }); const profile = record(order.pet.profile); const fields = Object.fromEntries(["color", "personality", "diet", "careNotes", "taboos"].flatMap((key) => typeof profile[key] === "string" ? [[key, safePlanText(profile[key])]] : [])); return { petId: order.pet.id, name: safePlanText(order.pet.name, 120), species: safePlanText(order.pet.species, 80), fields }; },
-    async list_saved_addresses() { return { addresses: [] }; },
+    async list_saved_addresses(_input, context) {
+      // V1.3 currently keeps the selected location as an opaque addressRef on
+      // the order.  Until a separate address table is introduced, expose
+      // that reference as a single redacted, order-scoped choice.  Never send
+      // the stored address text, coordinates or access instructions to the
+      // agent.
+      const order = await db.order.findUnique({ where: { id: context.orderId }, select: { addressRef: true, district: true, pricingSnapshot: true } });
+      if (!order?.addressRef || !order.district) return { addresses: [] };
+      const pricing = record(order.pricingSnapshot);
+      const distance = typeof pricing.distanceM === "number" ? pricing.distanceM : undefined;
+      const radius = typeof pricing.serviceRadiusM === "number" ? pricing.serviceRadiusM : undefined;
+      return { addresses: [{ addressId: order.addressRef, label: "本次服务地点", district: order.district, ...(distance !== undefined && radius !== undefined ? { withinRange: distance <= radius } : {}) }] };
+    },
     async get_requirement_slots(_input, context) {
       const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, select: { requestParsed: true } });
       const parsed = record(order.requestParsed);
@@ -268,34 +333,40 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       });
       const checks = contractTask && Array.isArray(record(contractTask).checks) ? record(contractTask).checks as unknown[] : [];
       if (!checks.some((candidate) => String(record(candidate).id ?? "") === String(input.checkId))) throw new Error("AGENT_CHECK_NOT_IN_CONTRACT");
-      const latest = await db.verificationV13.aggregate({ where: { taskId: task.id }, _max: { version: true } });
-      const version = (latest._max.version ?? 0) + 1;
       const recommendedAction = String(input.recommendedAction);
       const fulfillmentState: FulfillmentStateV13 = recommendedAction === "HUMAN_REVIEW" ? "HUMAN_REVIEW" : recommendedAction === "REQUEST_RESUBMISSION" ? "INSUFFICIENT" : "SELF_REPORTED";
       const idempotencyKey = `agent-check:${task.id}:${String(input.checkId)}:${task.contractVersion}:${digestWorkflowValue({ evidenceIds: task.evidences.map((evidence) => evidence.id), finding: input.finding, recommendedAction: input.recommendedAction })}`;
-      const prior = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: context.orderId, idempotencyKey } } });
-      if (prior) {
-        const payload = record(prior.payload);
-        if (typeof payload.verificationId === "string") return { saved: true, verificationId: payload.verificationId, version: Number(payload.version ?? 1) };
-      }
-      const verification = await db.verificationV13.create({
-        data: {
-          orderId: context.orderId,
-          visitId: task.visitId,
-          taskId: task.id,
-          contractVersion: task.contractVersion,
-          version,
-          evidenceIds: task.evidences.map((evidence) => evidence.id),
-          ruleFindings: json({ source: "agent", checkId: String(input.checkId), finding: safePlanText(input.finding), modelMode: context.modelMode }),
-          fulfillmentState,
-          reason: safePlanText(input.finding),
-          recommendedAction,
-          traceId: context.traceId,
-        },
+      // The verification row, its idempotency event and the verification
+      // memory checkpoint commit together. A retry therefore cannot leave a
+      // durable finding without the corresponding work-memory version.
+      await readOrderAgentMemory(context.orderId, db);
+      return db.$transaction(async (tx) => {
+        const prior = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: context.orderId, idempotencyKey } } });
+        if (prior) {
+          const payload = record(prior.payload);
+          if (typeof payload.verificationId === "string") return { saved: true, verificationId: payload.verificationId, version: Number(payload.version ?? 1) };
+        }
+        const latest = await tx.verificationV13.aggregate({ where: { taskId: task.id }, _max: { version: true } });
+        const version = (latest._max.version ?? 0) + 1;
+        const verification = await tx.verificationV13.create({
+          data: {
+            orderId: context.orderId,
+            visitId: task.visitId,
+            taskId: task.id,
+            contractVersion: task.contractVersion,
+            version,
+            evidenceIds: task.evidences.map((evidence) => evidence.id),
+            ruleFindings: json({ source: "agent", checkId: String(input.checkId), finding: safePlanText(input.finding), modelMode: context.modelMode }),
+            fulfillmentState,
+            reason: safePlanText(input.finding),
+            recommendedAction,
+            traceId: context.traceId,
+          },
+        });
+        await tx.orderEventV13.create({ data: { orderId: context.orderId, actorId: context.actorId, eventType: "AGENT_CHECK_FINDING_RECORDED", payload: { taskId: task.id, checkId: String(input.checkId), verificationId: verification.id, version, modelMode: context.modelMode }, idempotencyKey, traceId: context.traceId } });
+        await updateOrderAgentMemoryInTransaction(tx, { orderId: context.orderId, stage: context.stage, section: "verification", data: safeRecord({ ...input, taskId: task.id, verificationId: verification.id, version }) });
+        return { saved: true, verificationId: verification.id, version };
       });
-      await appendOrderEvent({ orderId: context.orderId, actorId: context.actorId, eventType: "AGENT_CHECK_FINDING_RECORDED", payload: { taskId: task.id, checkId: String(input.checkId), verificationId: verification.id, version, modelMode: context.modelMode }, idempotencyKey, traceId: context.traceId }, db);
-      await updateOrderAgentMemory({ orderId: context.orderId, stage: context.stage, section: "verification", data: safeRecord({ ...input, taskId: task.id, verificationId: verification.id, version }) }, db);
-      return { saved: true, verificationId: verification.id, version };
     },
     async open_issue(input, context) {
       const taskId = typeof input.taskId === "string" ? input.taskId : undefined;
@@ -393,7 +464,17 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
   let status: StageRunResult["status"] = "COMPLETED";
   const maxSteps = options.maxSteps ?? input.skill.maxSteps;
   const resumedHistory = [...input.history];
-  const nextInput = () => ({ ...input, history: [...resumedHistory, ...outcomes], memory: input.memory });
+  // A tool can persist a draft or a finding into the order memory while a
+  // stage is still running.  Reload the durable checkpoint before every
+  // planner turn so a model never reasons from the version that preceded its
+  // own successful tool call.  The order, evidence and money projections are
+  // still rebuilt only at the stage boundary; they remain authoritative DB
+  // reads and are never taken from memory.
+  const nextInput = async (): Promise<StageInput> => ({
+    ...input,
+    history: [...resumedHistory, ...outcomes],
+    memory: await readOrderAgentMemory(orderId, db),
+  });
   const fallback = async () => {
     degraded = true;
     const runFallbackTool = async (name: AgentToolName, args: Record<string, unknown>) => {
@@ -419,7 +500,7 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
       steps++;
       let actions: StageAction[];
       let plannerFailed = false;
-      try { actions = await planner.plan(nextInput()); } catch {
+      try { actions = await planner.plan(await nextInput()); } catch {
         // Keep the retry signal deliberately generic: provider errors may
         // contain request bodies, headers or credentials. The next model turn
         // still gets a durable, non-sensitive correction hint.

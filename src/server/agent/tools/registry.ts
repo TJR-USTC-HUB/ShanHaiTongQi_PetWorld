@@ -9,7 +9,22 @@ export type AgentAudience = z.infer<typeof audienceSchema>;
 const id = z.string().min(1).max(200);
 const text = z.string().trim().min(1).max(2_000);
 const orderInput = z.object({ orderId: id }).strict();
-const interactionOutput = z.object({ interactionId: id, status: z.enum(["PENDING", "ACCEPTED", "DECLINED", "CANCELLED", "EXPIRED"]), expiresAt: z.string().datetime({ offset: true }).optional(), result: z.record(z.unknown()).optional() }).strict();
+const inputRequiredSchema = z.object({
+  resultType: z.literal("input_required"),
+  inputRequests: z.record(z.object({
+    method: z.literal("elicitation/create"),
+    params: z.object({ mode: z.literal("form"), message: text, requestedSchema: z.record(z.unknown()) }).strict(),
+  }).strict()),
+  requestState: id,
+}).strict();
+const interactionOutput = z.object({
+  interactionId: id,
+  status: z.enum(["PENDING", "ACCEPTED", "DECLINED", "CANCELLED", "EXPIRED"]),
+  expiresAt: z.string().datetime({ offset: true }).optional(),
+  result: z.record(z.unknown()).optional(),
+  /** MCP multi-round-trip shape returned while the interaction is pending. */
+  inputRequired: inputRequiredSchema.optional(),
+}).strict();
 const capabilitiesOutput = z.object({ capabilities: z.array(z.object({ code: id, enabled: z.boolean(), canEstablish: z.array(text).max(10), cannotEstablish: z.array(text).max(10), burden: text.optional() }).strict()) }).strict();
 
 export type AgentToolDefinition<I extends z.ZodTypeAny = z.ZodTypeAny, O extends z.ZodTypeAny = z.ZodTypeAny> = {

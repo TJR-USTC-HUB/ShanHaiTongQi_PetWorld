@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 import { agentToolRegistry, toolsForStage } from "@/server/agent/tools";
 import { createAgentInteraction, expireAgentInteractions, readOrderAgentMemory, recordAgentToolCall, respondAgentInteraction, updateOrderAgentMemory } from "@/server/agent/workflow-memory";
-import { buildStageInput, createStagePlanner, runStage, type StageAction, type StageInput, type StageOutcome } from "@/server/agent/workflow-runner";
+import { buildStageInput, createStagePlanner, createWorkflowToolHandlers, runStage, type StageAction, type StageInput, type StageOutcome } from "@/server/agent/workflow-runner";
 import type { LlmAdapter, LlmRequest } from "@/server/ai/llm";
 
 let ownerId = "";
@@ -124,6 +124,14 @@ describe("durable order work memory and interactions", () => {
     expect(serialized).not.toContain("测试路1号");
   });
 
+  it("returns only an opaque order-scoped saved address choice", async () => {
+    await prisma.order.update({ where: { id: orderId }, data: { addressRef: "address-ref-workflow", district: "海淀区" } });
+    const handlers = createWorkflowToolHandlers(prisma);
+    const result = await handlers.list_saved_addresses({ orderId }, { orderId, actorId: ownerId, stage: "intake-planning", audience: "OWNER", traceId: "trace-address", db: prisma, modelMode: "rule" });
+    expect(result).toEqual({ addresses: [{ addressId: "address-ref-workflow", label: "本次服务地点", district: "海淀区" }] });
+    expect(JSON.stringify(result)).not.toContain("测试路1号");
+  });
+
   it("keeps the durable workflow prompt free of private order details", async () => {
     const input = await buildStageInput(orderId, "intake-planning", "privacy-prompt");
     let captured: LlmRequest | undefined;
@@ -163,6 +171,68 @@ describe("three-stage workflow and provider fallbacks", () => {
     expect(runs.map((run) => run.stage)).toEqual(stages);
     expect(runs.every((run) => run.modelMode === "rule" && run.degraded)).toBe(true);
     expect((await readOrderAgentMemory(orderId)).version).toBeGreaterThan(1);
+  });
+
+  it("persists a monotonic work-memory checkpoint for every stage run", async () => {
+    const adapter = fakeAdapter();
+    const before = await readOrderAgentMemory(orderId);
+    const intake = await runStage(orderId, "intake-planning", "checkpoint-intake", { actorId: ownerId, adapter });
+    const afterIntake = await readOrderAgentMemory(orderId);
+    const verification = await runStage(orderId, "verification", "checkpoint-verification", { actorId: sitterId, adapter });
+    const afterVerification = await readOrderAgentMemory(orderId);
+    const summary = await runStage(orderId, "summary", "checkpoint-summary", { actorId: ownerId, adapter });
+    const afterSummary = await readOrderAgentMemory(orderId);
+    const runs = await prisma.agentRun.findMany({ where: { id: { in: [intake.runId, verification.runId, summary.runId] } }, orderBy: { createdAt: "asc" } });
+
+    expect(runs.map((run) => run.stage)).toEqual(["intake-planning", "verification", "summary"]);
+    expect(runs.map((run) => run.memoryVersion)).toEqual([before.version, afterIntake.version, afterVerification.version]);
+    expect(afterIntake.version).toBeGreaterThan(before.version);
+    expect(afterVerification.version).toBeGreaterThan(afterIntake.version);
+    expect(afterSummary.version).toBeGreaterThan(afterVerification.version);
+    expect(runs.every((run) => run.skillVersionHash.length === 64)).toBe(true);
+  });
+
+  it("reloads the durable memory before the next planner turn", async () => {
+    let turn = 0;
+    let observedVersion = 0;
+    let observedMarker: unknown;
+    const planner = {
+      async plan(input: StageInput): Promise<StageAction[]> {
+        turn++;
+        if (turn === 1) return [{ id: "save-memory", name: "save_requirement_slots", arguments: { orderId, slots: { marker: "written-in-turn-one" }, missing: [], questions: [] } }];
+        observedVersion = input.memory.version;
+        const intakeData = input.memory.intake.data as { slots?: { marker?: unknown } };
+        observedMarker = intakeData.slots?.marker;
+        return [];
+      },
+    };
+    const before = await readOrderAgentMemory(orderId);
+    await runStage(orderId, "intake-planning", "memory-refresh", { actorId: ownerId, adapter: fakeAdapter(), planner, maxSteps: 2 });
+    expect(observedVersion).toBeGreaterThan(before.version);
+    expect(observedMarker).toBe("written-in-turn-one");
+  });
+
+  it("suspends on an interaction and resumes with the persisted answer", async () => {
+    let firstRun = true;
+    const planner = {
+      async plan(input: StageInput): Promise<StageAction[]> {
+        if (firstRun) {
+          firstRun = false;
+          return [{ id: "ask-location", name: "ask_user", arguments: { orderId, audience: "OWNER", questions: [{ id: "district", type: "text", question: "服务区域？", reason: "确认服务范围" }] } }];
+        }
+        expect(input.history.at(-1)?.action.name).toBe("ask_user");
+        expect(input.history.at(-1)?.output).toMatchObject({ action: "decline" });
+        return [];
+      },
+    };
+    const pending = await runStage(orderId, "intake-planning", "interaction-script", { actorId: ownerId, adapter: fakeAdapter(), planner, maxSteps: 1 });
+    expect(pending.status).toBe("WAITING");
+    expect(pending.outcomes[0]?.output).toMatchObject({ inputRequired: { resultType: "input_required", requestState: expect.any(String) } });
+    const interaction = await prisma.agentInteraction.findFirstOrThrow({ where: { orderId, actorId: ownerId, toolName: "ask_user", status: "PENDING" }, orderBy: { createdAt: "desc" } });
+    await respondAgentInteraction({ id: interaction.id, actorId: ownerId, action: "decline", idempotencyKey: `resume-${Date.now()}` });
+    const resumed = await runStage(orderId, "intake-planning", "interaction-response", { actorId: ownerId, adapter: fakeAdapter(), planner, maxSteps: 1 });
+    expect(resumed.status).toBe("DEGRADED");
+    expect(resumed.outcomes.some((outcome) => outcome.action.name === "get_requirement_slots")).toBe(true);
   });
 
   it("uses JSON action fallback when a real provider has no tool-call support", async () => {

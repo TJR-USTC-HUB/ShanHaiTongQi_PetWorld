@@ -52,30 +52,57 @@ function mergeMemoryValue(previous: unknown, next: unknown): unknown {
 }
 
 export async function readOrderAgentMemory(orderId: string, db: Db = defaultPrisma): Promise<OrderAgentMemory> {
-  const row = await db.orderAgentContext.upsert({
-    where: { orderId },
-    create: { orderId, version: 1, intake: empty(), plan: empty(), verification: empty(), summary: empty() },
-    update: {},
-  });
+  let row;
+  try {
+    row = await db.orderAgentContext.upsert({
+      where: { orderId },
+      create: { orderId, version: 1, intake: empty(), plan: empty(), verification: empty(), summary: empty() },
+      update: {},
+    });
+  } catch (error) {
+    // Two stage triggers may initialize the singleton concurrently.  A
+    // unique race means the row already exists; re-read it after the failed
+    // autocommit statement rather than surfacing a transient P2002.
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    row = await db.orderAgentContext.findUniqueOrThrow({ where: { orderId } });
+  }
   return orderAgentMemorySchema.parse({ orderId: row.orderId, version: row.version, intake: row.intake, plan: row.plan, verification: row.verification, summary: row.summary });
 }
 
 export async function updateOrderAgentMemory(input: { orderId: string; stage: AgentStage; section: "intake" | "plan" | "verification" | "summary"; data: Record<string, unknown> }, db: Db = defaultPrisma): Promise<OrderAgentMemory> {
   if ((input.stage === "intake-planning" && !["intake", "plan"].includes(input.section)) || (input.stage === "verification" && input.section !== "verification") || (input.stage === "summary" && input.section !== "summary")) throw new Error("AGENT_MEMORY_STAGE_MISMATCH");
-  const safe = redactAgentValue(input.data);
-  return db.$transaction(async (tx) => {
-    const base = await tx.orderAgentContext.upsert({
+  // Ensure the singleton row exists before opening the read-modify-write
+  // transaction.  Two first writers can race on the unique orderId; the
+  // losing create is safe to ignore because the winner committed the same
+  // empty context row that we lock below.
+  try {
+    await db.orderAgentContext.upsert({
       where: { orderId: input.orderId },
       create: { orderId: input.orderId, version: 1, intake: empty(), plan: empty(), verification: empty(), summary: empty() },
       update: {},
     });
-    const nextVersion = base.version + 1;
-    const previousSection = base[input.section] && typeof base[input.section] === "object" ? base[input.section] as Record<string, unknown> : {};
-    const previousData = previousSection.data && typeof previousSection.data === "object" && !Array.isArray(previousSection.data) ? previousSection.data : {};
-    const nextSection = { version: nextVersion, data: mergeMemoryValue(previousData, safe) as Record<string, unknown> };
-    const updated = await tx.orderAgentContext.update({ where: { orderId: input.orderId }, data: { version: nextVersion, [input.section]: jsonValue(nextSection) } });
-    return orderAgentMemorySchema.parse({ orderId: updated.orderId, version: updated.version, intake: updated.intake, plan: updated.plan, verification: updated.verification, summary: updated.summary });
-  });
+  } catch (error) {
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+  }
+  return db.$transaction((tx) => updateOrderAgentMemoryInTransaction(tx, input));
+}
+
+/** Update a section while the caller's business mutation is in the same
+ * Prisma transaction. The caller must ensure the singleton context row exists
+ * before entering the transaction (the public helper above does that). */
+export async function updateOrderAgentMemoryInTransaction(tx: Prisma.TransactionClient, input: { orderId: string; stage: AgentStage; section: "intake" | "plan" | "verification" | "summary"; data: Record<string, unknown> }): Promise<OrderAgentMemory> {
+  if ((input.stage === "intake-planning" && !["intake", "plan"].includes(input.section)) || (input.stage === "verification" && input.section !== "verification") || (input.stage === "summary" && input.section !== "summary")) throw new Error("AGENT_MEMORY_STAGE_MISMATCH");
+  const safe = redactAgentValue(input.data);
+  // PostgreSQL row locking makes the read-modify-write monotonic even when
+  // intake and verification triggers arrive concurrently.
+  await tx.$queryRaw`SELECT "id" FROM "public"."OrderAgentContext" WHERE "orderId" = ${input.orderId} FOR UPDATE`;
+  const base = await tx.orderAgentContext.findUniqueOrThrow({ where: { orderId: input.orderId } });
+  const nextVersion = base.version + 1;
+  const previousSection = base[input.section] && typeof base[input.section] === "object" ? base[input.section] as Record<string, unknown> : {};
+  const previousData = previousSection.data && typeof previousSection.data === "object" && !Array.isArray(previousSection.data) ? previousSection.data : {};
+  const nextSection = { version: nextVersion, data: mergeMemoryValue(previousData, safe) as Record<string, unknown> };
+  const updated = await tx.orderAgentContext.update({ where: { orderId: input.orderId }, data: { version: nextVersion, [input.section]: jsonValue(nextSection) } });
+  return orderAgentMemorySchema.parse({ orderId: updated.orderId, version: updated.version, intake: updated.intake, plan: updated.plan, verification: updated.verification, summary: updated.summary });
 }
 
 export async function createAgentRun(input: { orderId: string; stage: AgentStage; trigger: string; skillVersionHash: string; memoryVersion: number; modelMode: "model" | "rule"; status?: string; traceId?: string; degraded?: boolean; steps?: number }, db: Db = defaultPrisma) {
