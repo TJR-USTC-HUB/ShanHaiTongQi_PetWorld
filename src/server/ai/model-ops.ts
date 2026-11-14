@@ -96,11 +96,15 @@ export async function interpretObservation(input: {
     fallback,
   });
   const deterministic = fallback();
-  // High-risk and numeric conflicts are never downgraded by a model.
+  // The model may add a textual finding, but it cannot turn a clean piece of
+  // text into a safety or numeric conclusion. Those two flags are the
+  // deterministic rule boundary consumed by fulfillment state transitions;
+  // this also prevents a model false positive such as treating “吃完了” as a
+  // medical concern.
   const value = {
     ...result.value,
-    mentionsRisk: deterministic.mentionsRisk || result.value.mentionsRisk,
-    mentionsAmountConflict: deterministic.mentionsAmountConflict || result.value.mentionsAmountConflict,
+    mentionsRisk: deterministic.mentionsRisk,
+    mentionsAmountConflict: deterministic.mentionsAmountConflict,
     findings: [...new Set([...deterministic.findings, ...result.value.findings])].slice(0, 5),
   };
   return observationInterpretationSchema.parse({ ...value, mode: result.mode, ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}) });

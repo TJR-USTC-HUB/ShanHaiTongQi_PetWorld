@@ -1,3 +1,15 @@
+## 2026-11-14 21:27  AI 可信服务运营官：能力上下文与规则结论边界  [完成]
+- 做了什么：三阶段 `runStage` 的模型上下文现在显式带上启用能力注册表（可判断什么、不能下什么结论、负担上限），并在系统提示中要求每个必做任务选择客观核验项并说明用途。模型规划失败时向下一次重试传递不含敏感信息的 `AGENT_MODEL_OUTPUT_INVALID` 提示。
+- 规则边界：观察文字的高风险和数值冲突最终标记只由确定性规则决定；模型仍可提供文字发现，但不能把“吃完了”这类普通描述升级为高风险或履约结论。新增回归测试覆盖模型误报。
+- 验收结果：`pnpm test` 通过，真实输出 `36` 个测试文件、`217` 个测试通过、`27.10s`；`pnpm lint && pnpm typecheck && pnpm build` 顺序通过，build 生成 `53` 个页面/路由；`AI_MODE=real REAL_BUSINESS_OUTPUT=experiments/real-business-ai-workflow-check-2.json pnpm exec tsx evals/real-business/run.ts` 输出 `total=13、passed=13、failed=0、realResults=8、fallbackResults=5`；`CI=1 AI_MODE=real DEMO_MODE=true pnpm e2e` 输出 `18 passed、1 skipped、1.9m`；规则边界修复后 `CI=1 AI_MODE=real DEMO_MODE=true pnpm exec playwright test e2e/full-chain.spec.ts --workers=1 --reporter=line --trace=off` 输出 `1 passed、1 skipped、15.7s`。
+- 演示：`AI_MODE=real DEMO_MODE=true APP_URL=http://localhost:3000 pnpm demo:run` 两轮通过；撮合单为 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`，商家自有单为 `COMPLETED + TOOL_FEE/SIMULATED`。
+- 改动：`src/server/agent/workflow-runner.ts`、`src/server/ai/model-ops.ts` 及对应工作流/模型操作测试；未读取、输出或提交密钥。
+- fake / 真实模型：主链 e2e、demo 和业务评测使用真实 DeepSeek；单元测试仍保留合成适配器来覆盖超时、坏 JSON、非法工具和规则回退边界。DeepSeek 当前不接收图片，图片仍只走客观证据规则。
+- 遗留问题：可选 `/api/mcp` 端点、独立地址表和真实视觉模型未实现；真机 HTTPS、相机和定位未验证；阶段补证 e2e 仍依赖先运行 `pnpm demo:seed-stages`，本次按条件跳过。全量 e2e 开发服务器曾出现一次 `/api/me/history` JSON 解析警告但测试通过，需后续单独定位。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：是否实现可选 `/api/mcp`、独立地址查询和视觉模型接入；是否把真实模型 e2e 设为发布门槛。
+- commit：待提交。
+
 # 执行日志
 
 ## 2026-11-14 21:07  A4 撮合单主线前端入口  [完成]

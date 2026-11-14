@@ -28,6 +28,14 @@ describe("real model business operations", () => {
     expect(result.fallbackReason).toBe("MODEL_HIGH_RISK_OVERRIDDEN");
   });
 
+  it("does not let a model false positive create a safety conclusion", async () => {
+    const adapter = model(() => JSON.stringify({ findings: ["模型猜测存在异常"], mentionsRisk: true, mentionsAmountConflict: true }));
+    const result = await interpretObservation({ observation: "吃完了", expectedAmountG: 40, adapter });
+    expect(result.mode).toBe("model");
+    expect(result.mentionsRisk).toBe(false);
+    expect(result.mentionsAmountConflict).toBe(false);
+  });
+
   it("rejects forbidden report language and falls back to a grounded summary", async () => {
     const adapter = model(() => JSON.stringify({ summary: "全部核验通过，可信度99%" }));
     const result = await generateReportSummary({ items: [{ taskId: "task-1", fulfillmentState: "EVIDENCE_SUPPORTED", issueCount: 0 }], adapter });

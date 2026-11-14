@@ -139,6 +139,9 @@ describe("durable order work memory and interactions", () => {
     await createStagePlanner(adapter).plan(input);
     const payload = JSON.stringify(captured);
     expect(payload).toContain("海淀区");
+    expect(payload).toContain("LOCATION_CHECK");
+    expect(payload).toContain("cannotConclude");
+    expect(payload).toContain("burden");
     for (const privateValue of ["测试路1号", "13800000000", "2468", "门禁密码"]) expect(payload).not.toContain(privateValue);
   });
 });
@@ -176,11 +179,14 @@ describe("three-stage workflow and provider fallbacks", () => {
 
   it("falls back to the rule path after repeated real-model planner failures", async () => {
     const metadata = { mode: "real" as const, provider: "deepseek" as const, model: "synthetic", supportsImages: false, supportsToolCalls: true };
-    const adapter: LlmAdapter = { ...metadata, async complete() { throw new Error("synthetic provider failure"); }, async *stream() { throw new Error("UNUSED_STREAM"); } };
+    const requests: LlmRequest[] = [];
+    const adapter: LlmAdapter = { ...metadata, async complete(request) { requests.push(request); throw new Error("synthetic provider failure"); }, async *stream() { throw new Error("UNUSED_STREAM"); } };
     const result = await runStage(orderId, "intake-planning", "provider-failure-test", { actorId: ownerId, adapter });
     expect(result.status).toBe("DEGRADED");
     expect(result.degraded).toBe(true);
     expect(result.outcomes.at(-1)?.action.name).toBe("save_requirement_slots");
+    expect(requests).toHaveLength(2);
+    expect(JSON.stringify(requests[1]?.messages)).toContain("AGENT_MODEL_OUTPUT_INVALID");
     const run = await prisma.agentRun.findUniqueOrThrow({ where: { id: result.runId } });
     expect(run.modelMode).toBe("rule");
     expect(JSON.stringify(await prisma.agentToolCall.findMany({ where: { runId: result.runId } }))).not.toContain("synthetic provider failure");
