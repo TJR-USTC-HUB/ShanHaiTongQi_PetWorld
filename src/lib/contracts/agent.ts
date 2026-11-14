@@ -132,27 +132,47 @@ const sourceRefSchema = z.object({
   recordId: id.optional(),
   displayLabel: text.optional(),
 }).strict();
-const contractTaskSchema = z.object({
+export const contractSourceSchema = z.object({
+  kind: z.enum(["pet_profile", "request", "provider_offer", "service_history", "general_guidance"]),
+  recordId: id.optional(), field: id, text,
+}).strict();
+export type ContractSource = z.infer<typeof contractSourceSchema>;
+export const contractEvidenceSchema = z.enum(["LOCATION_EVENT", "IN_APP_IMAGE", "FEED_AMOUNT_TEXT", "BEFORE_IMAGE", "AFTER_IMAGE", "OBSERVATION_TEXT", "CHECKOUT_EVENT", "FINAL_CHECKLIST"]);
+export type ContractEvidence = z.infer<typeof contractEvidenceSchema>;
+export const contractInstructionSchema = z.object({ id, text, sources: z.array(contractSourceSchema).min(1) }).strict();
+export const contractConflictSchema = z.object({ code: id, fields: z.array(id).min(1), question: text, sources: z.array(contractSourceSchema) }).strict();
+export const contractQuestionSchema = z.object({
+  id, prompt: text, kind: z.enum(["number", "choice", "text"]), options: z.array(text).optional(),
+  expectedAnswer: z.union([z.number().finite(), text]).optional(), expectedSource: contractSourceSchema.optional(),
+}).strict();
+export const contractTaskSchema = z.object({
   code: id,
   title: text,
   instruction: text,
   requiredEvidence: z.array(evidenceRoleSchema),
-  verificationQuestions: z.array(z.object({
-    id,
-    prompt: text,
-    kind: z.enum(["number", "choice", "text"]),
-    options: z.array(text).optional(),
-  }).strict()).max(2).optional(),
+  verificationQuestions: z.array(contractQuestionSchema).max(2).optional(),
   sourceRef: sourceRefSchema.optional(),
+  required: z.boolean().optional(),
+  evidenceRequirements: z.array(contractEvidenceSchema).optional(),
+  sources: z.array(contractSourceSchema).optional(),
 }).strict();
 
-export const careContractDraftSchema = z.object({
+export const careContractDraftObjectSchema = z.object({
   orderId: id,
   version,
   schemaVersion: id,
   tasks: z.array(contractTaskSchema).min(1).max(50),
   contentHash: z.string().regex(/^[a-f\d]{64}$/i),
-}).strict().superRefine((contract, ctx) => {
+  serviceType: z.literal("CAT_HOME_VISIT").optional(), petId: id.optional(),
+  visitWindow: z.object({ start: z.string().datetime({ offset: true }).optional(), end: z.string().datetime({ offset: true }).optional() }).strict().optional(),
+  pricing: z.object({ budgetCents: z.number().int().nonnegative().optional(), offeredPriceCents: z.number().int().nonnegative().optional(), state: z.literal("SIMULATED") }).strict().optional(),
+  cancellationTerms: text.optional(),
+  specialInstructions: z.array(contractInstructionSchema).optional(),
+  conflicts: z.array(contractConflictSchema).optional(),
+  omittedTasks: z.array(z.object({ code: id, sources: z.array(contractSourceSchema).min(1) }).strict()).optional(),
+  approval: z.object({ state: z.literal("PENDING_OWNER"), approvedBy: z.null(), approvedAt: z.null() }).strict().optional(),
+}).strict();
+export const careContractDraftSchema = careContractDraftObjectSchema.superRefine((contract, ctx) => {
   if (contract.tasks.reduce((sum, task) => sum + (task.verificationQuestions?.length ?? 0), 0) > 2) {
     ctx.addIssue({ code: "custom", path: ["tasks"], message: "At most two verification questions are allowed per visit" });
   }
@@ -214,7 +234,7 @@ export const toolContracts = {
   },
   draft_care_contract: {
     input: scoped,
-    output: z.object({ contractId: id, version, draft: careContractDraftSchema }).strict(),
+    output: z.object({ contractId: id, version, draft: careContractDraftSchema, mode: z.enum(["fake", "real"]).optional(), modelAttempts: z.number().int().min(0).max(2).optional(), fallbackReason: id.optional() }).strict(),
     sideEffect: true,
   },
   list_matching_providers: { input: scoped, output: z.array(candidateProviderSchema), sideEffect: false },

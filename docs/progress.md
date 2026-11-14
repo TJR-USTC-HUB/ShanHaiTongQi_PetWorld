@@ -1,5 +1,20 @@
 # 执行日志
 
+## 2026-11-14 15:58  B3 个性化照护协议  [完成]
+- 做了什么：在 lane-ai 同步 main，读取 AGENTS、B3 任务卡、适配约定、V1.3 第 5 节及顶部三条进度。实现固定六项任务（签到、喂食、换水、猫砂、观察、签退）的个性化草案、证据要求、字段来源与待确认冲突；通过 draft_care_contract 调用甲的领域端口保存，不改变订单状态、不代主人确认、不生成到访或履约任务实例。只做 B3，未开始 B4–B6。
+- 契约变更（已先行声明）：保留 OrderDomainServices 的函数签名、ContractTask 原 sourceRef 兼容性及旧 B1 最小草案；兼容增补服务类型、petId、服务窗口、预算/报价（整数分、SIMULATED）、取消条款、特殊要求与来源、冲突列表、明确省略的任务和 PENDING_OWNER 审批。任务新增 evidenceRequirements 区分定位、图片、数量文字、观察文字和终检；保留原 BEFORE/AFTER/SINGLE 图片角色。核验题新增 expectedAnswer/expectedSource，严格 B3 模式限制全次上门最多两题并检查必需证据。新增 readCareContractInput 授权快照端口（含主人明确的任务偏好、结构化食物/克数、服务方范围/报价、已授权历史漏项来源）及独立的严格输入/输出模式；工具结果可携带 mode、modelAttempts、fallbackReason。
+- B3 验收 1（通过）：P0-04 自动化实跑普通猫与怕生、指定品牌和每次 40g、含禁忌的猫，断言 FEED/OBSERVE 指令与特殊注意事项不同、每条特殊要求有来源；六项任务带各自必需证据。明确不用换水可省略该任务，明确要求观察照片可增加影像证据；省略签到/签退、同时要求不喂食和定量投喂、禁忌与食物、时间/时长、服务方可用窗口/范围、预算/报价或禁止拍照与必需影像冲突时保留待确认问题，不自行替换事实。每日总量不当作单次喂食量；缺失品牌、时间和报价不编造。
+- B3 验收 2（通过）：普通猫生成毛色、名字两道 choice 核验题，期望值与来源字段严格等于授权档案；缺毛色时只生成可追溯的名字题，不据单宠物订单推断家庭猫数。模型不能增加题目或期望答案；测试拒绝伪造答案即使重算哈希。主人删题/修改措辞或选项通过 reviseCareQuestions 形成新版本，旧版本/来源不变；不得移除正确选项或改变期望来源。
+- B3 验收 3（通过，仅 mock 模型）：坏 JSON 调用恰好两次后返回确定性模板，mode=fake、modelAttempts=2、fallbackReason=MODEL_INVALID_AFTER_RETRY，草案仍经 Zod 严格校验且保持 PENDING_OWNER。覆盖首轮坏结构后次轮成功、空输出、模拟超时/上游异常、未知片段和伪造确认/价格字段；无密钥时零模型调用直接走 fake。真实模型未调用，不将 mock 的 mode=real 当作真实供应商验收。
+- 定向验收命令：`pnpm exec vitest run tests/b3.care-contract.test.ts tests/b3.tool.test.ts` 实际 2 files / 28 tests passed（21 + 7）。覆盖权限、跨订单/宠物快照拒绝、版本/hash、主人编辑、领域保存失败、并发版本 CAS、相同写入幂等；通过 B1 协调器重放同事件只写一份草案，记录 REQUESTED/SUCCEEDED、trace_id、幂等键与对象 ID；这些领域副作用与审计均为显式内存假实现。
+- 全套检查（通过）：顺序运行 `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e`（PowerShell 用逐条检查退出码保持相同短路语义）；lint/typecheck 退出 0，Vitest 19 files / 141 tests passed，测试库 10 migrations、No pending migrations to apply；Playwright 7 passed（1.5m，单 worker，F4 37.3s）。AI_MODE=fake；沿用 B2 已说明的 A2b 环境处理，在本次检查进程内随机生成 PHONE_ENC_KEY、PHONE_HMAC_KEY，不输出、不落盘、不改 .env。本轮没有声称默认 .env 已补齐这两个变量。
+- 改动：共享契约增补、`src/server/ai/care-contract.ts`、`src/server/agent/care-contract.ts`/`care-contract-memory.ts`、导出及两组 B3 测试/独立合成夹具；无 schema、迁移、订单状态机、页面、API、依赖或模型配置改动。输入文本复用 B2 脱敏；模型仅获得已审核的注意事项片段和题目 ID/文字，输出仅可重新排列完整白名单 ID 集合，不能增删事实、任务、证据、价格或人工确认。按本机秘密值和凭据模式扫描 11 个变更文件，secretFiles=0、credentialPatternFiles=0；.env 不提交。
+- fake / 真实模型：本轮 B3 全部是确定性规则 + fake/mock 模型及 memory-fake 领域服务；没有真实模型调用、没有 B3 协议真实落库、没有 B3 新页面 E2E。全仓已有订单/微信假网关测试使用本地 PostgreSQL；七项既有浏览器回归通过，不能据此宣称 B3 的页面与双方确认已经接通。
+- 遗留问题 / 需要甲处理：实现 readCareContractInput（需求/宠物/服务方/历史引用授权及最小快照）与 writeContractDraft 的真实事务、版本分配、持久幂等和审计，并将工具注册到已接入真实审计的协调器。协议字段请按新增契约持久化，非覆盖旧生效协议；确认接口必须处理/拒绝尚未解决的 conflicts，真正双方确认后才生效并生成履约任务。接入主人修改/删题/确认页面、保护核验题期望答案的服务端用途；可复用 validateCareContractSnapshot 校验答案来源。A2b 本地加密变量配置或独立测试夹具问题仍待甲处理。
+- 需要乙处理：甲完成上述领域端口后联调真实落库和协议卡片；本轮不越权改甲的文件。既有 Prisma 配置弃用、Vite CJS、Next allowedDevOrigins/颜色变量提示仍存在，未扩大处理。
+- 需要决定：无新增产品裁决；完整 V1.3 JSON 与 B1 最小契约差异采用兼容字段和严格 B3 模式承接。冲突数据先返回待确认草案，缺失事实保持缺省；真实落表映射由甲确认。
+- commit：本记录随 `B3: 个性化照护协议与可追溯核验问题` 提交，实际提交号见 Git。
+
 ## 2026-11-14 15:33  B2 对话建档与需求解析  [完成]
 - 做了什么：同步至甲的 A2b 主线后，仅实现 B2 的服务端对话服务、已校验文字分块与结构化卡片流、单宠物独立草稿及显式单卡确认、带来源的 parse_request 和单项追问。未提前做 B3–B6；未修改甲的 schema、迁移、状态机、页面或 API。只应用主线已有迁移并重新生成 Prisma Client。
 - 契约变更（已先行声明）：新增 `src/lib/contracts/conversation.ts` 并导出会话、草稿、字段来源、卡片、流事件及 ConversationDomainServices；原有需求已知字段增加可选 serviceAddressRef，区级文本不等同于已选择地点。readRequestForParsing 由甲返回已鉴权的需求原文、所属订单、已知值与来源，工具不把模型传入的 rawText/known 当事实。saveConversation 的可选 parsedRequest 必须与会话 revision 检查、状态写入原子提交；confirmPetDraft 必须原子校验存储草稿版本、身份并且只写所选一只。保留甲的原 OrderDomainServices 签名。

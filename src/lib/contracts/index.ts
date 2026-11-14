@@ -22,8 +22,16 @@ export type CheckinMethod = 'GPS' | 'MANUAL_CHECKIN';
 
 export interface SourceSpan { field: string; text: string; source: string; }
 export interface ParsedRequest { requestId: string; known: Record<string, unknown>; missingRequired: string[]; ownerQuestions: string[]; sourceSpans: SourceSpan[]; }
-export interface ContractTask { code: string; title: string; instruction: string; requiredEvidence: EvidenceRole[]; verificationQuestions?: Array<{ id: string; prompt: string; kind: 'number' | 'choice' | 'text'; options?: string[] }>; sourceRef?: Record<string, unknown>; }
-export interface CareContractDraft { orderId: string; version: number; schemaVersion: string; tasks: ContractTask[]; contentHash: string; }
+export interface ContractTask {
+  code: string; title: string; instruction: string; requiredEvidence: EvidenceRole[];
+  verificationQuestions?: Array<import('zod').z.infer<typeof import('./agent').contractQuestionSchema>>;
+  sourceRef?: Record<string, unknown>;
+  required?: boolean;
+  evidenceRequirements?: import('./agent').ContractEvidence[];
+  sources?: import('./agent').ContractSource[];
+}
+type CareContractAdditions = Partial<Omit<import('zod').z.infer<typeof import('./agent').careContractDraftObjectSchema>, 'orderId' | 'version' | 'schemaVersion' | 'tasks' | 'contentHash'>>;
+export interface CareContractDraft extends CareContractAdditions { orderId: string; version: number; schemaVersion: string; tasks: ContractTask[]; contentHash: string; }
 export interface VerificationResult { taskId: string; contractVersion: number; evidenceIds: string[]; ruleFindings: string[]; fulfillmentState: FulfillmentState; reason?: string; recommendedAction?: 'REQUEST_RESUBMISSION' | 'HUMAN_REVIEW' | 'ACCEPT'; modelVersion?: string; }
 export interface ReportItem { taskId: string; evidenceIds: string[]; verificationIds: string[]; issueIds: string[]; fulfillmentState: FulfillmentState; note?: string; }
 export interface ReportSnapshot { orderId: string; contractVersion: number; items: ReportItem[]; state: ReportStatus; generatedAt: string; }
@@ -54,3 +62,4 @@ export const V1_3_ORDER_CONCEPTS = { serviceType: 'CAT_HOME_VISIT', billingCurre
 
 export * from './agent';
 export * from './conversation';
+export * from './care-contract';

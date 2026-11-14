@@ -1,0 +1,71 @@
+import { z } from "zod";
+import { agentPetContextSchema, careContractDraftObjectSchema, contractQuestionSchema, contractTaskSchema, orderContextSchema, parsedRequestSchema, toolContracts } from "./agent";
+import type { OrderDomainServices } from "./index";
+
+export const careTaskCodeSchema = z.enum(["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "CHECKOUT"]);
+export type CareTaskCode = z.infer<typeof careTaskCodeSchema>;
+export const carePetSnapshotSchema = agentPetContextSchema.extend({
+  species: z.enum(["猫", "猫咪"]),
+  taboos: z.string().min(1).optional(), healthNotes: z.string().min(1).optional(),
+  feeding: z.object({ foodBrand: z.string().min(1).optional(), amountG: z.number().positive().finite().optional() }).strict().optional(),
+});
+export const careContractInputSchema = z.object({
+  order: orderContextSchema,
+  nextVersion: z.number().int().positive(),
+  pet: carePetSnapshotSchema,
+  request: parsedRequestSchema,
+  provider: z.object({
+    providerId: z.string().min(1), serviceTypes: z.array(z.literal("CAT_HOME_VISIT")),
+    taskCodes: z.array(careTaskCodeSchema), quoteCents: z.number().int().nonnegative().optional(),
+    availableWindow: z.object({ start: z.string().datetime({ offset: true }), end: z.string().datetime({ offset: true }) }).strict().optional(),
+    cancellationTerms: z.string().min(1).optional(),
+  }).strict().optional(),
+  taskPreferences: z.array(z.object({
+    code: careTaskCodeSchema, action: z.enum(["include", "omit"]),
+    // A may supply this only from an authenticated owner's explicit request.
+    ownerQuote: z.string().min(1),
+  }).strict()).max(20).default([]),
+  historyOmissions: z.array(z.object({ code: careTaskCodeSchema, reportId: z.string().min(1), quote: z.string().min(1) }).strict()).max(20).default([]),
+}).strict().superRefine((input, ctx) => {
+  if (input.pet.petId !== input.order.petId || input.request.known.petId && input.request.known.petId !== input.order.petId) ctx.addIssue({ code: "custom", message: "CARE_INPUT_PET_SCOPE_MISMATCH" });
+  if (input.provider && input.order.providerId && input.provider.providerId !== input.order.providerId) ctx.addIssue({ code: "custom", message: "CARE_INPUT_PROVIDER_SCOPE_MISMATCH" });
+  for (const preference of input.taskPreferences) {
+    if (!input.request.known.specialRequirements?.some((text) => text.includes(preference.ownerQuote))) ctx.addIssue({ code: "custom", message: "CARE_TASK_PREFERENCE_NOT_GROUNDED" });
+  }
+});
+export type CareContractInput = z.infer<typeof careContractInputSchema>;
+
+export const careVerificationQuestionSchema = contractQuestionSchema.extend({
+  kind: z.enum(["number", "choice"]), expectedAnswer: z.union([z.number().finite(), z.string().min(1)]),
+  expectedSource: contractQuestionSchema.shape.expectedSource.unwrap().extend({ kind: z.literal("pet_profile"), recordId: z.string().min(1) }),
+}).superRefine((question, ctx) => {
+  if (question.kind === "number" && typeof question.expectedAnswer !== "number" || question.kind === "choice" && (typeof question.expectedAnswer !== "string" || !question.options?.includes(question.expectedAnswer))) ctx.addIssue({ code: "custom", message: "CARE_QUESTION_ANSWER_MISMATCH" });
+});
+export const personalizedCareContractSchema = careContractDraftObjectSchema.required({
+  serviceType: true, petId: true, visitWindow: true, pricing: true, specialInstructions: true, conflicts: true, omittedTasks: true, approval: true,
+}).extend({
+  tasks: z.array(contractTaskSchema.required({ required: true, evidenceRequirements: true, sources: true }).extend({
+    code: careTaskCodeSchema, verificationQuestions: z.array(careVerificationQuestionSchema).max(2).optional(),
+  })).min(2).max(6),
+}).superRefine((draft, ctx) => {
+  const codes = draft.tasks.map((task) => task.code);
+  if (new Set(codes).size !== codes.length || !codes.includes("CHECKIN") || !codes.includes("CHECKOUT")) ctx.addIssue({ code: "custom", message: "CARE_REQUIRED_BOUNDARIES" });
+  if (draft.tasks.reduce((sum, task) => sum + (task.verificationQuestions?.length ?? 0), 0) > 2) ctx.addIssue({ code: "custom", message: "CARE_QUESTION_LIMIT" });
+  const minimumEvidence = { CHECKIN: ["LOCATION_EVENT"], FEED: ["IN_APP_IMAGE", "FEED_AMOUNT_TEXT"], WATER: ["BEFORE_IMAGE", "AFTER_IMAGE"], LITTER: ["BEFORE_IMAGE", "AFTER_IMAGE"], OBSERVE: ["OBSERVATION_TEXT"], CHECKOUT: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"] };
+  for (const task of draft.tasks) {
+    if (!task.required || minimumEvidence[task.code].some((kind) => !task.evidenceRequirements.includes(kind as typeof task.evidenceRequirements[number]))) ctx.addIssue({ code: "custom", message: "CARE_REQUIRED_EVIDENCE" });
+    if (task.evidenceRequirements.includes("BEFORE_IMAGE") && !task.requiredEvidence.includes("BEFORE") || task.evidenceRequirements.includes("AFTER_IMAGE") && !task.requiredEvidence.includes("AFTER") || task.evidenceRequirements.includes("IN_APP_IMAGE") && !task.requiredEvidence.includes("SINGLE")) ctx.addIssue({ code: "custom", message: "CARE_IMAGE_ROLE_MISMATCH" });
+  }
+});
+export type PersonalizedCareContract = z.infer<typeof personalizedCareContractSchema>;
+export const careContractResultSchema = z.object({
+  draft: personalizedCareContractSchema, mode: z.enum(["fake", "real"]), modelAttempts: z.number().int().min(0).max(2), fallbackReason: z.string().min(1).optional(),
+}).strict();
+export type CareContractResult = z.infer<typeof careContractResultSchema>;
+export const draftCareContractToolResultSchema = toolContracts.draft_care_contract.output;
+
+/** A must authenticate drafting rights, scope the request/pet/provider, allocate a fresh version,
+ * and atomically persist that version without changing approval or order state. */
+export interface CareContractDomainServices extends Pick<OrderDomainServices, "readOrderContext" | "writeContractDraft"> {
+  readCareContractInput(orderId: string, actorId: string): Promise<CareContractInput>;
+}
