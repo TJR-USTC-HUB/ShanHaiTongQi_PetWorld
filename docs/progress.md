@@ -4,6 +4,18 @@
 
 ---
 
+## 2026-11-14 04:18  F3 供给市场  [完成]
+- 做了什么：完成个人照护者申请、资料人工审核、目录筛选、服务方详情、管理员上下架和示例商家展示；目录与匹配只查询 `approved` 且在架的服务方，F4 使用的 `listBookableProviders(filters)` 额外排除没有操作账号的示例商家；绑定演示账号 C 的商家可进入预约入口，无账号商家只显示“该商家暂未开通在线接单（示例资料）”。
+- 验收结果：1）E04 通过：Playwright 实际走 B 提交→Admin 通过→B 出现在目录；单元测试验证 pending/rejected 不在目录，approved 才进入匹配。2）E07 通过：seed 两家专业商家都标记示例，目录和详情显示来源/类型；C 绑定商家显示预约入口，未绑定商家没有预约入口，`POST /api/bookings` 对其返回 403。3）通过：`listBookableProviders()` 强制审核状态为 approved，待审核、拒绝、下架和未绑定账号均不进入匹配。4）通过：服务方详情通过 F1 的 `getPublicPet()` 组装公开宠物卡，清空关联后测试确认卡片立即消失。
+- 命令与输出：`pnpm db:seed` 成功（输出“Seeded demo users A, B, C, Admin and two example providers.”）；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（3 个测试文件、7 个测试，测试库 2 个迁移且无待执行迁移）；`pnpm exec playwright test e2e/f3.spec.ts` 通过（2 个测试）；最终全量 `pnpm e2e` 通过（6 个测试，F0 2 个、F1 2 个、F3 2 个）。
+- 改动：新增 `src/server/providers/index.ts`、目录/申请/审核/上下架/预约守卫 API；新增服务目录、照护者申请、管理员和服务方详情页面；seed 增加绑定 C 的“山野照护示例店”、无账号的“未开通在线接单示例店”和 C 的公开宠物“豆包”；新增 `tests/f3.test.ts`、`e2e/f3.spec.ts`；F1 `world.ts` 增加按 ID 读取公开宠物的共享函数。
+- 共享接口清单：`listBookableProviders({ serviceType?, district?, species?, type?, status? })`（供 F4 匹配，始终只返回 approved、在架且有登录账号的照护者）；`listListedProviders()`（目录）；`getProviderDetails()`；`assertBookableProvider()`；`getPublicPet()`/`getPublicPetsByIds()`；API `GET /api/providers`、`GET /api/providers/:id`、`POST /api/provider-applications`、`GET /api/provider-applications/options`、`GET /api/admin/providers`、`POST /api/admin/provider-applications/:id/review`、`PATCH /api/admin/providers/:id/listed`、`POST /api/bookings`（F3 只做服务方资格守卫，实际需求/预约由 F4 接入）。审核文案统一为“资料人工审核”，没有支付入口。
+- fake / 真实模型：F3 未调用模型；E04/E07 使用受控演示身份和 seed 数据运行，未配置或运行真实模型。
+- 遗留问题：F4 仍需实现需求、照护方案、真实预约创建和履约；当前 `/api/bookings` 对合格服务方返回 F4 接入提示，对不合格服务方先拒绝。Next 开发服务器仍有 `allowedDevOrigins` 未来配置提示，Prisma 仍提示配置属性将在 Prisma 7 弃用。
+- 需要甲合并 / 需要乙合并：无；未修改乙拥有的 tokens、通用 UI、布局和导航文件。
+- 需要决定：无；补充约定第 4 节优先执行，未绑定示例商家不提供“意向”按钮。
+- commit：`e1012e4`。
+
 ## 2026-11-14 03:40  F1 宠物世界  [完成]
 - 做了什么：完成宠物档案编辑、独立公开宠物页、宠物世界首页、PetEvent 时间线和多宠切换；公开页在服务端调用 `getPublicPet()`，只组装白名单 DTO，撤回公开后旧 slug 立即失效；档案 PATCH 和时间线 API 均校验宠物主人权限。
 - 验收结果：1）通过：F1 e2e 建档成功，F1 单元测试验证 `requirePetOwner()` 拒绝另一账号；2）通过：换用其他 `petId` 时 `getPetCareContext()` 返回 `null`，写入守卫返回 `FORBIDDEN`；3）通过：公开 DTO 只含白名单字段，未登录 e2e 可见勾选字段，撤回后公开页显示“这只宠物暂未公开”；4）通过：e2e 创建两只宠物，第二只档案内容不出现在第一只，切换 URL 使用第二只 `petId`；5）通过：e2e 建档→编辑性格/饮食/照护须知→设置公开→退出登录访问公开页。
