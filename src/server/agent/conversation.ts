@@ -23,6 +23,35 @@ const requestQuestions = {
   budgetCents: "请确认本次服务的预算或报价。", petId: "这次要照护哪只已确认的猫？",
   durationMinutes: "本次服务预计需要多长时间？", serviceType: "请确认需要猫咪上门基础照护服务。",
 } as const;
+type ProgressReporter = (message: string) => void;
+
+type StreamSignal =
+  | { type: "status"; message: string }
+  | { type: "result"; response: ConversationResponse }
+  | { type: "failure" };
+
+function createStreamQueue<T>() {
+  const values: T[] = [];
+  const waiters: Array<(value: IteratorResult<T>) => void> = [];
+  let closed = false;
+  return {
+    push(value: T) {
+      const waiter = waiters.shift();
+      if (waiter) waiter({ value, done: false });
+      else values.push(value);
+    },
+    close() {
+      closed = true;
+      while (waiters.length) waiters.shift()?.({ value: undefined as T, done: true });
+    },
+    next(): Promise<IteratorResult<T>> {
+      const value = values.shift();
+      if (value !== undefined) return Promise.resolve({ value, done: false });
+      if (closed) return Promise.resolve({ value: undefined as T, done: true });
+      return new Promise((resolve) => waiters.push(resolve));
+    },
+  };
+}
 function missingPetFields(draft: PetConversationDraft): string[] {
   return Object.keys(petQuestions).filter((key) => !draft.fields[key as keyof typeof petQuestions]);
 }
@@ -53,11 +82,14 @@ export function createConversationService(options: {
       return state;
     } catch { throw new Error("CONVERSATION_ACCESS_DENIED"); }
   }
-  async function respond(raw: unknown, actorId: string): Promise<ConversationResponse> {
+  async function respond(raw: unknown, actorId: string, reportProgress?: ProgressReporter): Promise<ConversationResponse> {
     const input = messageInputSchema.parse(raw);
+    reportProgress?.("正在读取会话和宠物档案");
     await readOwned(input.conversationId, actorId);
     return store.runEvent(`dialogue:${input.conversationId}:${input.messageId}`, hash(`${actorId}:${input.message}`), () => serial(input.conversationId, async () => {
+      reportProgress?.("正在理解你这次描述");
       const state = await readOwned(input.conversationId, actorId);
+      reportProgress?.("正在提取照护需求和宠物信息");
       const active = state.petDrafts.find((draft) => draft.draftId === state.activePetDraftId && !draft.confirmedPetId);
       const result = extractionResultSchema.parse(await extractConversation({
         message: input.message,
@@ -97,6 +129,7 @@ export function createConversationService(options: {
         };
       }
       const cards: ConversationCard[] = [];
+      reportProgress?.("正在核对可确认的信息");
       if (!result.unsupportedService) {
         for (const draft of changed) cards.push({ id: draft.draftId, kind: "PET_PROFILE_CONFIRM", mode: result.mode, requiresConfirmation: true, data: draft });
         if (hasRequest && requestDraft) cards.push({ id: requestDraft.draftId, kind: "REQUEST_CONFIRM", mode: result.mode, requiresConfirmation: true, data: requestDraft });
@@ -122,8 +155,10 @@ export function createConversationService(options: {
           ? parsedRequestSchema.parse({ requestId: state.requestId, known: requestDraft.known, missingRequired: requestDraft.missingRequired,
             ownerQuestions: requestDraft.ownerQuestions, sourceSpans: requestDraft.sourceSpans,
           }) : undefined;
+        reportProgress?.("正在保存待确认草稿");
         await services.saveConversation(next, actorId, state.revision, `dialogue-turn:${input.conversationId}:${input.messageId}`, parsed);
       } catch { throw new Error("CONVERSATION_SAVE_FAILED"); }
+      reportProgress?.("正在生成最终回复");
       return conversationResponseSchema.parse({ conversationId: input.conversationId, revision: next.revision, mode: result.mode,
         text: redactAgentText(text), cards, ...(question ? { question } : {}), unsupportedService: result.unsupportedService,
         ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
@@ -142,14 +177,28 @@ export function createConversationService(options: {
       });
     },
     async *stream(raw: unknown, actorId: string): AsyncGenerator<ConversationStreamEvent> {
-      yield { type: "status", message: "正在整理待确认草稿" };
-      try {
-        const response = await respond(raw, actorId);
+      const queue = createStreamQueue<StreamSignal>();
+      void respond(raw, actorId, (message) => queue.push({ type: "status", message }))
+        .then((response) => queue.push({ type: "result", response }), () => queue.push({ type: "failure" }))
+        .finally(() => queue.close());
+      while (true) {
+        const next = await queue.next();
+        if (next.done) return;
+        if (next.value.type === "status") {
+          yield next.value;
+          continue;
+        }
+        if (next.value.type === "failure") {
+          yield { type: "error", code: "CONVERSATION_FAILED" };
+          return;
+        }
+        const response = next.value.response;
         const characters = Array.from(response.text);
         for (let offset = 0; offset < characters.length; offset += 12) yield { type: "text", delta: characters.slice(offset, offset + 12).join("") };
         for (const card of response.cards) yield { type: "card", card };
         yield { type: "done", response };
-      } catch { yield { type: "error", code: "CONVERSATION_FAILED" }; }
+        return;
+      }
     },
   };
 }

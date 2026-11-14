@@ -30,6 +30,12 @@ describe("B2 grounded conversation extraction", () => {
     const result = extractWithRules({ message: "明天想找人上门喂猫，便宜点。", context });
     for (const field of ["preferredStart", "preferredEnd", "district", "budgetCents", "serviceAddressRef"]) expect(result.request.known).not.toHaveProperty(field);
   });
+  it("recognizes a natural pet wording and leaves vague noon time for confirmation", () => {
+    const petContext: ConversationContext = { ...context, pets: [{ petId: "pet-1", name: "奶糖", species: "猫" }] };
+    const result = extractWithRules({ message: "我需要明天中午喂我的宠物", context: petContext });
+    expect(result.request.known).toMatchObject({ serviceType: "CAT_HOME_VISIT", petId: "pet-1" });
+    expect(result.request.known).not.toHaveProperty("preferredStart");
+  });
   it("resolves only explicit relative dates and clock times against the reference time", () => {
     const result = extractWithRules({ message: "明天下午3点到4点上门喂猫，预算80元。", context });
     expect(result.request.known).toMatchObject({ preferredStart: "2026-11-15T15:00:00+08:00", preferredEnd: "2026-11-15T16:00:00+08:00", durationMinutes: 60 });

@@ -90,6 +90,14 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     expect(request.data.missingRequired).toContain("serviceAddressRef");
     expect(f.services.parsedRequests.size).toBe(0); expect(f.services.createdPets.size).toBe(0);
   });
+  it("returns a request card for the natural pet wording used in the owner flow", async () => {
+    const f = fixture({ context: { referenceTime: "2030-01-01T08:00:00+08:00", pets: [{ petId: "pet-1", name: "奶糖", species: "猫" }], known: {}, sourceSpans: [] } });
+    const response = await f.service.respond(turn("我需要明天中午喂我的宠物"), "owner-1");
+    const request = response.cards.find((card) => card.kind === "REQUEST_CONFIRM");
+    expect(request?.data).toMatchObject({ known: { serviceType: "CAT_HOME_VISIT", petId: "pet-1" } });
+    expect(request?.data.missingRequired).toContain("preferredStart");
+    expect(response.text).toContain("待确认草稿");
+  });
   it("keeps one anonymous cat draft through name, diet and no-taboo short answers", async () => {
     const f = fixture();
     let response = await f.service.respond(turn("我有一只猫"), "owner-1");

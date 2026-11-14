@@ -73,6 +73,12 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
 .conversation-message.user { justify-content: flex-end; margin-left: auto; }
 .conversation-message.user span { color: white; background: var(--brand-strong); }
 .conversation-message.assistant span { background: var(--bg); }
+.conversation-progress { display: grid; gap: 8px; margin: 4px 0 8px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text-muted); font-size: 13px; }
+.conversation-progress strong { color: var(--text); font-size: 14px; }
+.conversation-progress ol { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.conversation-progress li { display: flex; align-items: center; gap: 8px; }
+.conversation-progress li span { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 999px; background: var(--line); color: var(--text-muted); font-size: 12px; }
+.conversation-progress.is-active li:last-child span { background: var(--brand-soft); color: var(--brand-strong); }
 .icon-button { display: inline-grid; place-items: center; width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); }
 .role-popover { position: fixed; z-index: 20; top: 64px; right: max(12px, calc((100vw - 430px) / 2 + 12px)); display: grid; gap: 6px; min-width: 130px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: 0 12px 30px rgba(0,0,0,.12); }
 .text-button { border: 0; background: transparent; color: var(--brand-strong); padding: 6px; text-align: left; }

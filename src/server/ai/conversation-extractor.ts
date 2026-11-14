@@ -10,7 +10,7 @@ type Known = ConversationExtraction["request"]["known"];
 type Pet = ConversationExtraction["pets"][number];
 const privateMarker = /\[REDACTED[^\]]*\]/;
 const punctuation = /[，,。；;\n]/;
-const serviceIntent = /上门|预约|安排|需要.{0,15}(?:照护|喂猫|喂食)|(?:请|帮我|想找人).{0,15}(?:照顾|照护|喂猫|换水)/;
+const serviceIntent = /上门|预约|安排|需要.{0,20}(?:照护|照顾|喂(?:猫|食|我的宠物|宠物|它|这只))|(?:请|帮我|想找人).{0,20}(?:照顾|照护|喂(?:猫|食|我的宠物|宠物|它|这只))/;
 
 /** Keep district-only location information, never the residential address. */
 export function sanitizeConversationText(raw: string): string {
@@ -192,8 +192,13 @@ export function extractWithRules(input: { message: string; context: Conversation
   const unsupportedService = /遛狗|寄养|洗澡|美容|写真|(?:照护|照顾|照料|喂养).{0,5}(?:狗|犬)|(?:狗|犬).{0,5}(?:上门|照护)/.test(message);
   const intent = serviceIntent.test(message) || Object.keys(context.known).some((field) => ["serviceType", "preferredStart", "budgetCents", "serviceAddressRef"].includes(field)) || /预算|报价|服务区域|开始时间|服务时间/.test(message);
   if (unsupportedService) delete known.serviceType;
-  else if (intent && (/猫|喂猫/.test(message) || context.pets.some((pet) => pet.species === "猫"))) assign(known, sourceSpans, "serviceType", "CAT_HOME_VISIT", message.match(/猫咪上门照护|猫咪|猫|上门/)?.[0] ?? "猫", /猫/.test(message) ? "owner_message" : "pet_profile");
-  const selected = context.pets.find((pet) => message.includes(pet.name)) ?? context.pets.find((pet) => context.known.petId === pet.petId);
+  else if (intent && (/猫|喂猫|喂(?:我的)?(?:宠物|它|这只)/.test(message) || context.pets.some((pet) => pet.species === "猫"))) {
+    const quote = message.match(/猫咪上门照护|喂(?:我的)?(?:宠物|它|这只)|喂猫|喂食|猫咪|猫|上门/)?.[0];
+    assign(known, sourceSpans, "serviceType", "CAT_HOME_VISIT", quote ?? "猫", quote ? "owner_message" : "pet_profile");
+  }
+  const selected = context.pets.find((pet) => message.includes(pet.name))
+    ?? context.pets.find((pet) => context.known.petId === pet.petId)
+    ?? (context.pets.length === 1 && /(?:我的(?:宠物|猫咪?)|这只(?:宠物|猫咪?)|它)/.test(message) ? context.pets[0] : undefined);
   if (selected) assign(known, sourceSpans, "petId", selected.petId, selected.name, "pet_profile");
   const regionMessage = message.replace(/(?:北京|上海|天津|重庆)市/g, "");
   const district = regionMessage.match(/(?:服务区域|区域|所在区|区级信息|在|地点)[为是：:\s]*([\u4e00-\u9fff]{2,5}区)/) ?? regionMessage.match(/(?:^|[，,；;\s])([\u4e00-\u9fff]{2,5}区)/);

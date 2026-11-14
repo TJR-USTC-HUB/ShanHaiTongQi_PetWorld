@@ -145,3 +145,24 @@ test("对话编辑区固定在底部且没有外围卡片边界", async ({ page 
   expect(navBox).toBeTruthy();
   expect(Math.abs((composerBox?.y ?? 0) + (composerBox?.height ?? 0) - (navBox?.y ?? 0))).toBeLessThanOrEqual(1);
 });
+
+test("主人用自然表达发布需求后会收到待确认草稿回复", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await page.getByLabel("手机号").fill(`139${String(Date.now()).slice(-8)}`);
+  await page.getByLabel("验证码").fill("246810");
+  await page.getByRole("button", { name: "进入山海同栖" }).click();
+  await expect(page).toHaveURL(/\/onboarding$/);
+  await page.getByLabel("它的名字").fill(`需求测试猫${Date.now()}`);
+  await page.getByLabel("它是什么动物").fill("猫");
+  await page.getByRole("button", { name: "完成建档" }).click();
+  await expect(page).toHaveURL(/\/pet\//);
+  await page.goto("/assistant");
+  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("我需要明天中午喂我的宠物");
+  await page.getByRole("button", { name: "发送" }).click();
+  await expect(page.locator(".conversation-progress")).toContainText("本次处理进度");
+  await expect(page.locator(".conversation-progress")).toContainText("正在生成最终回复");
+  await expect(page.locator(".conversation-message.assistant").last()).toContainText("待确认草稿");
+  await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
+  await expect(page.getByText("服务类型：猫咪上门基础照护")).toBeVisible();
+});
