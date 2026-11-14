@@ -128,3 +128,20 @@ test("主人与宠托师身份的导航和历史抽屉按当前身份过滤", as
   await page.getByRole("button", { name: "主人" }).click();
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("喂养日历");
 });
+
+test("对话编辑区固定在底部且没有外围卡片边界", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/login");
+  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await page.goto("/assistant");
+  const composer = page.locator(".conversation-composer");
+  const bottomNav = page.locator(".bottom-nav");
+  await expect(composer).toBeVisible();
+  await expect(page.locator(".conversation-shell.ui-card")).toHaveCount(0);
+  await expect(page.locator(".assistant-cat")).toBeHidden();
+  const composerBox = await composer.boundingBox();
+  const navBox = await bottomNav.boundingBox();
+  expect(composerBox).toBeTruthy();
+  expect(navBox).toBeTruthy();
+  expect(Math.abs((composerBox?.y ?? 0) + (composerBox?.height ?? 0) - (navBox?.y ?? 0))).toBeLessThanOrEqual(1);
+});

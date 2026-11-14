@@ -68,8 +68,9 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
   if (order.ownerId !== actorId) throw new OrderError("FORBIDDEN", "只有宠主可以查看候选服务方");
   const location = locationFromJson(order.pricingSnapshot) ?? locationFromJson(order.requestParsed);
   if (!location) return [];
-  const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true } });
+  const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true } });
   return providers
+    .filter((provider) => provider.userId !== order.ownerId)
     .filter((provider) => provider.serviceTypes.includes(order.serviceType) && provider.species.includes(order.pet.species) && (!order.district || provider.districts.includes(order.district)))
     .flatMap((provider) => {
       if (provider.latitude === null || provider.longitude === null || provider.serviceRadiusM === null) return [];
