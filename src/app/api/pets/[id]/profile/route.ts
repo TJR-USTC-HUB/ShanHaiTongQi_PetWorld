@@ -1,0 +1,12 @@
+import { NextRequest } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+import { jsonOk, jsonError, handleError } from "@/app/api/_utils";
+import { requireCurrentUser } from "@/server/auth/session";
+import { requirePetOwner } from "@/server/pets/permissions";
+import { prisma } from "@/server/db";
+
+const profileSchema = z.object({ personality: z.string().trim().max(1000).optional(), diet: z.string().trim().max(1000).optional(), careNotes: z.string().trim().max(1000).optional(), bio: z.string().trim().max(1000).optional(), publicPrefs: z.object({ isPublic: z.boolean().optional(), showAvatar: z.boolean().optional(), showBio: z.boolean().optional(), showBirthApprox: z.boolean().optional(), showPersonality: z.boolean().optional(), showDiet: z.boolean().optional(), showCareNotes: z.boolean().optional() }).optional() });
+function asRecord(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+export async function GET(_request: NextRequest, context: { params: Promise<{ id: string }> }) { try { const user = await requireCurrentUser(); const { id } = await context.params; const pet = await requirePetOwner(user.id, id); return jsonOk({ pet: { id: pet.id, name: pet.name, species: pet.species, birthApprox: pet.birthApprox, profile: pet.profile, publicPrefs: pet.publicPrefs } }); } catch (error) { return handleError(error); } }
+export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) { try { const user = await requireCurrentUser(); const { id } = await context.params; const pet = await requirePetOwner(user.id, id); const input = profileSchema.parse(await request.json()); const profile = { ...asRecord(pet.profile), ...Object.fromEntries(Object.entries(input).filter(([key]) => key !== "publicPrefs" && input[key as keyof typeof input] !== undefined)) }; const publicPrefs = { ...asRecord(pet.publicPrefs), ...input.publicPrefs }; const updated = await prisma.pet.update({ where: { id }, data: { profile: profile as Prisma.InputJsonValue, publicPrefs: publicPrefs as Prisma.InputJsonValue } }); return jsonOk({ pet: { id: updated.id, name: updated.name, species: updated.species, birthApprox: updated.birthApprox, profile: updated.profile, publicPrefs: updated.publicPrefs } }); } catch (error) { return handleError(error); } }
