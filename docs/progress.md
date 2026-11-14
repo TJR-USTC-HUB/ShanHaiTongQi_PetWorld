@@ -12,7 +12,7 @@
 - 需要甲合并 / 需要乙合并：无；未修改乙拥有的 tokens、通用 UI、布局或导航。
 - 需要决定：真实网关注册后确认其实际路径、字段、签名头和错误码是否与设计一致；确认 returnRouteKey、Webhook/H5 域名、测试小程序/商户；确认历史用户/订单是否需要迁移到 integration ledger；真实网关上线后再做真机小额支付和支付异常对账。
 - 实际依赖版本：Node v22.23.5、pnpm 11.25.0、PostgreSQL 16.16、Next 15.5.29、Prisma 6.17.1、TypeScript 5.7.2、Vitest 2.1.8、Playwright 1.55.0。
-- commit：`951f871`。
+- commit：代码 `420eeca`；验收记录随后续 docs 提交。
 
 ---
 
