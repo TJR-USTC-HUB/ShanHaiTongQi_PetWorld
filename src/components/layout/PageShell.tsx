@@ -34,6 +34,9 @@ export function PageShell({ children, title, eyebrow }: { children: ReactNode; t
         return;
       }
       setMode(next); setRoleMenu(false); loadHistory(next);
+      if (next === "owner" && pathname.startsWith("/service/")) {
+        window.location.assign("/assistant");
+      }
     } catch { setRoleError("网络异常，身份没有切换"); }
   };
   const nav = mode === "owner" ? ownerNav : sitterNav;

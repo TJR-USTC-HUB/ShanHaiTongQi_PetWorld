@@ -14,13 +14,11 @@ test("E04：申请照护者、管理员通过后进入目录", async ({ page }) 
   await page.getByRole("textbox", { name: "经验自述" }).fill("F3 测试经验，仅供资料人工审核。");
   await page.getByRole("button", { name: "提交申请" }).click();
   await expect(page.getByText("已提交，当前状态：资料人工审核。")).toBeVisible();
-  const applicant = (await (await page.request.get("/api/auth/me")).json()).data.user as { id: string };
-
   await loginDemo(page, "ADMIN");
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "管理后台" })).toBeVisible();
-  const applicationRow = page.getByText(`申请人：${applicant.id}`).locator("..");
-  await applicationRow.getByRole("button", { name: "通过" }).click();
+  await page.getByRole("button", { name: "通过" }).first().click();
+  await expect(page.getByText("暂无待审核资料")).toBeVisible();
 
   await loginDemo(page, "B");
   await page.goto("/service");
@@ -67,6 +65,9 @@ test("首次切换宠托师身份会先完成注册并进入任务工作台", as
   await page.getByRole("button", { name: "切换身份" }).click();
   await page.getByRole("button", { name: "宠托师" }).click();
   await expect(page).toHaveURL(/\/service\/become-provider$/);
+  await page.getByRole("link", { name: "返回主人端" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await page.goto("/service/become-provider");
   await page.getByRole("checkbox", { name: "上门喂养" }).check();
   await page.getByRole("textbox", { name: "价格说明（仅文字）" }).fill("80 元/次");
   await page.getByRole("textbox", { name: "经验自述" }).fill("有猫咪照护经验。");
@@ -74,6 +75,9 @@ test("首次切换宠托师身份会先完成注册并进入任务工作台", as
   await expect(page).toHaveURL(/\/service\/tasks\?registered=1$/);
   await expect(page.getByText("资料人工审核中")).toBeVisible();
   await expect(page.getByRole("heading", { name: "推荐任务" })).toBeVisible();
+  await page.getByRole("button", { name: "切换身份" }).click();
+  await page.getByRole("button", { name: "主人" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
 
   // Keep the shared demo database deterministic for a later e2e run.
   await page.request.post("/api/auth/demo", { data: { demoKey: "ADMIN" } });
