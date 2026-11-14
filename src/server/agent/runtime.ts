@@ -1,6 +1,6 @@
 import { createConversationService } from "@/server/agent/conversation";
 import { MemoryAgentExecutionStore } from "@/server/agent/execution-store";
-import { createLlmAdapter } from "@/server/ai/llm";
+import { createProductLlmAdapter } from "@/server/ai/usage-store";
 import { PrismaConversationDomainServices } from "@/server/conversation/prisma";
 
 type Runtime = ReturnType<typeof createConversationService>;
@@ -16,7 +16,7 @@ export function getConversationRuntime(): Runtime {
     globalThis.__petworldConversationRuntime = createConversationService({
       services: new PrismaConversationDomainServices(),
       store: new MemoryAgentExecutionStore(),
-      adapter: createLlmAdapter(),
+      adapter: createProductLlmAdapter(),
     });
   }
   return globalThis.__petworldConversationRuntime;

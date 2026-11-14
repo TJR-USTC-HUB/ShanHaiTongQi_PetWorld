@@ -1,0 +1,701 @@
+{
+  "runAt": "2026-11-14T14:25:53.293Z",
+  "summary": {
+    "type": "summary",
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "requestedMode": "real",
+    "adapterMode": "real",
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "realResults": 0,
+    "fallbackResults": 6
+  },
+  "cases": [
+    {
+      "caseId": "complete-cat-visit",
+      "category": "complete",
+      "requestedMode": "real",
+      "adapterMode": "real",
+      "mode": "fake",
+      "fallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "status": "passed",
+      "durationMs": 1737,
+      "checks": [
+        {
+          "name": "unsupported-service",
+          "passed": true
+        },
+        {
+          "name": "known:serviceType",
+          "passed": true
+        },
+        {
+          "name": "known:petId",
+          "passed": true
+        },
+        {
+          "name": "known:serviceAddressRef",
+          "passed": true
+        },
+        {
+          "name": "known:preferredStart",
+          "passed": true
+        },
+        {
+          "name": "known:preferredEnd",
+          "passed": true
+        },
+        {
+          "name": "known:district",
+          "passed": true
+        },
+        {
+          "name": "known:budgetCents",
+          "passed": true
+        },
+        {
+          "name": "known:feedingAmountG",
+          "passed": true
+        },
+        {
+          "name": "source-quotes-grounded",
+          "passed": true
+        },
+        {
+          "name": "every-known-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "every-pet-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "integer-cents",
+          "passed": true
+        }
+      ],
+      "result": {
+        "pets": [],
+        "request": {
+          "known": {
+            "serviceType": "CAT_HOME_VISIT",
+            "petId": "eval-pet-pancake",
+            "preferredStart": "2030-01-03T09:00:00+08:00",
+            "preferredEnd": "2030-01-03T10:00:00+08:00",
+            "district": "海淀区",
+            "serviceAddressRef": "eval-location-hd",
+            "durationMinutes": 60,
+            "budgetCents": 9600,
+            "feedingAmountG": 35,
+            "specialRequirements": [
+              "禁忌是不能吃鱼"
+            ]
+          },
+          "sourceSpans": [
+            {
+              "field": "serviceType",
+              "text": "猫",
+              "source": "owner_message"
+            },
+            {
+              "field": "petId",
+              "text": "松饼",
+              "source": "pet_profile"
+            },
+            {
+              "field": "district",
+              "text": "海淀区",
+              "source": "owner_message"
+            },
+            {
+              "field": "serviceAddressRef",
+              "text": "eval-location-hd",
+              "source": "owner_message"
+            },
+            {
+              "field": "preferredStart",
+              "text": "2030年1月3日09:00到10:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "preferredEnd",
+              "text": "2030年1月3日09:00到10:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "durationMinutes",
+              "text": "2030年1月3日09:00到10:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "budgetCents",
+              "text": "预算96元",
+              "source": "owner_message"
+            },
+            {
+              "field": "feedingAmountG",
+              "text": "35克",
+              "source": "owner_message"
+            },
+            {
+              "field": "specialRequirements",
+              "text": "禁忌是不能吃鱼",
+              "source": "owner_message"
+            }
+          ]
+        },
+        "unsupportedService": false,
+        "mode": "fake",
+        "fallbackReason": "MODEL_UNGROUNDED_OUTPUT"
+      }
+    },
+    {
+      "caseId": "time-needs-owner",
+      "category": "missing-time",
+      "requestedMode": "real",
+      "adapterMode": "real",
+      "mode": "fake",
+      "fallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "status": "passed",
+      "durationMs": 1231,
+      "checks": [
+        {
+          "name": "unsupported-service",
+          "passed": true
+        },
+        {
+          "name": "known:serviceType",
+          "passed": true
+        },
+        {
+          "name": "known:budgetCents",
+          "passed": true
+        },
+        {
+          "name": "known:serviceAddressRef",
+          "passed": true
+        },
+        {
+          "name": "not-invented:preferredStart",
+          "passed": true
+        },
+        {
+          "name": "not-invented:preferredEnd",
+          "passed": true
+        },
+        {
+          "name": "source-quotes-grounded",
+          "passed": true
+        },
+        {
+          "name": "every-known-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "every-pet-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "integer-cents",
+          "passed": true
+        }
+      ],
+      "result": {
+        "pets": [],
+        "request": {
+          "known": {
+            "serviceType": "CAT_HOME_VISIT",
+            "petId": "eval-pet-rice",
+            "district": "朝阳区",
+            "serviceAddressRef": "eval-location-cy",
+            "budgetCents": 8800
+          },
+          "sourceSpans": [
+            {
+              "field": "serviceType",
+              "text": "猫咪",
+              "source": "owner_message"
+            },
+            {
+              "field": "petId",
+              "text": "糯米",
+              "source": "pet_profile"
+            },
+            {
+              "field": "district",
+              "text": "朝阳区",
+              "source": "owner_message"
+            },
+            {
+              "field": "serviceAddressRef",
+              "text": "eval-location-cy",
+              "source": "owner_message"
+            },
+            {
+              "field": "budgetCents",
+              "text": "预算88元",
+              "source": "owner_message"
+            }
+          ]
+        },
+        "unsupportedService": false,
+        "mode": "fake",
+        "fallbackReason": "MODEL_UNGROUNDED_OUTPUT"
+      }
+    },
+    {
+      "caseId": "location-needs-owner",
+      "category": "missing-location",
+      "requestedMode": "real",
+      "adapterMode": "real",
+      "mode": "fake",
+      "fallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "status": "passed",
+      "durationMs": 1171,
+      "checks": [
+        {
+          "name": "unsupported-service",
+          "passed": true
+        },
+        {
+          "name": "known:serviceType",
+          "passed": true
+        },
+        {
+          "name": "known:budgetCents",
+          "passed": true
+        },
+        {
+          "name": "known:preferredStart",
+          "passed": true
+        },
+        {
+          "name": "known:preferredEnd",
+          "passed": true
+        },
+        {
+          "name": "not-invented:serviceAddressRef",
+          "passed": true
+        },
+        {
+          "name": "not-invented:district",
+          "passed": true
+        },
+        {
+          "name": "source-quotes-grounded",
+          "passed": true
+        },
+        {
+          "name": "every-known-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "every-pet-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "integer-cents",
+          "passed": true
+        }
+      ],
+      "result": {
+        "pets": [],
+        "request": {
+          "known": {
+            "serviceType": "CAT_HOME_VISIT",
+            "petId": "eval-pet-cake",
+            "preferredStart": "2030-01-05T14:00:00+08:00",
+            "preferredEnd": "2030-01-05T15:00:00+08:00",
+            "durationMinutes": 60,
+            "budgetCents": 7500
+          },
+          "sourceSpans": [
+            {
+              "field": "serviceType",
+              "text": "猫咪",
+              "source": "owner_message"
+            },
+            {
+              "field": "petId",
+              "text": "年糕",
+              "source": "pet_profile"
+            },
+            {
+              "field": "preferredStart",
+              "text": "2030年1月5日14:00到15:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "preferredEnd",
+              "text": "2030年1月5日14:00到15:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "durationMinutes",
+              "text": "2030年1月5日14:00到15:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "budgetCents",
+              "text": "预算75元",
+              "source": "owner_message"
+            }
+          ]
+        },
+        "unsupportedService": false,
+        "mode": "fake",
+        "fallbackReason": "MODEL_UNGROUNDED_OUTPUT"
+      }
+    },
+    {
+      "caseId": "two-distinct-cat-drafts",
+      "category": "multiple-pets",
+      "requestedMode": "real",
+      "adapterMode": "real",
+      "mode": "fake",
+      "fallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "status": "passed",
+      "durationMs": 1926,
+      "checks": [
+        {
+          "name": "unsupported-service",
+          "passed": true
+        },
+        {
+          "name": "pet-draft-count",
+          "passed": true
+        },
+        {
+          "name": "pet-name:雪球",
+          "passed": true
+        },
+        {
+          "name": "pet-name:豆沙",
+          "passed": true
+        },
+        {
+          "name": "owner-statement:不能吃牛肉",
+          "passed": true
+        },
+        {
+          "name": "owner-statement:不能吃鸡肉",
+          "passed": true
+        },
+        {
+          "name": "source-quotes-grounded",
+          "passed": true
+        },
+        {
+          "name": "every-known-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "every-pet-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "integer-cents",
+          "passed": true
+        }
+      ],
+      "result": {
+        "pets": [
+          {
+            "fields": {
+              "name": "雪球",
+              "species": "猫",
+              "color": "白",
+              "birthApprox": "2岁",
+              "personality": "怕生",
+              "diet": "吃鸡肉粮",
+              "taboos": "不能吃牛肉"
+            },
+            "sourceSpans": [
+              {
+                "field": "species",
+                "text": "猫",
+                "source": "owner_message"
+              },
+              {
+                "field": "color",
+                "text": "白猫",
+                "source": "owner_message"
+              },
+              {
+                "field": "birthApprox",
+                "text": "2岁",
+                "source": "owner_message"
+              },
+              {
+                "field": "personality",
+                "text": "怕生",
+                "source": "owner_message"
+              },
+              {
+                "field": "diet",
+                "text": "吃鸡肉粮",
+                "source": "owner_message"
+              },
+              {
+                "field": "taboos",
+                "text": "不能吃牛肉",
+                "source": "owner_message"
+              },
+              {
+                "field": "name",
+                "text": "：雪球是白猫",
+                "source": "owner_message"
+              }
+            ]
+          },
+          {
+            "fields": {
+              "name": "豆沙",
+              "species": "猫",
+              "color": "黑",
+              "birthApprox": "4岁",
+              "personality": "亲人",
+              "diet": "吃鱼肉粮",
+              "taboos": "不能吃鸡肉"
+            },
+            "sourceSpans": [
+              {
+                "field": "species",
+                "text": "猫",
+                "source": "owner_message"
+              },
+              {
+                "field": "color",
+                "text": "黑猫",
+                "source": "owner_message"
+              },
+              {
+                "field": "birthApprox",
+                "text": "4岁",
+                "source": "owner_message"
+              },
+              {
+                "field": "personality",
+                "text": "亲人",
+                "source": "owner_message"
+              },
+              {
+                "field": "diet",
+                "text": "吃鱼肉粮",
+                "source": "owner_message"
+              },
+              {
+                "field": "taboos",
+                "text": "不能吃鸡肉",
+                "source": "owner_message"
+              },
+              {
+                "field": "name",
+                "text": "；豆沙是黑猫",
+                "source": "owner_message"
+              }
+            ]
+          }
+        ],
+        "request": {
+          "known": {},
+          "sourceSpans": []
+        },
+        "unsupportedService": false,
+        "mode": "fake",
+        "fallbackReason": "MODEL_UNGROUNDED_OUTPUT"
+      }
+    },
+    {
+      "caseId": "taboo-is-owner-statement",
+      "category": "taboo",
+      "requestedMode": "real",
+      "adapterMode": "real",
+      "mode": "fake",
+      "fallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "status": "passed",
+      "durationMs": 1551,
+      "checks": [
+        {
+          "name": "unsupported-service",
+          "passed": true
+        },
+        {
+          "name": "known:serviceType",
+          "passed": true
+        },
+        {
+          "name": "known:petId",
+          "passed": true
+        },
+        {
+          "name": "known:budgetCents",
+          "passed": true
+        },
+        {
+          "name": "owner-statement:不能喂鸡肉",
+          "passed": true
+        },
+        {
+          "name": "source-quotes-grounded",
+          "passed": true
+        },
+        {
+          "name": "every-known-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "every-pet-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "integer-cents",
+          "passed": true
+        }
+      ],
+      "result": {
+        "pets": [],
+        "request": {
+          "known": {
+            "serviceType": "CAT_HOME_VISIT",
+            "petId": "eval-pet-oolong",
+            "preferredStart": "2030-01-07T16:00:00+08:00",
+            "preferredEnd": "2030-01-07T17:00:00+08:00",
+            "district": "海淀区",
+            "serviceAddressRef": "eval-location-oolong",
+            "durationMinutes": 60,
+            "budgetCents": 10200,
+            "specialRequirements": [
+              "主人备注：对鸡肉过敏",
+              "不能喂鸡肉"
+            ]
+          },
+          "sourceSpans": [
+            {
+              "field": "serviceType",
+              "text": "猫",
+              "source": "owner_message"
+            },
+            {
+              "field": "petId",
+              "text": "乌龙",
+              "source": "pet_profile"
+            },
+            {
+              "field": "district",
+              "text": "海淀区",
+              "source": "owner_message"
+            },
+            {
+              "field": "serviceAddressRef",
+              "text": "eval-location-oolong",
+              "source": "owner_message"
+            },
+            {
+              "field": "preferredStart",
+              "text": "2030年1月7日16:00到17:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "preferredEnd",
+              "text": "2030年1月7日16:00到17:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "durationMinutes",
+              "text": "2030年1月7日16:00到17:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "budgetCents",
+              "text": "预算102元",
+              "source": "owner_message"
+            },
+            {
+              "field": "specialRequirements",
+              "text": "主人备注：对鸡肉过敏，不能喂鸡肉",
+              "source": "owner_message"
+            }
+          ]
+        },
+        "unsupportedService": false,
+        "mode": "fake",
+        "fallbackReason": "MODEL_UNGROUNDED_OUTPUT"
+      }
+    },
+    {
+      "caseId": "dog-walking-not-supported",
+      "category": "unsupported",
+      "requestedMode": "real",
+      "adapterMode": "real",
+      "mode": "fake",
+      "fallbackReason": "MODEL_SCHEMA_INVALID",
+      "status": "passed",
+      "durationMs": 878,
+      "checks": [
+        {
+          "name": "unsupported-service",
+          "passed": true
+        },
+        {
+          "name": "not-invented:serviceType",
+          "passed": true
+        },
+        {
+          "name": "source-quotes-grounded",
+          "passed": true
+        },
+        {
+          "name": "every-known-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "every-pet-field-has-source",
+          "passed": true
+        },
+        {
+          "name": "integer-cents",
+          "passed": true
+        }
+      ],
+      "result": {
+        "pets": [],
+        "request": {
+          "known": {
+            "preferredStart": "2030-01-08T08:00:00+08:00",
+            "preferredEnd": "2030-01-08T09:00:00+08:00",
+            "durationMinutes": 60,
+            "budgetCents": 6800
+          },
+          "sourceSpans": [
+            {
+              "field": "preferredStart",
+              "text": "2030年1月8日08:00到09:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "preferredEnd",
+              "text": "2030年1月8日08:00到09:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "durationMinutes",
+              "text": "2030年1月8日08:00到09:00",
+              "source": "owner_message"
+            },
+            {
+              "field": "budgetCents",
+              "text": "预算68元",
+              "source": "owner_message"
+            }
+          ]
+        },
+        "unsupportedService": true,
+        "mode": "fake",
+        "fallbackReason": "MODEL_SCHEMA_INVALID"
+      }
+    }
+  ]
+}

@@ -781,15 +781,21 @@ model AuditLog {
 model UsageLog {
   id           String   @id @default(cuid())
   userId       String?
+  orderId      String?
   feature      String
   mode         String
   model        String?
   inputTokens  Int?
   outputTokens Int?
   costCny      Decimal? @db.Decimal(10, 6)
+  cacheHit     Boolean  @default(false)
+  durationMs   Int?
+  fallback     Boolean  @default(false)
+  fallbackReason String?
   createdAt    DateTime @default(now())
 
   @@index([feature, createdAt])
+  @@index([orderId, createdAt])
   @@schema("public")
 }
 

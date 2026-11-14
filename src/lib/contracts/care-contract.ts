@@ -67,7 +67,12 @@ export const personalizedCareContractSchema = careContractDraftObjectSchema.requ
   if (draft.tasks.reduce((sum, task) => sum + (task.verificationQuestions?.length ?? 0), 0) > 2) ctx.addIssue({ code: "custom", message: "CARE_QUESTION_LIMIT" });
   const minimumEvidence = { CHECKIN: ["LOCATION_EVENT"], FEED: ["IN_APP_IMAGE", "FEED_AMOUNT_TEXT"], WATER: ["BEFORE_IMAGE", "AFTER_IMAGE"], LITTER: ["BEFORE_IMAGE", "AFTER_IMAGE"], OBSERVE: ["OBSERVATION_TEXT"], CHECKOUT: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"] };
   for (const task of draft.tasks) {
-    if (!task.required || minimumEvidence[task.code].some((kind) => !task.evidenceRequirements.includes(kind as typeof task.evidenceRequirements[number]))) ctx.addIssue({ code: "custom", message: "CARE_REQUIRED_EVIDENCE" });
+    const checks = task.checks ?? [];
+    // Legacy drafts use the evidenceRequirements field. New capability-driven
+    // drafts may replace photo evidence when PHOTO_CAPTURE is disabled, while
+    // still requiring at least one objective check (validated by the AI layer).
+    const photoCheck = checks.some((item) => item.capability === "PHOTO_CAPTURE");
+    if (!task.required || checks.length === 0 && minimumEvidence[task.code].some((kind) => !task.evidenceRequirements.includes(kind as typeof task.evidenceRequirements[number])) || photoCheck && minimumEvidence[task.code].some((kind) => /IMAGE/.test(kind) && !task.evidenceRequirements.includes(kind as typeof task.evidenceRequirements[number]))) ctx.addIssue({ code: "custom", message: "CARE_REQUIRED_EVIDENCE" });
     if (task.evidenceRequirements.includes("BEFORE_IMAGE") && !task.requiredEvidence.includes("BEFORE") || task.evidenceRequirements.includes("AFTER_IMAGE") && !task.requiredEvidence.includes("AFTER") || task.evidenceRequirements.includes("IN_APP_IMAGE") && !task.requiredEvidence.includes("SINGLE")) ctx.addIssue({ code: "custom", message: "CARE_IMAGE_ROLE_MISMATCH" });
   }
 });

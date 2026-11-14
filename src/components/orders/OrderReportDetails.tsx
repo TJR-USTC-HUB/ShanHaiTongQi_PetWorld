@@ -9,7 +9,7 @@ type Verification = { id: string; version: number; fulfillmentState: string; rul
 type Issue = { id: string; type: string; severity: string; status: string; reason: string; resolution: unknown; resubmissionCount: number; createdAt: string; updatedAt: string };
 type Task = { id: string; title: string; code: string; status: string; fulfillmentState: string; evidences: Evidence[]; verifications: Verification[]; issues: Issue[] };
 type ReportItem = { taskId: string; evidenceIds: string[]; verificationIds: string[]; issueIds: string[]; fulfillmentState: string; note?: string };
-type Report = { id: string; orderId: string; contractVersion: number; snapshot: { items: ReportItem[]; state: string; generatedAt: string }; status: string; version: number; acceptedAt: string | null };
+type Report = { id: string; orderId: string; contractVersion: number; snapshot: { items: ReportItem[]; state: string; generatedAt: string; summary?: string; generationMode?: "model" | "rule" }; status: string; version: number; acceptedAt: string | null };
 type Billing = { id: string; feeType: string; grossAmountCents: number; platformFeeCents: number; state: string; createdAt: string };
 type Details = { report: Report | null; tasks: Task[]; billing: Billing[] };
 
@@ -67,6 +67,8 @@ export function OrderReportDetails({ id }: { id: string }) {
     <Card>
       <div className="section-heading"><h2>服务报告 v{report.version}</h2><span className="tag tag-soft">{report.status === "ACCEPTED" ? "已验收" : "待验收"}</span></div>
       <p className="muted">协议版本 v{report.contractVersion} · 生成于 {date(report.snapshot.generatedAt)}</p>
+      {report.snapshot.summary && <p className="muted">{report.snapshot.summary}</p>}
+      {report.snapshot.generationMode && <span className="tag tag-soft">{report.snapshot.generationMode === "model" ? "模型摘要" : "规则摘要"}</span>}
       {report.status !== "ACCEPTED" && <Button onClick={() => void accept()} disabled={busy || unresolved}>{unresolved ? "工单处理后可验收" : "确认验收"}</Button>}
       {report.status === "ACCEPTED" && report.acceptedAt && <p className="muted">验收时间：{date(report.acceptedAt)}</p>}
       {error && <StatusCard type="error" title="操作没有完成" description={error} />}

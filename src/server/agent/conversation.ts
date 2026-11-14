@@ -93,6 +93,7 @@ export function createConversationService(options: {
       const active = state.petDrafts.find((draft) => draft.draftId === state.activePetDraftId && !draft.confirmedPetId);
       const result = extractionResultSchema.parse(await extractConversation({
         message: input.message,
+        userId: actorId,
         context: {
           ...state.context,
           known: state.requestDraft?.known ?? state.context.known,

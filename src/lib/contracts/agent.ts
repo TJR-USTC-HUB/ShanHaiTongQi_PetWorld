@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { capabilityCheckSchema } from "./capabilities";
 
 const id = z.string().min(1).max(200);
 const text = z.string().min(1).max(10_000);
@@ -155,6 +156,8 @@ export const contractTaskSchema = z.object({
   required: z.boolean().optional(),
   evidenceRequirements: z.array(contractEvidenceSchema).optional(),
   sources: z.array(contractSourceSchema).optional(),
+  /** Deterministic checks selected from the shared capability registry. */
+  checks: z.array(capabilityCheckSchema).max(20).optional(),
 }).strict();
 
 export const careContractDraftObjectSchema = z.object({
@@ -215,6 +218,8 @@ export const reportSnapshotSchema = z.object({
   items: z.array(reportItemSchema).max(100),
   state: z.enum(["DRAFT", "READY_FOR_REVIEW", "ACCEPTED", "DISPUTED"]),
   generatedAt: z.string().datetime({ offset: true }),
+  summary: z.string().max(120).optional(),
+  generationMode: z.enum(["model", "rule"]).optional(),
 }).strict();
 /** Model-generated reports cannot perform the owner's acceptance. */
 export const reportDraftSchema = reportSnapshotSchema.extend({ state: z.literal("DRAFT") });

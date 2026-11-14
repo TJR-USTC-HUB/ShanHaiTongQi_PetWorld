@@ -29,12 +29,13 @@ export interface ContractTask {
   required?: boolean;
   evidenceRequirements?: import('./agent').ContractEvidence[];
   sources?: import('./agent').ContractSource[];
+  checks?: import('./capabilities').CapabilityCheck[];
 }
 type CareContractAdditions = Partial<Omit<import('zod').z.infer<typeof import('./agent').careContractDraftObjectSchema>, 'orderId' | 'version' | 'schemaVersion' | 'tasks' | 'contentHash'>>;
 export interface CareContractDraft extends CareContractAdditions { orderId: string; version: number; schemaVersion: string; tasks: ContractTask[]; contentHash: string; }
 export interface VerificationResult { taskId: string; contractVersion: number; evidenceIds: string[]; ruleFindings: string[]; fulfillmentState: FulfillmentState; reason?: string; recommendedAction?: 'REQUEST_RESUBMISSION' | 'HUMAN_REVIEW' | 'ACCEPT'; modelVersion?: string; }
 export interface ReportItem { taskId: string; evidenceIds: string[]; verificationIds: string[]; issueIds: string[]; fulfillmentState: FulfillmentState; note?: string; }
-export interface ReportSnapshot { orderId: string; contractVersion: number; items: ReportItem[]; state: ReportStatus; generatedAt: string; }
+export interface ReportSnapshot { orderId: string; contractVersion: number; items: ReportItem[]; state: ReportStatus; generatedAt: string; summary?: string; generationMode?: 'model' | 'rule'; }
 export interface OrderContext { orderId: string; source: OrderSource; ownerId: string; petId: string; providerId?: string; sitterId?: string; status: OrderStatus; district?: string; serviceType?: ServiceType; contractVersion?: number; }
 export interface TaskContext { taskId: string; orderId: string; visitId: string; code: string; status: TaskStatus; contractVersion: number; requiredEvidence: EvidenceRole[]; }
 export interface EvidenceMetadata { evidenceId: string; orderId: string; visitId: string; taskId: string; uploaderId: string; role: EvidenceRole; sourceState: EvidenceSourceState; sha256: string; receivedAt: string; }
@@ -63,3 +64,4 @@ export const V1_3_ORDER_CONCEPTS = { serviceType: 'CAT_HOME_VISIT', billingCurre
 export * from './agent';
 export * from './conversation';
 export * from './care-contract';
+export * from './capabilities';

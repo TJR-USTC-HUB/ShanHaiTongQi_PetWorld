@@ -23,4 +23,6 @@ const env = {
 if (!env.DATABASE_URL) { console.error("DATABASE_URL_TEST 未配置"); process.exit(1); }
 const migration = run("prisma/build/index.js", ["migrate", "deploy"], env);
 if (migration !== 0) process.exit(migration);
-process.exit(run("vitest/vitest.mjs", ["run"], { ...process.env, VITEST: "true" }));
+// Standard test runs are deterministic and must never spend a developer's
+// real model quota. Real-model business evaluation is explicit via evals/.
+process.exit(run("vitest/vitest.mjs", ["run"], { ...env, AI_MODE: "fake", VITEST: "true" }));

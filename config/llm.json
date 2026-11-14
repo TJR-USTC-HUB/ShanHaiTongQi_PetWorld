@@ -1,6 +1,11 @@
 {
   "default_provider": "deepseek",
   "request_timeout_ms": 30000,
+  "limits": {
+    "max_output_tokens": 2048,
+    "max_model_calls_per_order": 20,
+    "daily_model_calls": 500
+  },
   "purposes": {
     "text": { "provider": "deepseek" },
     "vision": { "provider": "qwen", "model": "qwen3-vl-plus", "supports_images": true }

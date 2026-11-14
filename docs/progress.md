@@ -1,5 +1,17 @@
 # 执行日志
 
+## 2026-11-14 15:45  真实 DeepSeek 主链与业务评测  [完成]
+- 做了什么：在现有主链接入 DeepSeek 的真实文本与工具调用适配。对话建档/需求解析、任务分解与核验方案、核验文字理解、异常动作建议、报告摘要均经过 Zod 校验；失败、超时、空输出、坏 JSON 各重试一次，仍失败回退到规则或模板，并在结果中保留 `模型`/`规则` 模式。新增能力注册表（定位、拍照、填数、选择题、数字题、观察文字、勾选确认、时长、出发标记等）和 6.5 方案校验；停用拍照或主人要求少拍时自动改用可用的客观核验并保持负担上限。
+- 安全与用量：模型请求只接收区级地点和授权档案字段，详细地址、手机号、门锁信息、密钥和对象存储引用均在服务端脱敏；新增 2 个请求体拦截测试。`UsageLog` 增加订单、缓存命中、耗时、回退和回退原因；配置 `LLM_MAX_OUTPUT_TOKENS`、`LLM_MAX_MODEL_CALLS_PER_ORDER`、`LLM_DAILY_MODEL_CALLS`，超限返回规则路径并标明模式。标准 `pnpm test` 强制使用测试进程固定密钥和 `AI_MODE=fake`，全新克隆只需测试数据库连接。
+- 上一轮八组边界测试对应：核验规则 `tests/chain.fulfillment.test.ts`；核验版本 `tests/chain.fulfillment.test.ts`；工单闭环 `tests/chain.fulfillment.test.ts`；采集凭据 `tests/chain.fulfillment.test.ts`、`tests/chain.edge.test.ts`；定位 `tests/chain.fulfillment.test.ts`、`tests/chain.edge.test.ts`；报告 `tests/chain.fulfillment.test.ts`、`tests/chain.edge.test.ts`；计费 `tests/chain.edge.test.ts`；权限 `tests/chain.edge.test.ts`。本轮新增 `tests/real-model-ops.test.ts`、`tests/real-model-security.test.ts` 和 `tests/b3.capabilities.test.ts`。
+- 验收结果：`pnpm exec tsx evals/b1-live.ts` 真实 DeepSeek 文本通过，耗时 `392ms`、输入 `13`/输出 `1` token；工具调用通过，耗时 `1091ms`、输入 `319`/输出 `39` token。`REAL_BUSINESS_OUTPUT=experiments/real-business-real-user-check-v2.json pnpm exec tsx evals/real-business/run.ts` 为 `13/13` 通过，真实模型结果 `7` 条，安全规则回退 `6` 条（含观察文字与 40g 的矛盾判定）。`pnpm test` 通过（33 个测试文件、190 个测试）；`pnpm lint`、`pnpm typecheck`、`pnpm exec prisma validate` 均通过；`AI_MODE=fake pnpm e2e` 通过（14 个通过、1 个跳过，37.7s）；`AI_MODE=fake pnpm build` 通过（生成 51 个静态页面）。
+- fake / 真实模型：标准单测、Playwright 和 `pnpm demo:run` 使用 `AI_MODE=fake`；`pnpm demo:run` 两轮均通过，撮合单为 `PLATFORM_COMMISSION/SIMULATED`，自有单为 `TOOL_FEE/SIMULATED`。真实 DeepSeek 已完成连通和业务评测；未连接真实微信、支付或真机相机/定位。
+- 改动：`src/server/ai/model-ops.ts`、`src/server/ai/usage-store.ts`、能力注册表与协议校验、LLM 用量限制和 Prisma 迁移 `20261114190000_llm_usage_limits`、报告摘要展示、真实业务评测集与脱敏产物 `experiments/`。
+- 遗留问题：真实模型对部分解析样例因 grounding/schema 安全校验回退规则，这是预期的保守行为；真机取证仍需 HTTPS、相机和定位权限。真实模型的模型计费依赖供应商返回 token 用量，未执行真实订单扣款。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。
+- commit：待提交。
+
 ## 2026-11-14 15:25  chain: 阶段演示数据与全链路 e2e  [完成]
 - 做了什么：新增 `pnpm demo:seed-stages`，生成待确认协议、待接单、服务中且有待补证工单、待验收、已完成五笔示例订单并打印主人/宠托师 URL；阶段服务中订单预置换水前图，补交后图后可重验。新增 `e2e/full-chain.spec.ts`，用两个浏览器上下文覆盖发需求、协议、匹配、接单、出发、签到、动态任务取证、签退、报告、验收、评分、计费，以及阶段订单补证后主人进度更新。任务线补齐出发后签到、相机拒绝的人工确认工单、水印预览；服务端补齐补证解决事件并对白名单后的服务方订单投影隐藏对象存储键。
 - 验收结果：`pnpm demo:seed-stages` 通过并打印 5 笔阶段订单地址；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（29 个测试文件、176 个测试，14 个迁移且无待执行）；`pnpm e2e` 通过（15 个用例，44.3s，含 `e2e/full-chain.spec.ts` 两条）；`pnpm build` 通过（生成 51 个静态页面）；`DEMO_MODE=true AI_MODE=fake APP_URL=http://localhost:3000 pnpm demo:run` 通过两轮，撮合单 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`（450 分），商家自有单 `COMPLETED + TOOL_FEE/SIMULATED`（200 分），末行 `[demo] PASS: PLATFORM_MATCHED + MERCHANT_OWNED`。全链路 e2e 同时断言 390px 页面无横向溢出。

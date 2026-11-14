@@ -8,6 +8,7 @@ import { prisma as defaultPrisma } from "@/server/db";
 import { appendOrderEvent, OrderError, transitionOrder } from "@/server/orders/state-machine";
 import { recordEvidence } from "@/server/orders/evidence";
 import { recordPetEvent } from "@/server/pets/events";
+import { chooseExceptionAction, generateReportSummary, interpretObservation } from "@/server/ai/model-ops";
 
 type Db = typeof defaultPrisma;
 type Location = { latitude?: number; longitude?: number; accuracyM?: number; capturedAt?: string; denied?: boolean };
@@ -139,10 +140,12 @@ async function openIssue(input: { orderId: string; taskId?: string; actorId?: st
   const db = input.db ?? defaultPrisma;
   const existing = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
   if (existing && typeof existing.payload === "object" && existing.payload && "issueId" in existing.payload && typeof existing.payload.issueId === "string") return db.issueV13.findUniqueOrThrow({ where: { id: existing.payload.issueId } });
-  const issue = await db.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, severity: input.severity ?? "MEDIUM", reason: input.reason, status: "WAITING_RESUBMISSION" } });
-  await appendOrderEvent({ orderId: input.orderId, actorId: input.actorId, eventType: "ISSUE_OPENED", payload: { issueId: issue.id, taskId: input.taskId, type: input.type, reason: input.reason }, idempotencyKey: input.idempotencyKey }, db);
+  const decision = await chooseExceptionAction({ issueType: input.type, reason: input.reason, taskId: input.taskId, usage: { orderId: input.orderId, userId: input.actorId } });
+  const humanReview = decision.action === "HUMAN_REVIEW";
+  const issue = await db.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, severity: humanReview ? "HIGH" : input.severity ?? "MEDIUM", reason: decision.instruction, status: humanReview ? "HUMAN_REVIEW" : "WAITING_RESUBMISSION" } });
+  await appendOrderEvent({ orderId: input.orderId, actorId: input.actorId, eventType: "ISSUE_OPENED", payload: { issueId: issue.id, taskId: input.taskId, type: input.type, reason: decision.instruction, action: decision.action, modelMode: decision.mode }, idempotencyKey: input.idempotencyKey }, db);
   const order = await db.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { ownerId: true } });
-  await db.notificationV13.create({ data: { userId: order.ownerId, orderId: input.orderId, issueId: issue.id, type: input.type === "PET_SAFETY_CONCERN" ? "PET_SAFETY_CONCERN" : "EVIDENCE_FIX_REQUIRED", priority: input.priority ?? "NORMAL", message: input.reason, traceId: trace() } });
+  await db.notificationV13.create({ data: { userId: order.ownerId, orderId: input.orderId, issueId: issue.id, type: input.type === "PET_SAFETY_CONCERN" ? "PET_SAFETY_CONCERN" : "EVIDENCE_FIX_REQUIRED", priority: humanReview ? "HIGH" : input.priority ?? "NORMAL", message: decision.instruction, traceId: trace() } });
   return issue;
 }
 
@@ -196,6 +199,19 @@ export async function verifyTask(taskId: string, actorId: string, db: Db = defau
   const expected = String(task.instruction.match(/(\d+(?:\.\d+)?)g/)?.[1] ?? "");
   if (expected && submission.amountG !== undefined && Number(submission.amountG) !== Number(expected)) { state = "INCONSISTENT"; reason = `实际填写 ${submission.amountG}g，与协议 ${expected}g 不一致`; findings.push("VALUE_MISMATCH"); }
   if (typeof submission.observation === "string" && /呕吐|出血|呼吸困难|受伤/.test(submission.observation)) { state = "HUMAN_REVIEW"; reason = "观察文字包含高风险词，需要人工确认"; findings.push("HIGH_RISK_TEXT"); }
+  // The model may add findings about free-form text, but deterministic rules
+  // above remain authoritative for high-risk and numeric conflicts.
+  if (typeof submission.observation === "string" || submission.amountG !== undefined) {
+    const interpretation = await interpretObservation({
+      observation: typeof submission.observation === "string" ? submission.observation : undefined,
+      expectedAmountG: expected ? Number(expected) : undefined,
+      usage: { orderId: task.orderId, userId: actorId },
+    });
+    findings.push(`MODEL_MODE:${interpretation.mode === "model" ? "MODEL" : "RULE"}`);
+    for (const finding of interpretation.findings) if (!findings.includes(finding)) findings.push(finding);
+    if (interpretation.mentionsRisk) { state = "HUMAN_REVIEW"; reason = "观察文字包含高风险描述，需要人工确认"; }
+    else if (interpretation.mentionsAmountConflict) { state = "INCONSISTENT"; reason = interpretation.findings.find((item) => /投喂量|克|g/.test(item)) ?? "观察文字与填写数值不一致，需要确认"; }
+  }
   const questionList = Array.isArray(task.verificationQuestions) ? task.verificationQuestions : [];
   const answers = jsonRecord(submission.answers);
   for (const question of questionList) if (question && typeof question === "object" && !Array.isArray(question)) {
@@ -246,7 +262,8 @@ export async function draftFulfillmentReport(orderId: string, actorId: string, d
   const visit = order.visitsV13[0]; if (!visit) throw new OrderError("CONFLICT", "上门任务尚未生成");
   const contractVersion = order.contracts[0]?.version ?? visit.tasks[0]?.contractVersion ?? 1;
   const items = visit.tasks.map((task) => { const verification = task.verifications[0]; const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED"); const fulfillmentState = unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState, ...(unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : verification?.reason ? { note: verification.reason } : {}) }; });
-  const snapshot = await validateFulfillmentReportSnapshot(orderId, { orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString() }, db);
+  const summary = await generateReportSummary({ items: items.map((item) => ({ taskId: item.taskId, fulfillmentState: item.fulfillmentState, note: item.note, issueCount: item.issueIds.length })), usage: { orderId, userId: actorId } });
+  const snapshot = await validateFulfillmentReportSnapshot(orderId, { orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString(), summary: summary.summary, generationMode: summary.mode }, db);
   const existing = await db.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
   if (existing) return existing;
   const latest = await db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" }, select: { version: true } });
