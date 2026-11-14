@@ -2,6 +2,8 @@ import { afterAll, describe, expect, it } from "vitest";
 import { prisma } from "@/server/db";
 import { recordPetEvent } from "@/server/pets/events";
 import { canReadPet, requirePetOwner } from "@/server/pets/permissions";
+import { createPetFriend } from "@/server/pets/friends";
+import { ensureDirectConversation } from "@/server/messaging";
 
 const suffix = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let userA: { id: string };
@@ -33,10 +35,18 @@ describe("F0 permissions, idempotency, and unique constraints", () => {
     await prisma.providerProfile.create({ data: { userId: userA.id, type: "individual", serviceTypes: ["home_feeding"], species: ["猫"], districts: ["海淀区"], priceText: "测试", bio: "测试" } });
     await expect(prisma.providerProfile.create({ data: { userId: userA.id, type: "individual", serviceTypes: ["home_feeding"], species: ["猫"], districts: ["海淀区"], priceText: "测试", bio: "测试" } })).rejects.toMatchObject({ code: "P2002" });
 
-    await prisma.petFriend.create({ data: { petIdLow: petA.id, petIdHigh: petB.id, requestedBy: userA.id } });
-    await expect(prisma.petFriend.create({ data: { petIdLow: petA.id, petIdHigh: petB.id, requestedBy: userB.id } })).rejects.toMatchObject({ code: "P2002" });
+    await createPetFriend(prisma, { petId: petA.id, otherPetId: petB.id, requestedBy: userA.id });
+    await expect(createPetFriend(prisma, { petId: petB.id, otherPetId: petA.id, requestedBy: userB.id })).rejects.toMatchObject({ code: "P2002" });
 
-    const conversation = await prisma.conversation.create({ data: { type: "direct" } });
+    const direct = await ensureDirectConversation(prisma, userA.id, userB.id);
+    const reversedDirect = await ensureDirectConversation(prisma, userB.id, userA.id);
+    expect(reversedDirect.id).toBe(direct.id);
+    expect(await prisma.conversation.count({ where: { directKey: direct.directKey } })).toBe(1);
+    const low = userA.id < userB.id ? userA.id : userB.id;
+    const high = userA.id < userB.id ? userB.id : userA.id;
+    await expect(prisma.conversation.create({ data: { type: "direct", directKey: `${low}:${high}`, directUserLow: low, directUserHigh: high } })).rejects.toMatchObject({ code: "P2002" });
+
+    const conversation = await prisma.conversation.create({ data: { type: "group" } });
     await prisma.conversationMember.create({ data: { conversationId: conversation.id, userId: userA.id } });
     await expect(prisma.conversationMember.create({ data: { conversationId: conversation.id, userId: userA.id } })).rejects.toMatchObject({ code: "P2002" });
 

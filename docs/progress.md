@@ -4,6 +4,18 @@
 
 ---
 
+## 2026-11-14 02:22  F0 测试覆盖复核  [完成]
+- 做了什么：逐条复核 F0 验收第 4、5、6 项；保留原有 2 个 Vitest 测试和 2 个 Playwright e2e。补上宠友 ID 对规范化 helper `createPetFriend()`，补上 direct 私信用户对的规范化字段与唯一约束，并增加 `ensureDirectConversation()`，防止 A/B 反向创建第二个私信会话。
+- 覆盖结果：第 4 项通过，B 读取 A 的宠物返回 `false`，B 修改 A 的宠物抛出 `FORBIDDEN`；第 5 项通过，测试重复插入 `ProviderProfile(userId,type)`、规范化 `PetFriend` ID 对（含反向输入）、`ActivityParticipation(activityId,userId)`、`ConversationMember(conversationId,userId)`、direct 私信用户对、`HelpResponse(requestId,responderUserId)`、`Visit(bookingId,clientRequestId)`、`Review(bookingId,authorUserId)` 均返回 Prisma `P2002`；第 6 项通过，同一 `(petId,type,refType,refId)` 两次调用 `recordPetEvent()` 返回同一 ID，数据库只有一条。
+- e2e 覆盖：A 和 B 各一条用例，分别验证演示登录、建档、跳转宠物页、刷新后仍可见、390×844 五项导航可见；e2e 不承担第 4–6 项的数据库边界断言。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 2 个测试通过，测试库自动应用 2 个迁移；`pnpm e2e` 2 个测试通过。
+- 改动：`Conversation` 增加 `directUserLow/directUserHigh/directKey` 及唯一约束；新增 `src/server/pets/friends.ts`、`src/server/messaging/index.ts`；扩展 `tests/f0.test.ts`；新增迁移 `20261114000000_direct_conversation_key`。
+- fake / 真实模型：未涉及模型调用。
+- 遗留问题：F0 业务页面仍是空壳，F1–F8 尚未开始。
+- 需要甲合并 / 需要乙合并：无；当前在 `main` 直接完成。
+- 需要决定：无。
+- commit：待本次复核提交后填写。
+
 ## 2026-11-13 19:48  F0 共同基础  [完成]
 - 做了什么：在 `main` 完成 F0-甲、F0-乙；建立 Next.js App Router、TypeScript 严格模式、Tailwind、Prisma、Vitest、Playwright 基座；建立全部方案 7.1 实体、状态枚举和 7.2 唯一约束；完成服务器会话、演示身份、宠物权限、公开字段白名单、`recordPetEvent()` 幂等入口、媒体本地存储/EXIF 清理、AI fake adapter、seed、最小宠物 API；完成设计令牌、通用 UI、五项导航、方案 3.2 页面空壳、登录、建档和 390px e2e。
 - 验收结果：通过：`node --version`=`v22.23.5`、`pnpm --version`=`11.25.0`、`psql --version`=`16.16`；`petworld` 与 `petworld_test` 连接查询均返回当前库和用户；`pnpm prisma migrate dev --name init`、`pnpm db:seed`、`pnpm build`（27 个页面）通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 测试库 2 个测试通过，覆盖跨账号宠物读写拒绝、PetEvent 幂等和声明的重复业务键；`pnpm e2e` 在 390×844 下 A、B 两个测试均通过，覆盖登录→建档→刷新→五项导航。
