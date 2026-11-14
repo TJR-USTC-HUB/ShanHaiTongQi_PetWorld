@@ -63,9 +63,10 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
 .demo-grid .ui-button { width: 100%; }
 .divider { display: flex; align-items: center; gap: 8px; margin: 20px 0 12px; color: var(--text-muted); font-size: 12px; }
 .divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: var(--line); }
-.conversation-shell { display: flex; flex-direction: column; min-height: 520px; padding-bottom: 92px; }
+.conversation-page { gap: 16px; padding-bottom: 0; }
+.conversation-shell { display: flex; flex-direction: column; min-height: 520px; padding-bottom: 80px; }
 .conversation-list { display: grid; flex: 1 1 auto; min-height: 0; gap: 8px; margin-top: 16px; padding-bottom: 8px; overflow-y: auto; align-content: start; }
-.conversation-composer { position: fixed; z-index: 9; right: max(16px, calc((100vw - 520px) / 2 + 16px)); bottom: calc(68px + env(safe-area-inset-bottom)); left: max(16px, calc((100vw - 520px) / 2 + 16px)); display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px 0 12px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); }
+.conversation-composer { position: fixed; z-index: 9; right: max(16px, calc((100vw - 520px) / 2 + 16px)); bottom: calc(68px + env(safe-area-inset-bottom)); left: max(16px, calc((100vw - 520px) / 2 + 16px)); display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px 0 0; background: var(--bg); }
 .conversation-composer .ui-button { align-self: end; }
 .provider-back-link { display: inline-block; margin: -8px 0 12px; }
 .conversation-message { display: flex; max-width: 92%; }
