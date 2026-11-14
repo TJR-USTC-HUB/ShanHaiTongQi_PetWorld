@@ -1,0 +1,34 @@
+{
+  "default_provider": "deepseek",
+  "request_timeout_ms": 30000,
+  "purposes": {
+    "text": { "provider": "deepseek" },
+    "vision": { "provider": "qwen", "model": "qwen3-vl-plus", "supports_images": true }
+  },
+  "providers": {
+    "deepseek": {
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "supports_images": true,
+      "key_env": "DEEPSEEK_API_KEY",
+      "token_limit_parameter": "max_tokens",
+      "request_defaults": { "thinking": { "type": "disabled" } }
+    },
+    "openai": {
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-5.4-mini",
+      "supports_images": true,
+      "key_env": "OPENAI_API_KEY",
+      "token_limit_parameter": "max_completion_tokens",
+      "request_defaults": { "reasoning_effort": "none" }
+    },
+    "qwen": {
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "model": "qwen3.8-max",
+      "supports_images": false,
+      "key_env": "DASHSCOPE_API_KEY",
+      "token_limit_parameter": "max_tokens",
+      "request_defaults": { "enable_thinking": false }
+    }
+  }
+}

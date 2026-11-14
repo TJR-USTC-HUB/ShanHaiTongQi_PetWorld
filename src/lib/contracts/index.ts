@@ -51,3 +51,5 @@ export interface OrderDomainServices {
 
 export const ORDER_STATUSES: readonly OrderStatus[] = ['DRAFT','NEEDS_INFO','PLAN_REVIEW','PROVIDER_PENDING','CONFIRMED','IN_PROGRESS','SUBMITTED','ACCEPTANCE_PENDING','COMPLETED','ARCHIVED','CANCELLED'];
 export const V1_3_ORDER_CONCEPTS = { serviceType: 'CAT_HOME_VISIT', billingCurrency: 'CNY', billingUnit: 'cents' } as const;
+
+export * from './agent';

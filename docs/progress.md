@@ -2,6 +2,21 @@
 
 倒序记录，最新的在最上面。只追加，不改写已有内容。格式见 `AGENTS.md`。
 
+## 2026-11-14 14:33  B1 模型配置与工具契约  [完成]
+- 做了什么：同步 V1.3 与适配约定，创建 lane-ai 并安全删除本地旧 lane-social；实现一个 OpenAI 兼容适配器，支持 JSON、原生工具调用和分片 SSE；供应商与文本/视觉用途映射在 `config/llm.json`，通过 `LLM_PROVIDER` 切换，缺少密钥或强制 fake 时明确返回模拟模式。保留现有 FakeCarePlanAdapter，并把旧照护方案入口接到统一适配器，不再读取旧 AI_BASE_URL/AI_API_KEY 路径。
+- 契约变更（已先行声明）：在甲已提交的契约基础上新增 `src/lib/contracts/agent.ts` 并在 index 导出 11 个 P0 工具的严格输入/输出模式、事件、授权上下文、核验结果、工单、报告草案与六类对话卡片；保留甲现有类型和领域函数签名。新增 `AgentReferenceAuthorizer` 供甲校验需求/报告 ID 的订单归属，未接入或授权服务失败时拒绝执行。模型参数不接受 actorId、任意 SQL/URL、人工确认或直接状态写入。
+- 协调器：事件入口先通过甲的 readOrderContext 重新鉴权，再组装脱敏白名单上下文；仅调用注入的白名单工具。输入/输出与嵌套订单归属均校验，任务/证据/工单/需求/报告引用需授权；单轮最多 5 次有副作用的工具调用，超限转 HUMAN_REVIEW。审计通过甲的 appendOrderEvent，记录 trace_id、服务端哈希 tool_call_id、幂等键、输入/输出摘要、对象 ID 与失败码，不记录原始参数/上游错误。提供显式 memory-fake 去重端口，重放和并发共用执行结果，失败不记成功。
+- B1 验收 1（通过）：独立子进程将三家密钥设为空，并实际确认 dotenv 后仍为空，运行 `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e` 全部通过；Vitest 10 个文件、52 个测试通过，测试库 8 个迁移且无待执行迁移；Playwright 7 个测试通过（1.4m，F4 35.3s）。本机正常 fake 配置下同一完整组合命令也通过（52 个测试、7 个 e2e）。
+- B1 验收 2（通过）：自动化覆盖事件并发/重放只执行一次、失败重放不重复、副作用第 6 次转人工、坏参数拒绝、跨订单输入/嵌套输出/证据引用拒绝、缓存返回前重新鉴权、授权服务故障审计、失败工具无成功日志，以及隐私/合成测试密钥不进入上下文和日志。这些新 Agent 用例使用契约及内存假领域实现，不宣称已完成生产数据库集成。
+- B1 验收 3（通过）：mock HTTP 测试验证 deepseek/openai/qwen 通过 LLM_PROVIDER 切换，不改代码；JSON、原生工具与分段 SSE、残缺流拒绝、图片能力门控和上游异常脱敏均有测试。
+- B1 验收 4（通过）：最初真实探测因 MISSING_API_KEY 跳过；本机 .env 补齐后运行 `pnpm exec tsx evals/b1-live.ts`，DeepSeek / deepseek-flash / real 文本补全通过（1336 ms），强制工具调用通过（783 ms，收到预期工具调用）。只打印安全元数据、状态与耗时，未输出密钥、补全文本或工具参数。未对 OpenAI/qwen 或真实 SSE/图片做付费调用。
+- 改动：B 所有的 ai/agent、config、evals，新共享契约及导出、模型相关空值环境变量示例和 B1 自动化测试；无 schema、迁移、状态机、页面或依赖版本改动。实际应用了甲已提交的迁移并运行 seed，未自行生成迁移。
+- fake / 真实模型：大部分功能与所有自动化检查在 fake/mock 下验证；真实模型只做上述最小文本和工具探测。没有实现 B2–B6 的业务能力。
+- 遗留问题 / 需要甲处理：A2 接入授权上下文、领域工具执行器、引用授权及持久化去重存储；memory-fake 重启会丢失去重记录，不能作为生产可靠性保证。`prisma migrate dev` 应用现有迁移后仍要求新迁移名称，已中止交互，没有改甲的表或生成文件；请甲核对 schema 与迁移的一致性。旧有 Prisma/Vite/Next 提示仍存在。
+- 需要乙处理：后续按 B2→B6 任务顺序接入真实领域服务；本轮不提前开发。
+- 需要决定：无。
+- commit：本记录随 `B1: add model adapters and agent tool contracts` 提交，契约变更随 main 发布供甲同步。
+
 ## 2026-11-14 07:00  A1 数据模型与契约  [完成]
 - 做了什么：先提交并推送 V1.3 共享契约（原始提交 `ff0897b`，rebase 后为 `0df583b`）；新增 `Order`、`CareContractV13`、`VisitV13`、`TaskV13`、`CaptureTokenV13`、`EvidenceV13`、`IssueV13`、`OrderEventV13`、`ReportV13`、`BillingEntryV13` 及迁移；实现订单确定性状态机、状态事件审计、跨事件幂等键、协议确认与版本冻结；seed 改为两只测试猫、三位带坐标的绑定演示服务者和一个无账号目录示例；移除导航中的养护/宠友入口并更新旧 e2e 断言。
 - 验收结果：1）契约先行提交并推送，已通过；2）`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm e2e` 均通过；3）`tests/a1.order.test.ts` 覆盖完整状态链、非法跳转返回 `OrderError.status=409`、同一幂等键只产生一个事件、每次状态变化均有事件，8 条状态事件通过；4）覆盖协议确认后新版本、旧任务仍引用旧 `contractVersion`，通过。测试命令实测为 5 files / 12 tests passed，e2e 为 7 passed（38.3s）。
