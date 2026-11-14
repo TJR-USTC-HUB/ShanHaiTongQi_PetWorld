@@ -4,6 +4,19 @@
 
 ---
 
+## 2026-11-14 05:11  F4 服务履约  [完成]
+- 做了什么：完成可信照护主链的需求、AI 照护方案、匹配、预约、授权、签到、现场照片、报告、完成事件和评价；方案任务支持逐条编辑后确认，确认版本写入预约快照，后续档案修改不影响执行版本。照护者只能在已接受订单后读取授权上下文，地址/门禁/电话按勾选范围返回并写 `AuditLog`；报告确认前宠主不可见，完成订单与 `service_completed` 事件在同一事务中写入，时间线可回到预约详情/报告。
+- 验收结果：1）E03 通过：F4 E2E 生成 fake 方案引用奶糖实际饮食，出处链接指向该宠物档案；2）E05 通过：两个浏览器上下文完成 A 提需求→逐条改方案并确认→预约演示照护者 C→C 接受→开始履约→签到→上传照片→勾选任务/备注→生成并修改报告→确认→A 查看；3）E06 通过：完成后时间线出现服务完成事件并可点回预约，A 可评价，非订单用户及重复评价被拒绝；4）通过：状态机合法/非法跳转、预约重复提交、重复签到/到访提交、重复报告、重复完成事件均有测试；5）通过：不存在或不属于该宠物的 `sourceRef` 降级为待确认通用建议，不保留错误出处；6）通过：接受前照护者读不到上下文，接受后只返回授权字段，无关账号读不到预约报告/照片；7）仅 fake：当前无模型密钥，未运行真实模型适配器。
+- 命令与真实输出：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（4 个测试文件、10 个测试，4 个迁移且无待执行迁移）；`pnpm e2e` 通过（串行 1 worker，7 个测试，36.9s，含 F0×2、F1×2、F3×2、F4×1）。运行期间仅有 Next.js `allowedDevOrigins` 的未来配置提示和 Prisma package.json 配置弃用提示。
+- 改动：新增 `ServiceRequest/CarePlan/Booking/Visit/ServiceReport/Review` 领域服务及 API；新增预约授权范围与照护方案快照字段及迁移；新增私有照片上传/读取接口（复用 F0 图片格式、大小与 EXIF 清理）；新增 F4 单元/集成测试和双上下文 E2E；`playwright.config.ts` 固定 1 worker，避免共享演示账号并发竞态；时间线服务事件链接改为预约详情。
+- 共享接口清单：`createServiceRequest()`、`generateCarePlan()`、`normalizeCarePlanTasks()`、`confirmCarePlan()`、`createBooking()`、`getBookingForUser()`、`transitionBooking()`、`checkInVisit()`、`submitVisit()`、`createServiceReport()`、`confirmServiceReport()`、`getServiceReportForUser()`、`createReview()`；F1 `getPublicPet()`、`getPetCareContext(petId, viewerUserId, bookingId?)`（主人或已接受订单照护者最小授权字段，敏感范围 `pet_profile/address/door/phone`）、`getPetBasic()`、`validatePetSource()`；F3 `listBookableProviders()`、`assertBookableProvider()`；预约预填参数为 `/service/request/new?petId=...&startAt=...&note=...`，同时支持 `need`/`description` 作为需求说明别名，并支持 `type`、`district`。状态枚举沿用 `BookingStatus`、`CarePlanStatus`、`VisitStatus`、`ServiceReportStatus`；实际依赖 Node `v22.23.5`、pnpm `11.25.0`、PostgreSQL `16.16`、Next `15.5.29`、Prisma `6.17.1`、Vitest `2.1.8`、Playwright `1.55.0`。
+- 新成员克隆后的启动步骤：`git clone` 仓库后复制 `.env.example` 为 `.env`，填写 `DATABASE_URL`/`DATABASE_URL_TEST`，保持 `AI_MODE=fake`、`DEMO_MODE=true`；运行 `pnpm install`、`pnpm db:migrate`、`pnpm db:seed`、`pnpm dev`；检查用 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm e2e`。
+- fake / 真实模型：需求方案在无密钥时走 fake 固定模板，页面明确标注 fake 条件；真实模型适配器支持结构化 JSON、失败重试一次后回退，并记录 `UsageLog`，本轮未配置密钥，未运行真实模型。
+- 遗留问题：E2E 使用串行 worker 以避免共享演示账号的数据库竞态；Next.js 的 `allowedDevOrigins` 仍有未来版本提示；真实模型和生产部署未在本任务包验证。
+- 需要甲合并 / 需要乙合并：无；未修改乙拥有的 tokens、通用 UI、布局或导航。
+- 需要决定：无。
+- commit：`479bdc5`。
+
 ## 2026-11-14 04:18  F3 供给市场  [完成]
 - 做了什么：完成个人照护者申请、资料人工审核、目录筛选、服务方详情、管理员上下架和示例商家展示；目录与匹配只查询 `approved` 且在架的服务方，F4 使用的 `listBookableProviders(filters)` 额外排除没有操作账号的示例商家；绑定演示账号 C 的商家可进入预约入口，无账号商家只显示“该商家暂未开通在线接单（示例资料）”。
 - 验收结果：1）E04 通过：Playwright 实际走 B 提交→Admin 通过→B 出现在目录；单元测试验证 pending/rejected 不在目录，approved 才进入匹配。2）E07 通过：seed 两家专业商家都标记示例，目录和详情显示来源/类型；C 绑定商家显示预约入口，未绑定商家没有预约入口，`POST /api/bookings` 对其返回 403。3）通过：`listBookableProviders()` 强制审核状态为 approved，待审核、拒绝、下架和未绑定账号均不进入匹配。4）通过：服务方详情通过 F1 的 `getPublicPet()` 组装公开宠物卡，清空关联后测试确认卡片立即消失。
