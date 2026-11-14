@@ -162,6 +162,24 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     return { requestId };
   }
 
+  /** Persist a server-issued location reference after the owner confirms it.
+   * Raw addresses and coordinates never enter the model conversation. */
+  async setServiceLocation(input: { conversationId: string; actorId: string; serviceAddressRef: string; district?: string }): Promise<ConversationState> {
+    const current = await this.readConversation(input.conversationId, input.actorId);
+    const known = { ...current.context.known, serviceAddressRef: input.serviceAddressRef, ...(input.district ? { district: input.district } : {}) };
+    const context = conversationContextSchema.parse({ ...current.context, known, serviceAddressRef: input.serviceAddressRef });
+    const requestDraft = current.requestDraft ? {
+      ...current.requestDraft,
+      known,
+      missingRequired: current.requestDraft.missingRequired.filter((field) => (known as Record<string, unknown>)[field] === undefined),
+      sourceSpans: [...current.requestDraft.sourceSpans, { field: "serviceAddressRef", text: input.serviceAddressRef, source: "owner_message" as const }],
+    } : undefined;
+    const next = conversationStateSchema.parse({ ...current, revision: current.revision + 1, context, ...(requestDraft ? { requestDraft } : {}) });
+    await this.saveConversation(next, input.actorId, current.revision, `service-location:${input.conversationId}:${input.serviceAddressRef}`,
+      undefined);
+    return next;
+  }
+
   async saveConversation(state: ConversationState, actorId: string, expectedRevision: number, idempotencyKey: string, parsedRequest?: ParsedRequest): Promise<void> {
     const valid = conversationStateSchema.parse(state);
     if (valid.conversationId !== state.conversationId || valid.ownerId !== actorId || valid.revision !== expectedRevision + 1) {

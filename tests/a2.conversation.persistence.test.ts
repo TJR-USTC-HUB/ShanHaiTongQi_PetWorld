@@ -23,6 +23,8 @@ describe("durable conversation domain port", () => {
     expect(replay.id).toBe(first.id);
     await expect(domain.appendMessage({ sessionId: state.conversationId, actorId: user.id, role: "user", text: "篡改文本", clientMessageId: "m-1" })).rejects.toMatchObject({ code: "CONFLICT" });
     expect((await domain.readConversationHistory(state.conversationId, user.id)).map((message) => message.text)).toEqual(["我有一只猫"]);
+    const located = await domain.setServiceLocation({ conversationId: state.conversationId, actorId: user.id, serviceAddressRef: "preset:海淀区", district: "海淀区" });
+    expect(located.context.known).toMatchObject({ serviceAddressRef: "preset:海淀区", district: "海淀区" });
   });
 
   it("saves one draft transaction and confirms only the selected card idempotently", async () => {
