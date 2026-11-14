@@ -76,6 +76,12 @@ test("full chain: 两个上下文完成发需求、履约、报告验收和计�
     const billing = await json<{ entries: Array<{ feeType: string; state: string }> }>(await owner.request.get(`/api/orders/${orderId}/billing`), "读取费用");
     expect(billing.entries).toEqual(expect.arrayContaining([expect.objectContaining({ feeType: "PLATFORM_COMMISSION", state: "SIMULATED" })]));
 
+    const timeline = await json<{ timeline: { runs: Array<{ stage: string; memoryVersion: number }>; toolCalls: Array<{ stage: string }> } }>(await owner.request.get(`/api/orders/${orderId}/agent/timeline`), "读取 AI 工作流时间线");
+    expect(new Set(timeline.timeline.runs.map((run) => run.stage))).toEqual(new Set(["intake-planning", "verification", "summary"]));
+    const memoryVersions = timeline.timeline.runs.map((run) => run.memoryVersion);
+    expect(Math.max(...memoryVersions)).toBeGreaterThan(Math.min(...memoryVersions));
+    expect(timeline.timeline.toolCalls.length).toBeGreaterThan(0);
+
     await owner.goto(`/orders/${orderId}`);
     await expect(owner.getByText(/完成|报告|订单/).first()).toBeVisible();
     await assertNoHorizontalOverflow(owner);

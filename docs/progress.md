@@ -5,12 +5,12 @@
 - 安全与边界：模型上下文、工作记忆和工具审计只保留授权宠物字段、区级地点和脱敏事实；详细地址、电话、门禁、原始坐标、采集凭据和密钥会被过滤。工具调用必须匹配当前订单、阶段、受众和 Skill；模型没有确认下单、验收、定价、改订单状态或扣款工具。模型失败、空输出、坏 JSON、非法工具调用最多重试一次，之后走确定性规则。
 - 可靠性：交互支持挂起、接受、拒绝、取消、过期、重复响应幂等和恢复；工作记忆初始化使用 upsert，避免并发首次创建冲突；核验结果、工单、通知、报告草稿带版本/幂等键并写订单事件；UsageLog 记录模型调用的功能、模型、token、耗时、缓存和回退原因。
 - 真实模型评测：`AI_MODE=real REAL_BUSINESS_OUTPUT=experiments/real-business-current.json pnpm exec tsx evals/real-business/run.ts` 输出 `total=13、passed=13、failed=0、realResults=8、fallbackResults=5`；未输出上游原文或密钥。5 条回退均标明原因，未计为模型直出。
-- 自动检查：`pnpm lint` 通过；`pnpm typecheck` 在 `pnpm build` 完成后通过；`pnpm test`（真实模型配置、测试数据库）本轮修复前为 `36` 个测试文件、`213` 个测试通过，新增交互和订单范围用例后待提交前重跑；`pnpm build` 通过并生成 `53` 个页面/路由；`CI=1 AI_MODE=fake DEMO_MODE=true ./node_modules/.bin/playwright test e2e/full-chain.spec.ts --reporter=line --trace=off` 输出 `1 passed、1 skipped (11.7s)`。完整 `pnpm e2e` 的真实模式在第 13 项后长时间无输出而停止，未宣称全套真实 e2e 通过。
+- 自动检查：`pnpm lint && pnpm typecheck && pnpm build` 顺序通过；`pnpm test`（真实模型配置、测试数据库）输出 `36` 个测试文件、`216` 个测试通过（28.61s）；build 生成 `53` 个页面/路由；`CI=1 AI_MODE=fake DEMO_MODE=true ./node_modules/.bin/playwright test e2e/full-chain.spec.ts --reporter=line --trace=off` 输出 `1 passed、1 skipped (11.7s)`。完整 `pnpm e2e` 的真实模式在第 13 项后长时间无输出而停止，未宣称全套真实 e2e 通过。
 - 演示脚本：`AI_MODE=fake DEMO_MODE=true pnpm demo:run` 输出撮合单 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`、商家自有单 `COMPLETED + TOOL_FEE/SIMULATED`，最终 `PASS`。
 - 差异与遗留：可选 `/api/mcp` 端点未实现；`list_saved_addresses` 仍返回空并使用区级/手动地点引用；DeepSeek 当前配置不接收图片，图片内容只由客观证据规则处理；真机 HTTPS、真实定位和真实相机未验证。完整真实 e2e 仍需在没有其他测试进程时单独定位第 14 项阻塞。
 - 需要甲合并 / 需要乙合并：无。
 - 需要决定：是否后续新增独立地址表和可选 MCP 端点；是否把真实模型 e2e 纳入发布门槛（当前真实模型单请求会因重试耗时，fake e2e 才是稳定全量门槛）。
-- commit：待提交。
+- commit：工具与记忆 `4c9796f`；阶段执行 `bf8812d`；审计与 e2e `待提交`。
 
 ## 2026-11-14 20:50  AI 可信服务运营官：真实模型工作流加固  [部分完成]
 - 做了什么：把需求规划、逐任务核验、完成摘要统一走 `runStage(orderId, stage, trigger)`，运行时加载三个 `SKILL.md`，通过 MCP 形状工具注册表校验阶段、受众、Zod 参数/结果和规则替代路径；新增并持久化 `AgentInteraction`、`AgentRun`、`AgentToolCall`、`OrderAgentContext`，工作记忆按 intake/plan/verification/summary 累计版本且只保存脱敏投影。模型不能确认下单、验收、定价、改订单状态或扣款。

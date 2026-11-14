@@ -8,7 +8,7 @@ export default defineConfig({
   // state deterministic while each F4 test still uses two browser contexts.
   workers: 1,
   reporter: "list",
-  use: { baseURL: "http://127.0.0.1:3000", trace: "retain-on-failure", viewport: { width: 390, height: 844 } },
+  use: { baseURL: "http://127.0.0.1:3000", trace: "retain-on-failure", viewport: { width: 390, height: 844 }, launchOptions: { args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] } },
   webServer: { command: "pnpm dev", url: "http://127.0.0.1:3000", reuseExistingServer: true, timeout: 120_000 },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
 });
