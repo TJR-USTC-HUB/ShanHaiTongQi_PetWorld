@@ -15,9 +15,9 @@ for (const demoKey of ["A", "B"]) {
     await expect(page.getByRole("heading", { name })).toBeVisible();
     const nav = page.getByRole("navigation", { name: "主导航" });
     await expect(nav.getByText("世界")).toBeVisible();
-    await expect(nav.getByText("养护")).toBeVisible();
     await expect(nav.getByText("服务")).toBeVisible();
-    await expect(nav.getByText("宠友")).toBeVisible();
+    await expect(nav.getByText("养护")).toHaveCount(0);
+    await expect(nav.getByText("宠友")).toHaveCount(0);
     await expect(nav.getByText("我的")).toBeVisible();
   });
 }

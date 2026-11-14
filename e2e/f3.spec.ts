@@ -24,7 +24,7 @@ test("E04：申请照护者、管理员通过后进入目录", async ({ page }) 
   await loginDemo(page, "B");
   await page.goto("/service");
   await expect(page.getByText("F3 测试价格 88 元/次")).toBeVisible();
-  await expect(page.getByText("资料人工审核")).toBeVisible();
+  await expect(page.getByText("资料人工审核").first()).toBeVisible();
 });
 
 test("E07：示例商家来源清楚，无账号商家不能预约", async ({ page }) => {
@@ -45,7 +45,7 @@ test("E07：示例商家来源清楚，无账号商家不能预约", async ({ pa
   await expect(page.getByText("专业商家")).toBeVisible();
   await expect(page.getByText("示例资料")).toBeVisible();
   await expect(page.getByRole("link", { name: "进入预约" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /豆包/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /团子/ })).toBeVisible();
   await expect(page.getByText(/支付|付款/)).toHaveCount(0);
 
   await page.goto(`/service/provider/${unbound.id}`);

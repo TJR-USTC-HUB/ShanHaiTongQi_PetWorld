@@ -135,17 +135,91 @@ enum ConsentStatus {
   revoked
 }
 
+// V1.3 order-chain enums. The lower-case F0 enums above remain for backwards
+// compatible reads while existing data is migrated by the A1 services.
+enum OrderSource {
+  MERCHANT_OWNED
+  PLATFORM_MATCHED
+}
+
+enum OrderStatusV13 {
+  DRAFT
+  NEEDS_INFO
+  PLAN_REVIEW
+  PROVIDER_PENDING
+  CONFIRMED
+  IN_PROGRESS
+  SUBMITTED
+  ACCEPTANCE_PENDING
+  COMPLETED
+  ARCHIVED
+  CANCELLED
+}
+
+enum IssueStatusV13 {
+  OPEN
+  WAITING_RESUBMISSION
+  RECHECKING
+  HUMAN_REVIEW
+  RESOLVED
+  UNRESOLVED
+}
+
+enum FulfillmentStateV13 {
+  SELF_REPORTED
+  EVIDENCE_SUPPORTED
+  INSUFFICIENT
+  INCONSISTENT
+  HUMAN_REVIEW
+  HUMAN_CONFIRMED
+}
+
+enum LocationStateV13 {
+  LOCATION_PLAUSIBLE
+  LOCATION_UNVERIFIED
+  LOCATION_FLAGGED
+}
+
+enum BillingStateV13 {
+  SIMULATED
+  INVOICED
+  PAID
+  CANCELLED
+}
+
+enum TaskStatusV13 {
+  PENDING
+  IN_PROGRESS
+  SUBMITTED
+}
+
+enum ReportStatusV13 {
+  DRAFT
+  READY_FOR_REVIEW
+  ACCEPTED
+  DISPUTED
+}
+
+enum CaptureTokenStatusV13 {
+  ISSUED
+  CONSUMED
+  EXPIRED
+}
+
 model User {
-  id          String    @id @default(cuid())
-  phone       String?   @unique
-  displayName String
-  role        UserRole  @default(USER)
-  demoKey     String?   @unique
-  avatarUrl   String?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  pets        Pet[]     @relation("PetOwner")
-  sessions    Session[]
+  id              String     @id @default(cuid())
+  phone           String?    @unique
+  displayName     String
+  role            UserRole   @default(USER)
+  demoKey         String?    @unique
+  avatarUrl       String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  pets            Pet[]      @relation("PetOwner")
+  sessions        Session[]
+  ownedOrdersV13  Order[]    @relation("OrderOwner")
+  sitterOrdersV13 Order[]    @relation("OrderSitter")
+  visitsV13       VisitV13[] @relation("VisitSitter")
 }
 
 model Session {
@@ -179,6 +253,7 @@ model Pet {
   media           Media[]
   serviceRequests ServiceRequest[]
   posts           Post[]
+  ordersV13       Order[]          @relation("OrderPet")
 
   @@index([ownerId])
 }
@@ -255,8 +330,13 @@ model ProviderProfile {
   isExample          Boolean        @default(false)
   isListed           Boolean        @default(true)
   businessName       String?
+  latitude           Float?
+  longitude          Float?
+  serviceRadiusM     Int?
+  demoFlag           Boolean        @default(false)
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
+  ordersV13          Order[]        @relation("OrderProvider")
 
   @@unique([userId, type])
   @@index([status, isListed])
@@ -319,22 +399,22 @@ model CarePlan {
 }
 
 model Booking {
-  id          String         @id @default(cuid())
-  requestId   String
-  carePlanId  String?
-  carePlanVersion Int?
-  providerId  String
-  ownerId     String
-  petId       String
-  authorizedScopes String[] @default([])
-  status      BookingStatus  @default(pending)
-  confirmedAt DateTime?
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @updatedAt
-  request     ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  visits      Visit[]
-  report      ServiceReport?
-  reviews     Review[]
+  id               String         @id @default(cuid())
+  requestId        String
+  carePlanId       String?
+  carePlanVersion  Int?
+  providerId       String
+  ownerId          String
+  petId            String
+  authorizedScopes String[]       @default([])
+  status           BookingStatus  @default(pending)
+  confirmedAt      DateTime?
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+  request          ServiceRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  visits           Visit[]
+  report           ServiceReport?
+  reviews          Review[]
 
   @@index([providerId, status])
   @@index([ownerId, status])
@@ -577,4 +657,217 @@ model UsageLog {
   createdAt    DateTime @default(now())
 
   @@index([feature, createdAt])
+}
+
+/// V1.3 unified order. This model deliberately has a separate table name so
+/// the pre-contest Booking/ServiceRequest data can be migrated incrementally.
+model Order {
+  id                  String            @id @default(cuid())
+  source              OrderSource
+  requestId           String?
+  ownerId             String
+  petId               String
+  providerId          String?
+  sitterId            String?
+  serviceType         String            @default("CAT_HOME_VISIT")
+  status              OrderStatusV13    @default(DRAFT)
+  requestRaw          String?
+  requestParsed       Json?
+  district            String?
+  addressRef          String?
+  priceCents          Int?
+  pricingSnapshot     Json?
+  ownerConfirmedAt    DateTime?
+  providerConfirmedAt DateTime?
+  sourceLockedAt      DateTime?
+  timezone            String            @default("Asia/Shanghai")
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  owner               User              @relation("OrderOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  pet                 Pet               @relation("OrderPet", fields: [petId], references: [id], onDelete: Cascade)
+  provider            ProviderProfile?  @relation("OrderProvider", fields: [providerId], references: [id], onDelete: SetNull)
+  sitter              User?             @relation("OrderSitter", fields: [sitterId], references: [id], onDelete: SetNull)
+  contracts           CareContractV13[]
+  visitsV13           VisitV13[]
+  tasksV13            TaskV13[]
+  issuesV13           IssueV13[]
+  eventsV13           OrderEventV13[]
+  reportsV13          ReportV13[]
+  billingEntriesV13   BillingEntryV13[]
+  evidencesV13        EvidenceV13[]
+
+  @@index([ownerId, status])
+  @@index([providerId, status])
+  @@index([source, status])
+  @@index([requestId])
+}
+
+model CareContractV13 {
+  id                    String    @id @default(cuid())
+  orderId               String
+  version               Int
+  schemaVersion         String    @default("1.3")
+  content               Json
+  requiredEvidence      Json
+  verificationQuestions Json
+  contractHash          String
+  approvalStatus        String    @default("DRAFT")
+  approvedByOwnerAt     DateTime?
+  acceptedByProviderAt  DateTime?
+  createdAt             DateTime  @default(now())
+  order                 Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, version])
+  @@index([orderId, approvalStatus])
+}
+
+model VisitV13 {
+  id               String        @id @default(cuid())
+  orderId          String
+  sitterId         String?
+  plannedStart     DateTime?
+  plannedEnd       DateTime?
+  checkinState     String        @default("PENDING")
+  checkoutState    String        @default("PENDING")
+  checkinAt        DateTime?
+  checkoutAt       DateTime?
+  checkinLocation  Json?
+  checkoutLocation Json?
+  createdAt        DateTime      @default(now())
+  order            Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sitter           User?         @relation("VisitSitter", fields: [sitterId], references: [id], onDelete: SetNull)
+  tasks            TaskV13[]
+  evidences        EvidenceV13[]
+
+  @@index([orderId, createdAt])
+}
+
+model TaskV13 {
+  id                    String              @id @default(cuid())
+  orderId               String
+  visitId               String
+  contractVersion       Int
+  code                  String
+  sequenceNo            Int                 @default(0)
+  title                 String
+  instruction           String
+  requiredEvidence      Json
+  verificationQuestions Json
+  status                TaskStatusV13       @default(PENDING)
+  fulfillmentState      FulfillmentStateV13 @default(SELF_REPORTED)
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  order                 Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  visit                 VisitV13            @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  evidences             EvidenceV13[]
+  issues                IssueV13[]
+
+  @@unique([orderId, visitId, code])
+  @@index([visitId, status])
+}
+
+model CaptureTokenV13 {
+  id               String                @id @default(cuid())
+  tokenDigest      String                @unique
+  orderId          String
+  visitId          String
+  taskId           String
+  actorId          String
+  expiresAt        DateTime
+  usedAt           DateTime?
+  status           CaptureTokenStatusV13 @default(ISSUED)
+  consumedUploadId String?
+  createdAt        DateTime              @default(now())
+
+  @@index([orderId, visitId, taskId])
+}
+
+model EvidenceV13 {
+  id                String   @id @default(cuid())
+  orderId           String
+  visitId           String
+  taskId            String
+  uploaderId        String
+  captureTokenId    String?
+  idempotencyKey    String?
+  sourceState       String
+  evidenceRole      String
+  originalObjectKey String
+  previewObjectKey  String
+  sha256            String
+  byteLength        Int
+  receivedAt        DateTime @default(now())
+  createdAt         DateTime @default(now())
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  visit             VisitV13 @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  task              TaskV13  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, sha256])
+  @@unique([taskId, idempotencyKey])
+  @@index([orderId, visitId])
+}
+
+model IssueV13 {
+  id                   String         @id @default(cuid())
+  orderId              String
+  taskId               String?
+  type                 String
+  severity             String         @default("MEDIUM")
+  status               IssueStatusV13 @default(OPEN)
+  assignedTo           String?
+  reason               String
+  resolution           Json?
+  parentVerificationId String?
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  order                Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  task                 TaskV13?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([orderId, status])
+}
+
+model OrderEventV13 {
+  id             String   @id @default(cuid())
+  orderId        String
+  eventType      String
+  actorId        String?
+  payload        Json
+  traceId        String
+  idempotencyKey String
+  createdAt      DateTime @default(now())
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, eventType, idempotencyKey])
+  @@unique([orderId, idempotencyKey])
+  @@index([orderId, createdAt])
+}
+
+model ReportV13 {
+  id              String          @id @default(cuid())
+  orderId         String
+  contractVersion Int
+  snapshot        Json
+  status          ReportStatusV13 @default(DRAFT)
+  acceptedBy      String?
+  acceptedAt      DateTime?
+  version         Int             @default(1)
+  createdAt       DateTime        @default(now())
+  order           Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, version])
+  @@index([orderId, status])
+}
+
+model BillingEntryV13 {
+  id                 String          @id @default(cuid())
+  orderId            String
+  feeType            String
+  grossAmountCents   Int
+  platformFeeCents   Int
+  providerShareCents Int
+  state              BillingStateV13 @default(SIMULATED)
+  createdAt          DateTime        @default(now())
+  order              Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, feeType])
 }
