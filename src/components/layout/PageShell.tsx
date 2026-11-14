@@ -28,6 +28,11 @@ export function PageShell({ children, title, eyebrow }: { children: ReactNode; t
       const response = await fetch("/api/auth/view-mode", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ mode: next }) });
       const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
       if (!response.ok) { setRoleError(body?.error?.message ?? "暂时无法切换身份"); return; }
+      if ((body as { data?: { registrationRequired?: boolean; redirectTo?: string } })?.data?.registrationRequired) {
+        setRoleMenu(false);
+        window.location.assign((body as { data?: { redirectTo?: string } })?.data?.redirectTo ?? "/service/become-provider");
+        return;
+      }
       setMode(next); setRoleMenu(false); loadHistory(next);
     } catch { setRoleError("网络异常，身份没有切换"); }
   };
