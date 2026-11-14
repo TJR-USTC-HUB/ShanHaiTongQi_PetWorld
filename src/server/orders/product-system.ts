@@ -149,7 +149,7 @@ export async function selectProductProvider(orderId: string, ownerId: string, pr
   if (typeof known.budgetCents === "number" && quote.priceCents > known.budgetCents) throw new OrderError("CONFLICT", "服务方报价高于主人预算，请重新确认价格");
   const provider = await db.providerProfile.findUnique({ where: { id: providerId }, select: { userId: true } });
   if (!provider?.userId) throw new OrderError("FORBIDDEN", "该服务方没有在线接单账号");
-  return db.order.update({ where: { id: orderId }, data: { providerId, sitterId: provider.userId, priceCents: quote.priceCents, pricingSnapshot: { ...(record(order.pricingSnapshot)), distanceM: candidate.distanceM, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM } } });
+  return db.order.update({ where: { id: orderId }, data: { providerId, sitterId: provider.userId, priceCents: quote.priceCents, pricingSnapshot: { ...(record(order.pricingSnapshot)), distanceM: candidate.distanceM, serviceRadiusM: candidate.serviceRadiusM, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM } } });
 }
 
 export async function providerAcceptProductOrder(orderId: string, providerUserId: string, db: Db = defaultPrisma, quoteCents?: number) {

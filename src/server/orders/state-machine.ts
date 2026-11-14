@@ -77,7 +77,7 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
       const distanceM = Math.round(haversineDistanceM(location, { latitude: provider.latitude, longitude: provider.longitude }));
       if (distanceM > provider.serviceRadiusM) return [];
       const quote = calculateDistanceTierQuote(distanceM);
-      return [{ providerId: provider.id, distanceM, demo: provider.demoFlag, providerName: provider.businessName, providerType: provider.type, priceText: provider.priceText, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM }];
+      return [{ providerId: provider.id, distanceM, serviceRadiusM: provider.serviceRadiusM, demo: provider.demoFlag, providerName: provider.businessName, providerType: provider.type, priceText: provider.priceText, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM }];
     })
     .sort((first, second) => first.distanceM - second.distanceM);
 }

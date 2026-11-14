@@ -1,5 +1,15 @@
 # 执行日志
 
+## 2026-11-14 14:39  chain: 取证核验闭环服务端  [完成]
+- 做了什么：为 V1.3 后半条链补齐真实落库服务端。新增 `VerificationV13`、`NotificationV13`、任务提交字段及迁移；实现出发/签到/签退定位状态、一次性采集凭据、站内图片上传与 SHA-256/水印、填数/答题/观察提交、确定性规则核验、版本化核验记录、缺证/定位/高风险异常工单和通知、补证重验、报告草案与主人验收、`service_completed` 宠物事件和模拟平台费用。新增正式 HTTP 接口及 `pnpm demo:run`，脚本只调用 HTTP，不直写数据库。
+- 验收结果：`DEMO_MODE=true AI_MODE=fake APP_URL=http://localhost:3002 pnpm demo:run` 通过并输出 `[demo] PASS`；真实检查点包含建档、发需求、建单、协议确认、候选报价 `3000` 分、接单、出发签到、喂食、换水缺后图生成通知、补证、签退报告、验收评分、订单 `COMPLETED` 和 `PLATFORM_COMMISSION/SIMULATED` 费用（`450` 分）。`pnpm lint` 通过（退出码 0）；`pnpm typecheck` 通过（退出码 0）；`pnpm test` 通过（27 个测试文件、166 个测试，测试库 13 个迁移且无待执行）；`pnpm e2e` 通过（13 个用例，32.1s）。
+- 改动：`prisma/schema.prisma`、`prisma/migrations/20261114143000_chain_fulfillment/migration.sql`、`src/server/orders/fulfillment.ts`、`src/server/orders/fulfillment-read.ts`、订单/访问/任务/证据/报告/通知/工单/管理员/演示 API、`scripts/demo-run.ts`、`tests/a2.fulfillment.test.ts`、`package.json`。定位按服务半径和精度计算 `LOCATION_PLAUSIBLE`、`LOCATION_UNVERIFIED`、`LOCATION_FLAGGED`；上传限制为 JPEG/PNG/WebP 且不超过 10MB；重复证据保留并标记，不静默覆盖。
+- fake / 真实模型：上述 demo、单元/集成测试和 e2e 均使用 `AI_MODE=fake`/确定性规则与本机 PostgreSQL；本提交未连接真实模型、真实微信或真实支付。真实图片、定位和 `getUserMedia` 真机未验证。
+- 遗留问题：报告和任务线页面仍留到提交三；管理员事件时间线页面仍留到提交三；`pnpm demo:seed-stages` 和 `e2e/full-chain.spec.ts` 尚未实现。真机未验证，需要部署 HTTPS、浏览器定位权限、`getUserMedia` 相机权限和可访问的私有对象存储。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。协议草案无模型密钥时使用模板加规则，真实模型路径仍由 B3 后续联调。
+- commit：待提交（本提交）。
+
 ## 2026-11-14 14:16  chain: 清理旧链并统一入口  [完成]
 - 做了什么：按已确认的 V1.3 页面清单迁移宠托师入口到 `/sitter/tasks`、`/sitter/orders`、`/sitter/orders/[id]`、`/sitter/me`；旧页面统一重定向到 `/assistant`、`/pets` 或对应新入口。调用方和有效 e2e 已迁移。
 - 删除清单：删除 `/api/agent/conversations/*`、`/api/bookings/**`、`/api/service-requests/**`、`/api/care-plans/**`、`/api/service-reports/**`、`/api/reviews`；删除旧 `NewRequestForm`、`CarePlanEditor`、`ProviderBookingWorkspace`、`ServiceReportView`、`BookingView`、`PetHome`、`ProfileEditor`、`TimelineList` 组件；删除旧 `e2e/f4.spec.ts` 和 `tests/f4.service.test.ts`。数据库旧表保留。

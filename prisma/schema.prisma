@@ -268,20 +268,21 @@ enum CaptureTokenStatusV13 {
 }
 
 model User {
-  id              String     @id @default(cuid())
-  phone           String?    @unique
-  displayName     String
-  role            UserRole   @default(USER)
-  demoKey         String?    @unique
-  avatarUrl       String?
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-  pets            Pet[]      @relation("PetOwner")
-  sessions        Session[]
-  ownedOrdersV13  Order[]    @relation("OrderOwner")
-  sitterOrdersV13 Order[]    @relation("OrderSitter")
-  visitsV13       VisitV13[] @relation("VisitSitter")
-  agentSessions   AgentSession[]
+  id               String            @id @default(cuid())
+  phone            String?           @unique
+  displayName      String
+  role             UserRole          @default(USER)
+  demoKey          String?           @unique
+  avatarUrl        String?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  pets             Pet[]             @relation("PetOwner")
+  sessions         Session[]
+  ownedOrdersV13   Order[]           @relation("OrderOwner")
+  sitterOrdersV13  Order[]           @relation("OrderSitter")
+  visitsV13        VisitV13[]        @relation("VisitSitter")
+  agentSessions    AgentSession[]
+  notificationsV13 NotificationV13[]
 
   @@schema("public")
 }
@@ -290,19 +291,19 @@ model User {
 /// The JSON columns contain only validated contract snapshots; private pet
 /// fields such as address, door and phone are never copied into them.
 model AgentSession {
-  id          String    @id @default(cuid())
-  ownerId     String
-  phase       String    @default("INTAKE")
-  orderId     String?
-  revision    Int       @default(0)
-  context     Json
-  petDrafts   Json
+  id           String         @id @default(cuid())
+  ownerId      String
+  phase        String         @default("INTAKE")
+  orderId      String?
+  revision     Int            @default(0)
+  context      Json
+  petDrafts    Json
   requestDraft Json?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  owner       User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  order       Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
-  messages    AgentMessage[]
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  owner        User           @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  order        Order?         @relation(fields: [orderId], references: [id], onDelete: SetNull)
+  messages     AgentMessage[]
 
   @@index([ownerId, updatedAt])
   @@index([orderId])
@@ -310,14 +311,14 @@ model AgentSession {
 }
 
 model AgentMessage {
-  id             String       @id @default(cuid())
-  sessionId      String
-  role           String
-  text           String
-  card           Json?
+  id              String       @id @default(cuid())
+  sessionId       String
+  role            String
+  text            String
+  card            Json?
   clientMessageId String?
-  createdAt      DateTime     @default(now())
-  session        AgentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  createdAt       DateTime     @default(now())
+  session         AgentSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, clientMessageId])
   @@index([sessionId, createdAt])
@@ -830,6 +831,8 @@ model Order {
   billingEntriesV13   BillingEntryV13[]
   evidencesV13        EvidenceV13[]
   agentSessions       AgentSession[]
+  verificationsV13    VerificationV13[]
+  notificationsV13    NotificationV13[]
 
   @@index([ownerId, status])
   @@index([providerId, status])
@@ -859,22 +862,23 @@ model CareContractV13 {
 }
 
 model VisitV13 {
-  id               String        @id @default(cuid())
+  id               String            @id @default(cuid())
   orderId          String
   sitterId         String?
   plannedStart     DateTime?
   plannedEnd       DateTime?
-  checkinState     String        @default("PENDING")
-  checkoutState    String        @default("PENDING")
+  checkinState     String            @default("PENDING")
+  checkoutState    String            @default("PENDING")
   checkinAt        DateTime?
   checkoutAt       DateTime?
   checkinLocation  Json?
   checkoutLocation Json?
-  createdAt        DateTime      @default(now())
-  order            Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  sitter           User?         @relation("VisitSitter", fields: [sitterId], references: [id], onDelete: SetNull)
+  createdAt        DateTime          @default(now())
+  order            Order             @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  sitter           User?             @relation("VisitSitter", fields: [sitterId], references: [id], onDelete: SetNull)
   tasks            TaskV13[]
   evidences        EvidenceV13[]
+  verificationsV13 VerificationV13[]
 
   @@index([orderId, createdAt])
   @@schema("public")
@@ -893,12 +897,15 @@ model TaskV13 {
   verificationQuestions Json
   status                TaskStatusV13       @default(PENDING)
   fulfillmentState      FulfillmentStateV13 @default(SELF_REPORTED)
+  submission             Json?
+  submittedAt            DateTime?
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt
   order                 Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
   visit                 VisitV13            @relation(fields: [visitId], references: [id], onDelete: Cascade)
   evidences             EvidenceV13[]
   issues                IssueV13[]
+  verifications         VerificationV13[]
 
   @@unique([orderId, visitId, code])
   @@index([visitId, status])
@@ -1016,6 +1023,46 @@ model BillingEntryV13 {
   order              Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@unique([orderId, feeType])
+  @@schema("public")
+}
+
+model VerificationV13 {
+  id                String              @id @default(cuid())
+  orderId           String
+  visitId           String
+  taskId            String
+  contractVersion   Int
+  evidenceIds       String[]
+  ruleFindings      Json
+  fulfillmentState  FulfillmentStateV13
+  reason            String?
+  recommendedAction String?
+  traceId           String
+  createdAt         DateTime            @default(now())
+  order             Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  visit             VisitV13            @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  task              TaskV13             @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, createdAt])
+  @@index([orderId, createdAt])
+  @@schema("public")
+}
+
+model NotificationV13 {
+  id        String    @id @default(cuid())
+  userId    String
+  orderId   String?
+  issueId   String?
+  type      String
+  message   String
+  traceId   String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order     Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([orderId, createdAt])
   @@schema("public")
 }
 
