@@ -52,11 +52,14 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
 .bottom-nav.sitter { grid-template-columns: repeat(3, 1fr); }
 .nav-item { display: grid; place-items: center; align-content: center; gap: 2px; min-height: 60px; color: var(--text-muted); font-size: 12px; }
 .nav-item.active { color: var(--brand-strong); font-weight: 700; }
-.auth-page { display: grid; place-items: center; min-height: 100dvh; padding: 24px 16px; }
+.auth-page { display: grid; place-items: center; min-height: 100dvh; padding: 24px 16px; overflow-y: auto; }
 .auth-card { width: min(100%, 390px); }
 .brand-mark { margin-bottom: 12px; color: var(--brand-strong); font-size: 14px; font-weight: 700; letter-spacing: .08em; }
 .auth-card h1 { margin-bottom: 8px; }
 .auth-card > p { margin: 0 0 24px; color: var(--text-muted); }
+.login-form { margin-top: 20px; }
+.demo-login { margin-top: 28px; }
+.demo-login .divider { margin-top: 0; }
 .form-stack { display: grid; gap: 12px; }
 .form-label { display: grid; gap: 6px; color: var(--text-muted); font-size: 14px; }
 .demo-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 12px; }
@@ -66,7 +69,8 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
 .conversation-page { gap: 16px; padding-bottom: 96px; scroll-padding-bottom: 96px; }
 .conversation-shell { display: flex; flex-direction: column; min-height: 520px; padding-bottom: 80px; }
 .conversation-list { display: grid; flex: 1 1 auto; min-height: 0; gap: 8px; margin-top: 16px; padding-bottom: 8px; overflow-y: auto; align-content: start; }
-.conversation-composer { position: fixed; z-index: 9; right: max(16px, calc((100vw - 520px) / 2 + 16px)); bottom: calc(68px + env(safe-area-inset-bottom)); left: max(16px, calc((100vw - 520px) / 2 + 16px)); display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px 0 0; background: var(--bg); }
+.conversation-composer { position: fixed; z-index: 9; right: max(16px, calc((100vw - 520px) / 2 + 16px)); bottom: calc(68px + env(safe-area-inset-bottom)); left: max(16px, calc((100vw - 520px) / 2 + 16px)); display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 0; background: var(--surface); }
+.conversation-composer .ui-input { min-height: 44px; height: 44px; max-height: 44px; resize: none; overflow-y: auto; }
 .conversation-composer .ui-button { align-self: end; }
 .provider-back-link { display: inline-block; margin: -8px 0 12px; }
 .conversation-message { display: flex; max-width: 92%; }

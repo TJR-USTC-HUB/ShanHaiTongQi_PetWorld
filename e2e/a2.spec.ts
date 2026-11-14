@@ -156,6 +156,32 @@ test("对话编辑区固定在底部且没有外围卡片边界", async ({ page 
   expect(Math.abs((composerBox?.y ?? 0) + (composerBox?.height ?? 0) - (navBox?.y ?? 0))).toBeLessThanOrEqual(1);
 });
 
+test("每次打开主人对话都会新建会话并进入历史列表", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByLabel("手机号").fill(`137${String(Date.now()).slice(-8)}`);
+  await page.getByLabel("验证码").fill("246810");
+  await page.getByRole("button", { name: "进入山海同栖" }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page.locator("textarea[placeholder='说说宠物和这次照护需求']")).toBeVisible();
+
+  const history = async () => {
+    const response = await page.request.get("/api/me/history?mode=owner");
+    expect(response.ok()).toBeTruthy();
+    return (await response.json()).data.sessions as Array<{ id: string }>;
+  };
+  const afterLogin = await history();
+  await page.goto("/assistant");
+  await expect(page.locator("textarea[placeholder='说说宠物和这次照护需求']")).toBeVisible();
+  const afterSecondOpen = await history();
+  await page.goto("/assistant");
+  await expect(page.locator("textarea[placeholder='说说宠物和这次照护需求']")).toBeVisible();
+  const afterThirdOpen = await history();
+
+  expect(afterSecondOpen).toHaveLength(afterLogin.length + 1);
+  expect(afterThirdOpen).toHaveLength(afterLogin.length + 2);
+  expect(new Set(afterThirdOpen.slice(0, 3).map((session) => session.id)).size).toBeGreaterThanOrEqual(3);
+});
+
 test("主人用自然表达发布需求后会收到待确认草稿回复", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");

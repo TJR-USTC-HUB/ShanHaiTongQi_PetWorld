@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Card, ErrorState, LoadingState, StatusCard } from "@/components/ui";
 
@@ -82,6 +82,7 @@ export function ConversationPanel() {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [orderError, setOrderError] = useState("");
+  const openingRef = useRef<Promise<{ conversation: { conversationId: string; orderId?: string | null; petDrafts?: Array<{ draftId: string; confirmedPetId?: string }> }; history: Array<{ id: string; role: string; text: string; card?: unknown | null; createdAt: string | Date }> }> | null>(null);
   const loadOrder = async (id: string) => {
     const response = await fetch(`/api/orders/${encodeURIComponent(id)}`, { cache: "no-store" });
     const body = await response.json();
@@ -90,26 +91,19 @@ export function ConversationPanel() {
   };
   useEffect(() => {
     let cancelled = false;
+    const openConversation = () => openingRef.current ?? (openingRef.current = (async () => {
+      const query = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
+      const historicalId = query?.get("conversationId");
+      const orderIdFromQuery = query?.get("orderId");
+      const response = historicalId
+        ? await fetch(`/api/conversations/${encodeURIComponent(historicalId)}`, { cache: "no-store" })
+        : await fetch("/api/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true, ...(orderIdFromQuery ? { orderId: orderIdFromQuery } : {}) }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "对话暂时打不开");
+      return { conversation: body.data.conversation, history: body.data.messages ?? [] };
+    })());
     const load = async () => {
-      const latestResponse = await fetch("/api/conversations", { cache: "no-store" });
-      const latestBody = await latestResponse.json();
-      if (!latestResponse.ok) throw new Error(latestBody.error?.message ?? "对话暂时打不开");
-      let conversation = latestBody.data.conversation;
-      let history = latestBody.data.messages ?? [];
-      if (!conversation) {
-        const createdResponse = await fetch("/api/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-        const createdBody = await createdResponse.json();
-        if (!createdResponse.ok) throw new Error(createdBody.error?.message ?? "对话暂时打不开");
-        conversation = createdBody.data.conversation;
-        // A concurrent tab may have supplied the existing session. Reload its
-        // history so the UI still opens the single owner conversation.
-        const refreshed = await fetch("/api/conversations", { cache: "no-store" });
-        if (refreshed.ok) {
-          const refreshedBody = await refreshed.json();
-          conversation = refreshedBody.data.conversation ?? conversation;
-          history = refreshedBody.data.messages ?? history;
-        }
-      }
+      const { conversation, history } = await openConversation();
       if (cancelled) return;
       const normalizedHistory: Message[] = history.map((message: { id: string; role: string; text: string; card?: unknown | null; createdAt: string | Date }) => ({ ...message, createdAt: String(message.createdAt) }));
       setConversationId(conversation.conversationId);
@@ -225,5 +219,5 @@ export function ConversationPanel() {
   const planCard = order && order.status !== "NEEDS_INFO" && activeContract ? <Card><div className="section-heading"><h2>照护方案 v{activeContract.version}</h2><span className="tag tag-soft">{activeContract.approvalStatus === "ACTIVE" ? "主人已确认" : "待确认"}</span></div><p className="muted">{activeContract.approvalStatus === "ACTIVE" ? "方案已锁定，接下来匹配合适的宠托师。" : "以下内容由 AI 整理，确认前不会用于执行。"}</p><div className="stack" style={{ marginTop: 12 }}>{(activeContract.content.tasks ?? []).map((task) => <div className="action-card" key={task.code}><strong>{task.title}</strong><span>{task.instruction ?? "按主人确认的安排执行"}</span></div>)}</div><p className="muted">报价：{order.priceCents === null ? "待匹配服务方后计算" : `¥${(order.priceCents / 100).toFixed(2)}`}（后端按距离阶梯计算）</p>{activeContract.approvalStatus !== "ACTIVE" && <div className="quick-actions"><Button onClick={() => void orderAction(`/api/orders/${order.id}/contract`, { action: "approve", contractId: activeContract.id })} disabled={busy}>满意，继续</Button><Button variant="secondary" onClick={() => void orderAction(`/api/orders/${order.id}/contract`, { action: "draft" })} disabled={busy}>重新规划</Button></div>}{activeContract.approvalStatus === "ACTIVE" && order.status === "PLAN_REVIEW" && <Button variant="secondary" onClick={() => void orderAction(`/api/orders/${order.id}/contract`, { action: "draft" })} disabled={busy}>重新规划</Button>}{activeContract.approvalStatus === "ACTIVE" && <><p className="muted">给这次规划打分（每个方案版本一次）</p>{stars("plan", ratedPlan)}</>}</Card> : null;
   const progressCard = order && ["PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) ? <Card><div className="section-heading"><h2>当前进度</h2><span className="tag tag-soft">{order.status}</span></div><ol className="steps">{["匹配宠托师", "宠托师已接单", "已出发", "任务进行中", "任务完成"].map((label, index) => { const done = index === 0 ? Boolean(order.providerId) : index === 1 ? ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : index === 2 ? order.eventsV13.some((event) => event.eventType === "PROVIDER_DEPARTED") : index === 3 ? ["IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : order.status === "COMPLETED"; return <li key={label}><span className={`dot ${done ? "done" : ""}`}>{done ? "✓" : ""}</span><span>{label}{index === 0 && order.providerId ? " · 已进入服务方任务列表" : ""}</span></li>; })}</ol>{order.status === "PROVIDER_PENDING" && <Link className="text-link" href={`/assistant?orderId=${encodeURIComponent(order.id)}`}>查看候选服务方</Link>}{order.status === "CONFIRMED" && <p className="muted">宠托师已接单，等待开始履约。</p>}{order.visitsV13.length > 0 && <Link className="text-link" href={`/sitter/orders/${encodeURIComponent(order.id)}`}>查看任务线</Link>}</Card> : null;
   const summaryCard = order && order.status === "COMPLETED" ? <Card><div className="section-heading"><h2>服务完成摘要</h2><span className="tag tag-soft">已完成</span></div><p className="muted">报告依据已提交的任务结果、备注和照片生成；宠托师确认后才对主人开放。</p><div className="quick-actions"><Link className="ui-button ui-button-secondary" href={`/orders/${encodeURIComponent(order.id)}#service-report`}>查看完整报告</Link><Button onClick={() => void orderAction(`/api/orders/${encodeURIComponent(order.id)}/rating`, { kind: "service", score: 5 })} disabled={busy || ratedService}>确认验收并评分</Button></div>{stars("service", ratedService)}</Card> : null;
-  return <div className="stack conversation-page"><section className="conversation-shell"><p className="muted">没有模型密钥时使用 fake 模式；小栖只整理草稿，不会替你确认。</p><div className="conversation-list" aria-live="polite">{rendered.length ? rendered.map((message) => <div className={`conversation-message ${message.role}`} key={message.id}><span>{message.text}</span></div>) : <p className="muted">例如：我有两只猫，小雪怕生，需要下周一上门喂食。</p>}{progressSteps.length > 0 && <div className={`conversation-progress${progressActive ? " is-active" : ""}`} role="status" aria-live="polite"><strong>{progressActive ? "小栖正在处理" : "本次处理进度"}</strong><ol>{progressSteps.map((step, index) => <li key={`${step}-${index}`}><span>{progressActive && index === progressSteps.length - 1 ? "…" : "✓"}</span>{step}</li>)}</ol></div>}</div><div className="conversation-composer"><textarea className="ui-input" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="说说宠物和这次照护需求" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} /><Button onClick={() => void send()} disabled={busy || !text.trim()}>{busy ? "正在整理" : "发送"}</Button></div></section>{error && <StatusCard type="error" title="这一步没有完成" description={error} />}{orderError && <StatusCard type="error" title="订单状态暂时打不开" description={orderError} />}{cards.map((card) => <Card key={card.id}><div className="section-heading"><h2>{card.kind === "PET_PROFILE_CONFIRM" ? "宠物档案草稿" : card.kind === "REQUEST_CONFIRM" ? "照护需求草稿" : card.kind}</h2><span className="tag tag-soft">{card.mode === "fake" ? "fake 草稿" : "模型草稿"}</span></div><div className="stack" style={{ marginTop: 12 }}>{fields(card.data).map((line) => <p className="muted" key={line}>{line}</p>)}</div>{card.kind === "PET_PROFILE_CONFIRM" && <Button variant="secondary" onClick={() => void confirmPet(card)} disabled={busy}>确认这只宠物</Button>}{card.kind === "REQUEST_CONFIRM" && <Button onClick={() => void confirmRequest(card)} disabled={busy}>确认需求并建单</Button>}</Card>)}{order?.status === "NEEDS_INFO" && <Card><StatusCard type="loading" title="还需要补充需求" description="请回到对话补充服务时间、地点、宠物和预算，确认后才能生成方案。" /></Card>}{planCard}{progressCard}{summaryCard}</div>;
+  return <div className="stack conversation-page"><section className="conversation-shell"><p className="muted">没有模型密钥时使用 fake 模式；小栖只整理草稿，不会替你确认。</p><div className="conversation-list" aria-live="polite">{rendered.length ? rendered.map((message) => <div className={`conversation-message ${message.role}`} key={message.id}><span>{message.text}</span></div>) : <p className="muted">例如：我有两只猫，小雪怕生，需要下周一上门喂食。</p>}{progressSteps.length > 0 && <div className={`conversation-progress${progressActive ? " is-active" : ""}`} role="status" aria-live="polite"><strong>{progressActive ? "小栖正在处理" : "本次处理进度"}</strong><ol>{progressSteps.map((step, index) => <li key={`${step}-${index}`}><span>{progressActive && index === progressSteps.length - 1 ? "…" : "✓"}</span>{step}</li>)}</ol></div>}</div><div className="conversation-composer"><textarea className="ui-input" rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="说说宠物和这次照护需求" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} /><Button onClick={() => void send()} disabled={busy || !text.trim()}>{busy ? "正在整理" : "发送"}</Button></div></section>{error && <StatusCard type="error" title="这一步没有完成" description={error} />}{orderError && <StatusCard type="error" title="订单状态暂时打不开" description={orderError} />}{cards.map((card) => <Card key={card.id}><div className="section-heading"><h2>{card.kind === "PET_PROFILE_CONFIRM" ? "宠物档案草稿" : card.kind === "REQUEST_CONFIRM" ? "照护需求草稿" : card.kind}</h2><span className="tag tag-soft">{card.mode === "fake" ? "fake 草稿" : "模型草稿"}</span></div><div className="stack" style={{ marginTop: 12 }}>{fields(card.data).map((line) => <p className="muted" key={line}>{line}</p>)}</div>{card.kind === "PET_PROFILE_CONFIRM" && <Button variant="secondary" onClick={() => void confirmPet(card)} disabled={busy}>确认这只宠物</Button>}{card.kind === "REQUEST_CONFIRM" && <Button onClick={() => void confirmRequest(card)} disabled={busy}>确认需求并建单</Button>}</Card>)}{order?.status === "NEEDS_INFO" && <Card><StatusCard type="loading" title="还需要补充需求" description="请回到对话补充服务时间、地点、宠物和预算，确认后才能生成方案。" /></Card>}{planCard}{progressCard}{summaryCard}</div>;
 }
