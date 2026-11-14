@@ -107,6 +107,7 @@ export const requestKnownFieldsSchema = z.object({
   preferredStart: z.string().datetime({ offset: true }).optional(),
   preferredEnd: z.string().datetime({ offset: true }).optional(),
   district: text.optional(),
+  serviceAddressRef: id.optional(),
   durationMinutes: z.number().int().positive().optional(),
   budgetCents: z.number().int().nonnegative().optional(),
   feedingAmountG: z.number().positive().optional(),

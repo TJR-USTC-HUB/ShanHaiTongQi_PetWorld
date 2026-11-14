@@ -12,6 +12,7 @@
     "test": "tsx scripts/run-tests.ts",
     "test:watch": "vitest",
     "e2e": "playwright test",
+    "eval": "tsx evals/run.ts",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "prisma db seed",

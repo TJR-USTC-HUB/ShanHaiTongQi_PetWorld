@@ -1,0 +1,175 @@
+import { createHash, randomUUID } from "node:crypto";
+import { z } from "zod";
+import {
+  conversationResponseSchema, conversationStateSchema, extractionResultSchema, parsedRequestSchema,
+  type ConversationCard, type ConversationDomainServices, type ConversationResponse, type ConversationState,
+  type ConversationStreamEvent, type PetConversationDraft, type RequestConversationDraft,
+} from "@/lib/contracts";
+import { extractConversation } from "@/server/ai/conversation-extractor";
+import type { LlmAdapter } from "@/server/ai/llm";
+import type { AgentExecutionStore } from "./execution-store";
+import { redactAgentText, type AgentToolHandler } from "./coordinator";
+
+const messageInputSchema = z.object({ conversationId: z.string().min(1), messageId: z.string().min(1), message: z.string().min(1).max(10_000) }).strict();
+const confirmInputSchema = z.object({ conversationId: z.string().min(1), draftId: z.string().min(1), draftRevision: z.number().int().positive() }).strict();
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const petQuestions = {
+  name: "它叫什么名字？", species: "它是什么动物？", color: "它是什么毛色？", birthApprox: "它大约几岁？",
+  personality: "它平时是什么性格？", diet: "它平时吃什么、每次吃多少？", taboos: "它有哪些饮食或照护禁忌？",
+  careNotes: "还有哪些照护注意事项？没有也可以直接说明。",
+} as const;
+const requestQuestions = {
+  serviceAddressRef: "请在确认卡上选择服务地点。", preferredStart: "你希望哪天、几点开始服务？",
+  budgetCents: "请确认本次服务的预算或报价。", petId: "这次要照护哪只已确认的猫？",
+  durationMinutes: "本次服务预计需要多长时间？", serviceType: "请确认需要猫咪上门基础照护服务。",
+} as const;
+function missingPetFields(draft: PetConversationDraft): string[] {
+  return Object.keys(petQuestions).filter((key) => !draft.fields[key as keyof typeof petQuestions]);
+}
+export function requestMissingFields(known: RequestConversationDraft["known"]): string[] {
+  const missing = Object.keys(requestQuestions).filter((key) => key !== "durationMinutes" && known[key as keyof typeof known] === undefined);
+  if (known.durationMinutes === undefined && known.preferredEnd === undefined) missing.push("durationMinutes");
+  return missing;
+}
+
+export function createConversationService(options: {
+  services: ConversationDomainServices;
+  store: AgentExecutionStore;
+  adapter?: LlmAdapter;
+}) {
+  const { services, store } = options;
+  const turns = new Map<string, Promise<void>>();
+  async function serial<T>(conversationId: string, operation: () => Promise<T>): Promise<T> {
+    const result = (turns.get(conversationId) ?? Promise.resolve()).then(operation);
+    const tail = result.then(() => undefined, () => undefined);
+    turns.set(conversationId, tail);
+    try { return await result; }
+    finally { if (turns.get(conversationId) === tail) turns.delete(conversationId); }
+  }
+  async function readOwned(conversationId: string, actorId: string) {
+    try {
+      const state = conversationStateSchema.parse(await services.readConversation(conversationId, actorId));
+      if (state.ownerId !== actorId || state.conversationId !== conversationId) throw new Error("scope mismatch");
+      return state;
+    } catch { throw new Error("CONVERSATION_ACCESS_DENIED"); }
+  }
+  async function respond(raw: unknown, actorId: string): Promise<ConversationResponse> {
+    const input = messageInputSchema.parse(raw);
+    await readOwned(input.conversationId, actorId);
+    return store.runEvent(`dialogue:${input.conversationId}:${input.messageId}`, hash(`${actorId}:${input.message}`), () => serial(input.conversationId, async () => {
+      const state = await readOwned(input.conversationId, actorId);
+      const active = state.petDrafts.find((draft) => draft.draftId === state.activePetDraftId && !draft.confirmedPetId);
+      const result = extractionResultSchema.parse(await extractConversation({
+        message: input.message,
+        context: {
+          ...state.context,
+          known: state.requestDraft?.known ?? state.context.known,
+          sourceSpans: state.requestDraft?.sourceSpans ?? state.context.sourceSpans,
+          ...(active ? { activePet: { fields: active.fields, sourceSpans: active.sourceSpans, askedField: active.missingFields[0] as keyof typeof petQuestions } } : {}),
+        }, adapter: options.adapter,
+      }));
+      const drafts = structuredClone(state.petDrafts);
+      const changed: PetConversationDraft[] = [];
+      if (!result.unsupportedService) for (const pet of result.pets) {
+        const available = drafts.filter((draft) => !draft.confirmedPetId && !changed.includes(draft));
+        const matches = pet.fields.name ? available.filter((draft) => draft.fields.name === pet.fields.name) : [];
+        const previous = matches.length === 1 ? matches[0]
+          : available.find((draft) => draft.draftId === active?.draftId && (!pet.fields.name || !draft.fields.name))
+            ?? available.find((draft) => !draft.fields.name);
+        const draft: PetConversationDraft = previous ?? { draftId: `pet-draft-${randomUUID()}`, revision: 0, fields: {}, sourceSpans: [], missingFields: [] };
+        draft.fields = { ...draft.fields, ...Object.fromEntries(Object.entries(pet.fields).filter(([, value]) => value !== undefined)) };
+        draft.sourceSpans = [...draft.sourceSpans.filter((span) => !pet.sourceSpans.some((next) => next.field === span.field)), ...pet.sourceSpans];
+        draft.revision++;
+        draft.missingFields = missingPetFields(draft);
+        if (!previous) drafts.push(draft);
+        changed.push(draft);
+      }
+      const hasRequest = !result.unsupportedService && (Boolean(state.requestDraft) || result.request.known.serviceType === "CAT_HOME_VISIT");
+      let requestDraft = state.requestDraft;
+      if (hasRequest) {
+        const known = result.request.known;
+        const missingRequired = requestMissingFields(known);
+        const question = missingRequired.length ? requestQuestions[missingRequired[0] as keyof typeof requestQuestions] : undefined;
+        requestDraft = {
+          draftId: state.requestDraft?.draftId ?? `request-draft-${randomUUID()}`,
+          ...(state.requestId ? { requestId: state.requestId } : {}), known, missingRequired,
+          ownerQuestions: question ? [question] : [], sourceSpans: result.request.sourceSpans,
+        };
+      }
+      const cards: ConversationCard[] = [];
+      if (!result.unsupportedService) {
+        for (const draft of changed) cards.push({ id: draft.draftId, kind: "PET_PROFILE_CONFIRM", mode: result.mode, requiresConfirmation: true, data: draft });
+        if (hasRequest && requestDraft) cards.push({ id: requestDraft.draftId, kind: "REQUEST_CONFIRM", mode: result.mode, requiresConfirmation: true, data: requestDraft });
+      }
+      let question: string | undefined;
+      let activePetDraftId = state.activePetDraftId;
+      if (!result.unsupportedService) {
+        if (hasRequest) question = requestDraft?.ownerQuestions[0];
+        else {
+          const incomplete = changed.find((draft) => draft.missingFields.length) ?? drafts.find((draft) => !draft.confirmedPetId && draft.missingFields.length);
+          if (incomplete) {
+            activePetDraftId = incomplete.draftId;
+            question = `${incomplete.fields.name ? `${incomplete.fields.name}：` : ""}${petQuestions[incomplete.missingFields[0] as keyof typeof petQuestions]}`;
+          } else if (!drafts.length && !state.context.pets.length) question = "你有几只宠物？请先告诉我其中一只的名字。";
+        }
+      }
+      const text = result.unsupportedService ? "目前只支持猫咪上门基础照护，暂不支持遛狗等其他服务。"
+        : `${cards.length ? "已整理为待确认草稿，确认卡片前不会保存宠物档案。" : "我会根据你明确提供的信息继续整理。"}${changed.some((draft) => draft.fields.healthNotes) ? "健康信息只记录你的原话，不提供诊断或用药建议。" : ""}${question ?? "请核对并逐张确认已提供的信息。"}`;
+      const next: ConversationState = { ...state, revision: state.revision + 1, petDrafts: drafts, ...(requestDraft ? { requestDraft } : {}), ...(activePetDraftId ? { activePetDraftId } : {}) };
+      // A saves the conversation and its pre-authorized request draft in one transaction.
+      try {
+        const parsed = hasRequest && state.requestId && requestDraft
+          ? parsedRequestSchema.parse({ requestId: state.requestId, known: requestDraft.known, missingRequired: requestDraft.missingRequired,
+            ownerQuestions: requestDraft.ownerQuestions, sourceSpans: requestDraft.sourceSpans,
+          }) : undefined;
+        await services.saveConversation(next, actorId, state.revision, `dialogue-turn:${input.conversationId}:${input.messageId}`, parsed);
+      } catch { throw new Error("CONVERSATION_SAVE_FAILED"); }
+      return conversationResponseSchema.parse({ conversationId: input.conversationId, revision: next.revision, mode: result.mode,
+        text: redactAgentText(text), cards, ...(question ? { question } : {}), unsupportedService: result.unsupportedService,
+        ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
+      });
+    }));
+  }
+  return {
+    respond,
+    async confirmPet(raw: unknown, actorId: string): Promise<{ petId: string }> {
+      const input = confirmInputSchema.parse(raw);
+      return serial(input.conversationId, async () => {
+        await readOwned(input.conversationId, actorId);
+        try {
+          return await services.confirmPetDraft(input, actorId, `confirm-pet:${input.conversationId}:${input.draftId}:${input.draftRevision}`);
+        } catch { throw new Error("PET_DRAFT_CONFIRMATION_FAILED"); }
+      });
+    },
+    async *stream(raw: unknown, actorId: string): AsyncGenerator<ConversationStreamEvent> {
+      yield { type: "status", message: "正在整理待确认草稿" };
+      try {
+        const response = await respond(raw, actorId);
+        const characters = Array.from(response.text);
+        for (let offset = 0; offset < characters.length; offset += 12) yield { type: "text", delta: characters.slice(offset, offset + 12).join("") };
+        for (const card of response.cards) yield { type: "card", card };
+        yield { type: "done", response };
+      } catch { yield { type: "error", code: "CONVERSATION_FAILED" }; }
+    },
+  };
+}
+
+/** Registered only after A supplies request-reference authorization to the B1 coordinator. */
+export function createParseRequestTool(services: Pick<ConversationDomainServices, "saveParsedRequest" | "readRequestForParsing">, adapter?: LlmAdapter): AgentToolHandler {
+  return async (input, execution) => {
+    let request: Awaited<ReturnType<ConversationDomainServices["readRequestForParsing"]>>;
+    try { request = await services.readRequestForParsing(String(input.requestId), execution.event.actorId); }
+    catch { throw new Error("REQUEST_SOURCE_NOT_AUTHORIZED"); }
+    if (request.requestId !== input.requestId || request.orderId !== input.orderId || request.orderId !== execution.event.orderId) throw new Error("REQUEST_SOURCE_SCOPE_MISMATCH");
+    // rawText/known in a model-selected call are not facts. Read both from A's authenticated domain service.
+    const result = await extractConversation({ message: request.rawText, context: request.context, adapter });
+    if (result.unsupportedService) throw new Error("UNSUPPORTED_SERVICE_CAT_HOME_VISIT_ONLY");
+    const missingRequired = requestMissingFields(result.request.known);
+    const parsed = parsedRequestSchema.parse({ requestId: input.requestId, known: result.request.known, sourceSpans: result.request.sourceSpans,
+      missingRequired, ownerQuestions: missingRequired.length ? [requestQuestions[missingRequired[0] as keyof typeof requestQuestions]] : [],
+    });
+    try { await services.saveParsedRequest(parsed.requestId, execution.event.actorId, parsed, execution.idempotencyKey); }
+    catch { throw new Error("REQUEST_DRAFT_SAVE_FAILED"); }
+    return parsed;
+  };
+}

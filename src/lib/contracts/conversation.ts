@@ -1,0 +1,84 @@
+import { z } from "zod";
+import { agentPetContextSchema, requestKnownFieldsSchema } from "./agent";
+import type { OrderDomainServices, ParsedRequest } from "./index";
+
+const id = z.string().min(1).max(200);
+const text = z.string().min(1).max(4000);
+export const conversationSourceSchema = z.object({
+  field: id, text, source: z.enum(["owner_message", "pet_profile", "provider_offer"]),
+}).strict();
+export const petProfileFieldsSchema = z.object({
+  name: text.optional(), species: text.optional(), color: text.optional(), birthApprox: text.optional(),
+  personality: text.optional(), diet: text.optional(), taboos: text.optional(), healthNotes: text.optional(), careNotes: text.optional(),
+}).strict();
+export type PetProfileFields = z.infer<typeof petProfileFieldsSchema>;
+export const conversationKnownSchema = requestKnownFieldsSchema.extend({ serviceAddressRef: id.optional() });
+export const conversationExtractionSchema = z.object({
+  pets: z.array(z.object({ fields: petProfileFieldsSchema, sourceSpans: z.array(conversationSourceSchema) }).strict()).max(20),
+  request: z.object({ known: conversationKnownSchema, sourceSpans: z.array(conversationSourceSchema) }).strict(),
+  unsupportedService: z.boolean(),
+}).strict();
+export type ConversationExtraction = z.infer<typeof conversationExtractionSchema>;
+export const conversationContextSchema = z.object({
+  referenceTime: z.string().datetime({ offset: true }),
+  pets: z.array(agentPetContextSchema).max(20).default([]),
+  known: conversationKnownSchema.default({}),
+  sourceSpans: z.array(conversationSourceSchema).default([]),
+  providerOffer: z.object({ budgetCents: z.number().int().nonnegative(), sourceText: text }).strict().optional(),
+  serviceAddressRef: id.optional(),
+  activePet: z.object({ fields: petProfileFieldsSchema, sourceSpans: z.array(conversationSourceSchema), askedField: petProfileFieldsSchema.keyof().optional() }).strict().optional(),
+}).strict();
+export type ConversationContext = z.infer<typeof conversationContextSchema>;
+export const extractionResultSchema = conversationExtractionSchema.extend({
+  mode: z.enum(["fake", "real"]), fallbackReason: id.optional(),
+});
+export type ExtractionResult = z.infer<typeof extractionResultSchema>;
+
+export const petConversationDraftSchema = z.object({
+  draftId: id, revision: z.number().int().positive(), fields: petProfileFieldsSchema,
+  sourceSpans: z.array(conversationSourceSchema), missingFields: z.array(id),
+  confirmedPetId: id.optional(),
+}).strict();
+export type PetConversationDraft = z.infer<typeof petConversationDraftSchema>;
+export const requestConversationDraftSchema = z.object({
+  draftId: id, requestId: id.optional(), known: conversationKnownSchema,
+  missingRequired: z.array(id), ownerQuestions: z.array(text).max(1), sourceSpans: z.array(conversationSourceSchema),
+}).strict();
+export type RequestConversationDraft = z.infer<typeof requestConversationDraftSchema>;
+export const conversationStateSchema = z.object({
+  conversationId: id, ownerId: id, revision: z.number().int().nonnegative(),
+  context: conversationContextSchema,
+  petDrafts: z.array(petConversationDraftSchema), requestDraft: requestConversationDraftSchema.optional(),
+  requestId: id.optional(), orderId: id.optional(),
+  activePetDraftId: id.optional(),
+}).strict();
+export type ConversationState = z.infer<typeof conversationStateSchema>;
+
+const cardBase = z.object({ id, mode: z.enum(["fake", "real"]) });
+export const conversationCardSchema = z.discriminatedUnion("kind", [
+  cardBase.extend({ kind: z.literal("PET_PROFILE_CONFIRM"), requiresConfirmation: z.literal(true), data: petConversationDraftSchema }).strict(),
+  cardBase.extend({ kind: z.literal("REQUEST_CONFIRM"), requiresConfirmation: z.literal(true), data: requestConversationDraftSchema }).strict(),
+]);
+export type ConversationCard = z.infer<typeof conversationCardSchema>;
+export const conversationResponseSchema = z.object({
+  conversationId: id, revision: z.number().int().nonnegative(), mode: z.enum(["fake", "real"]),
+  text, cards: z.array(conversationCardSchema), question: text.optional(),
+  unsupportedService: z.boolean(), fallbackReason: id.optional(),
+}).strict();
+export type ConversationResponse = z.infer<typeof conversationResponseSchema>;
+export type ConversationStreamEvent =
+  | { type: "status"; message: string }
+  | { type: "text"; delta: string }
+  | { type: "card"; card: ConversationCard }
+  | { type: "done"; response: ConversationResponse }
+  | { type: "error"; code: string };
+
+/** A owns persistence and authenticated ownership. B never accesses the underlying tables. */
+export interface ConversationDomainServices extends Pick<OrderDomainServices, "saveParsedRequest"> {
+  readRequestForParsing(requestId: string, actorId: string): Promise<{ requestId: string; orderId: string; rawText: string; context: ConversationContext }>;
+  readConversation(conversationId: string, actorId: string): Promise<ConversationState>;
+  /** Atomically compare revision and save state plus its optional bound request draft. Never partially commit. */
+  saveConversation(state: ConversationState, actorId: string, expectedRevision: number, idempotencyKey: string, parsedRequest?: ParsedRequest): Promise<void>;
+  /** Must atomically verify the stored draft/version and create only that one pet, idempotently. */
+  confirmPetDraft(input: { conversationId: string; draftId: string; draftRevision: number }, actorId: string, idempotencyKey: string): Promise<{ petId: string }>;
+}

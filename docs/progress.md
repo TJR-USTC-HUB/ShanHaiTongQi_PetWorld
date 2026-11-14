@@ -1,5 +1,19 @@
 # 执行日志
 
+## 2026-11-14 15:33  B2 对话建档与需求解析  [完成]
+- 做了什么：同步至甲的 A2b 主线后，仅实现 B2 的服务端对话服务、已校验文字分块与结构化卡片流、单宠物独立草稿及显式单卡确认、带来源的 parse_request 和单项追问。未提前做 B3–B6；未修改甲的 schema、迁移、状态机、页面或 API。只应用主线已有迁移并重新生成 Prisma Client。
+- 契约变更（已先行声明）：新增 `src/lib/contracts/conversation.ts` 并导出会话、草稿、字段来源、卡片、流事件及 ConversationDomainServices；原有需求已知字段增加可选 serviceAddressRef，区级文本不等同于已选择地点。readRequestForParsing 由甲返回已鉴权的需求原文、所属订单、已知值与来源，工具不把模型传入的 rawText/known 当事实。saveConversation 的可选 parsedRequest 必须与会话 revision 检查、状态写入原子提交；confirmPetDraft 必须原子校验存储草稿版本、身份并且只写所选一只。保留甲的原 OrderDomainServices 签名。
+- B2 验收 1（通过）：`pnpm eval` 在 fake 下逐条输出完整、缺时间、缺地点、两只宠物、含禁忌、不支持服务六类新输入，summary 为 total=6、passed=6、failed=0。`tests/b2.extraction.test.ts`、`tests/b2.conversation.test.ts`、`tests/b2.evals.test.ts` 定向实跑 3 files / 47 tests passed，覆盖不同结果、缺项省略、只问一项、多轮名字/饮食/“没有”短答、主人原话来源、金额整数分、模型坏 JSON/空输出/异常回退、伪造价格/宠物 ID/跨猫字段拒绝；不支持的服务不产生可确认卡片，工具不保存该需求；健康只记原话，不给医疗建议。
+- B2 验收 2（通过，仅内存假领域实现）：两只猫得到两张独立确认卡，确认前写入 0 只，确认一张后只写入对应 1 只；先说数量、后补名字仍保持两份草稿。测试覆盖跨账号、篡改确认内容、旧 revision、重复消息与并发确认；同会话消息串行，跨实例 CAS 冲突时会话/需求草稿不部分提交；持久化失败只输出 error、不输出 done。不宣称已验证真实 Pet/会话落库。
+- B2 验收 3（通过，如实含回退）：本机 .env 读取密钥，进程内设置 AI_MODE=real 后实跑 `pnpm eval`，DeepSeek / deepseek-flash / adapterMode=real；total=6、passed=6、failed=0、realResults=2、fallbackResults=4。四条因 MODEL_UNGROUNDED_OUTPUT 使用确定性规则回退，没有把它们计为模型直接成功。安全结构化结果保存在 `experiments/b2-real-2026-11-14T07-16-16-283Z.json`；未记录密钥、上游原始响应或错误堆栈，未调用其它供应商。
+- 全套检查（先失败后通过）：同步 A2b 后，首次 `pnpm lint`、`pnpm typecheck` 通过；`pnpm test` 为 112 passed / 1 failed，第一处原文 `Error: PHONE_ENC_KEY is missing`，来自甲新增的 A2b 登录集成测试，本机 .env 尚无这组加密变量。未改甲的代码或 .env；仅在第二次检查的 PowerShell 子进程内随机生成 PHONE_ENC_KEY、PHONE_HMAC_KEY，两值不输出、不落盘，AI_MODE=fake。随后顺序运行 `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e` 全部通过：17 files / 113 tests passed；测试库 10 migrations、No pending migrations to apply；Playwright 7 passed（1.8m，单 worker，F4 39.8s）。当前 .env 直接运行 A2b 登录测试仍需先补齐甲要求的环境变量，不能将临时测试配置视为正式配置已交付。
+- 改动与安全：仅 B 的 agent/ai/evals、共享契约、B2 测试、package.json 的 eval 命令、脱敏评测结果与本记录；数据库无本轮自建迁移。模型只接收白名单及区级文本，过滤地点引用及其来源，脱敏详细地址、楼栋房号、门禁、连续或分组手机号与凭据。提交前对 15 个变更文件按本机秘密值与凭据模式扫描，secretFiles=0、credentialPatternFiles=0；.env 不提交。
+- fake / 真实模型：三类 B2 自动化及所有领域保存/确认测试采用显式 memory-fake；全仓旧流程使用本地 PostgreSQL 与 fake 模型/假网关。真实模型仅上述六场景提取评测，四条明确回退；未做 B2 页面或真实会话持久化集成。
+- 遗留问题 / 需要甲处理：实现 readConversation、saveConversation（含会话/需求原子事务与 revision）、confirmPetDraft（单卡幂等写真实 Pet）、readRequestForParsing 的授权与事实来源，接入登录态 API/页面及持久化执行存储。memory-fake 重启会丢数据，不能用于生产可靠性保证。请甲补齐新成员 A2b 本地加密变量配置或让测试夹具自行准备测试密钥。E2E 开发服务出现一次 `Failed to generate static paths ... Unexpected end of JSON input`，最终七项均通过；未在本轮修改甲的页面或扩大排查。
+- 需要乙处理：甲接入上述领域端口后再联调真实保存；本轮已完成 B2 范围，没有开始 B3。
+- 需要决定：首次建档尚无订单时，会话及草稿如何落表由甲确定；乙保守使用服务端草稿 ID，不冒充业务 requestId。地点只接受甲返回的受信引用，缺地点仍追问。上述选择不阻止本轮使用契约和内存假实现开发与验收。
+- commit：本记录随 `B2: 对话建档与来源校验需求解析` 提交，实际提交号见 Git；契约变更随 main 发布供甲同步。
+
 ## 2026-11-14 08:10  A2b 微信登录与支付对接层  [完成（仅假网关验证）]
 - 做了什么：读取并提交 docs/integration/微信登录与支付对接设计.md 与 target-postgresql.reference.sql；按配置交付说明把八个变量合入本地 .env（未提交密钥）。新增 integration schema 六表、V1.3 Order.paidPaymentId 一次性设置触发器、SUCCESS 事实约束兼容迁移；实现 HMAC 请求/Webhook 签名、300 秒时间窗和 nonce 防重放、服务端微信客户端及仅 DEMO_MODE=true 可用的进程内假网关；实现手机号 PKCE 登录意图、浏览器绑定 Cookie、身份映射与冲突保护；实现支付金额锁定、订单归属/状态校验、幂等、UNKNOWN、关单、支付事实、Webhook 原子入账、版本防回退、并发 Inbox 去重、异常 Outbox 和单次租约 Worker；补充登录、支付、Webhook API 与登录页演示模式文案；支持 identity.verified/updated/disabled 事件的版本保护。
 - 验收结果：1）通过：pnpm db:deploy 实际显示 10 migrations、No pending migrations；pnpm test 使用 petworld_test，14 个测试文件、66 个测试通过，覆盖固定签名、时间窗/nonce、PKCE 错 verifier、浏览器绑定、重复消费、过期意图、手机号冲突、金额重算、活跃付款（含 UNKNOWN）、订单归属、SUCCESS 事实约束、事件逆序/哈希冲突/20 次并发重复投递、事务幂等与 Outbox 租约；2）通过：支付成功只设置 Order.paidPaymentId，订单履约状态保持 CONFIRMED；3）通过：pnpm lint；4）通过：pnpm typecheck；5）通过：pnpm e2e，7 个既有 F0/F1/F3/F4 用例通过（38.0s）；6）签名固定向量测试通过。真实网关只读请求、真实登录和真实小额支付均未执行，因为交付说明明确 WECHAT_GATEWAY_BASE_URL 为空且网关尚未部署/注册，不能用占位地址冒充联调。

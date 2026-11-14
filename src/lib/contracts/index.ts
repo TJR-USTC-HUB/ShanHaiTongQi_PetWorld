@@ -53,3 +53,4 @@ export const ORDER_STATUSES: readonly OrderStatus[] = ['DRAFT','NEEDS_INFO','PLA
 export const V1_3_ORDER_CONCEPTS = { serviceType: 'CAT_HOME_VISIT', billingCurrency: 'CNY', billingUnit: 'cents' } as const;
 
 export * from './agent';
+export * from './conversation';
