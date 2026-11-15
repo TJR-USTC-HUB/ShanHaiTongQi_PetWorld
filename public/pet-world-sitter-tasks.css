@@ -1,0 +1,26 @@
+.sitter-task-row { display: flex; align-items: flex-start; gap: 10px; }
+.sitter-task-row .step-dot { flex: none; margin-top: 14px; }
+.sitter-task-summary { flex: 1; min-width: 0; height: 164px; padding: 14px; text-align: left; display: flex; flex-direction: column; gap: 8px; overflow: hidden; cursor: pointer; color: var(--text-cocoa); }
+.sitter-task-summary:focus-visible { outline: 3px solid var(--accent-mist-dark); outline-offset: 2px; }
+.sitter-task-summary-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.sitter-task-summary-head strong { min-width: 0; font-size: 17px; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.sitter-task-badge { flex: none; max-width: 102px; padding: 3px 7px; border-radius: 10px; background: var(--accent-mist); color: var(--text-cocoa); font-size: 11px; line-height: 1.4; }
+.needs-attention .sitter-task-badge { background: var(--secondary-apricot-deep); }
+.sitter-task-excerpt { font-size: 14px; line-height: 1.45; color: var(--text-warm); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.sitter-task-summary-foot { margin-top: auto; padding-top: 8px; border-top: 1px dashed var(--line-soft); display: flex; gap: 7px; align-items: center; justify-content: space-between; font-size: 12px; line-height: 1.4; color: var(--text-warm); }
+.sitter-task-summary-foot > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sitter-task-summary-foot > span:last-child { flex: none; color: var(--accent-mist-dark); font-weight: 700; }
+#sitter-task-dialog { width: min(520px, calc(100vw - 24px)); max-height: min(88dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 24px)); padding: 0; border: 1px solid var(--line-soft); border-radius: 24px; background: var(--bg-cream); color: var(--text-cocoa); overflow: hidden; }
+#sitter-task-dialog[open] { display: flex; flex-direction: column; }
+#sitter-task-dialog::backdrop { background: color-mix(in srgb, var(--text-cocoa) 45%, transparent); }
+.sitter-task-dialog-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-shrink: 0; padding: 18px; border-bottom: 1px dashed var(--line-soft); }
+.sitter-task-dialog-header span { color: var(--accent-mist-dark); font-size: 12px; }
+.sitter-task-dialog-header h2 { margin: 3px 0 0; font-size: 20px; font-weight: 700; line-height: 1.4; overflow-wrap: anywhere; }
+.sitter-task-dialog-header button { flex: none; background: var(--secondary-apricot); border: 0; border-radius: 12px; padding: 10px 14px; min-height: 44px; }
+#sitter-task-dialog-body { padding: 16px 18px 20px; overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
+.sitter-task-fields { margin: 0; padding: 0; border: 0; min-width: 0; }
+.sitter-task-full-instruction { font-size: 15px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sitter-task-detail-status { font-size: 13px; color: var(--accent-mist-dark); margin: 8px 0; }
+.sitter-task-error, .sitter-task-working { padding: 10px; border-radius: 12px; margin-bottom: 12px; background: var(--secondary-apricot); color: var(--text-warm); font-size: 14px; }
+@media (prefers-reduced-motion: no-preference) { #sitter-task-dialog[open] { animation: sitter-dialog-enter .18s ease-out; } }
+@keyframes sitter-dialog-enter { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }

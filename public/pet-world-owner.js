@@ -203,6 +203,30 @@
     finally { owner.loading = false; applyRoleChrome(); updateTabHighlight(); renderCurrentPage(); }
   }
   window.ownerReload = () => { void reload(); };
+  // Read-only background refresh for companion feedback; never discard local form edits.
+  window.ownerRefreshCompanion = async () => {
+    const id = owner.selectedOrderId;
+    if (!id || owner.busy || owner.loading || appState.role !== "owner") return false;
+    const seq = ++orderLoadSeq;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    let data, reportDetails = owner.reportDetails;
+    try {
+      data = await api(`/api/orders/${pathId(id)}`, { signal: controller.signal });
+      if (data.order?.reportsV13?.[0]?.id && data.order.reportsV13[0].id !== owner.order?.reportsV13?.[0]?.id) {
+        reportDetails = (await api(`/api/orders/${pathId(id)}/reports/details`, { signal: controller.signal })).details || null;
+      }
+    }
+    finally { clearTimeout(timeout); }
+    if (seq !== orderLoadSeq || owner.busy || owner.loading || appState.role !== "owner" || owner.selectedOrderId !== id) return false;
+    owner.order = data.order;
+    owner.reportDetails = reportDetails;
+    const index = owner.orders.findIndex(order => order.id === id);
+    if (index >= 0) owner.orders[index] = data.order;
+    syncConsent(owner.order);
+    renderCurrentPage();
+    return true;
+  };
   /** 点按钮后的统一反馈：成功弹提示（说清做了什么），失败也弹提示（错误卡在页面顶部，滚在下面看不到）。 */
   const say = (text) => { if (typeof showToast === "function" && text) showToast(text); };
   async function act(task, successText) {

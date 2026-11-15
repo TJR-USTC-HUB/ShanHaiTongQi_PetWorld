@@ -174,15 +174,95 @@
     const questions = questionsFor(task);
     return `<div class="mt-2 space-y-2">${rolesFor(task).map(role => { const evidence = (task.evidences || []).filter(item => item.evidenceRole === role); return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2"><p class="text-sm font-bold">${esc(role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')} · 已接收 ${evidence.length} 张</p><button onclick="PetWorldSitter.openCamera('${esc(task.id)}','${role}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="pw-btn pw-btn-blue">${window.petWorldIcon('sitter', 'sitter-photo-upload', 16)} 打开站内相机</button>${task.status !== 'SUBMITTED' ? `<label class="pw-btn pw-btn-blue ml-2 cursor-pointer" data-testid="system-camera">拍照（系统相机/水印相机）<input type="file" accept="image/*" capture="environment" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.cameraFile('${esc(task.id)}','${role}',this)"></label>` : ''}${demoOn() && task.status !== 'SUBMITTED' ? `<label class="pw-btn pw-btn-blue ml-2 cursor-pointer">从相册选图（演示）<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.uploadFile('${esc(task.id)}','${role}',this)"></label>` : ''}<div class="flex flex-wrap">${evidence.map(item => `<div class="text-center">${V().thumb(item, esc, role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')}<button onclick="PetWorldSitter.withdrawEvidence('${esc(item.id)}','${esc(task.id)}')" ${state.busy ? 'disabled' : ''} class="pw-btn pw-btn-danger pw-btn-sm mt-1" data-testid="withdraw-evidence">撤销这张</button></div>`).join('')}</div></div>`; }).join('')}${amount ? `<label class="block text-sm">本次喂食量（克）<input id="sitter-amount-${esc(task.id)}" type="number" min="0.1" step="0.1" class="field mt-1" value="${esc(task.submission && task.submission.amountG || '')}"></label>` : ''}${walkPanel(task)}${questions.map(q => `<label class="block text-sm">${esc(q.prompt || '核验问题')}<input data-sitter-question="${esc(task.id)}" data-question-id="${esc(q.id || '')}" class="field mt-1" placeholder="按现场实际填写"></label>`).join('')}${observation ? `<label class="block text-sm">现场观察记录<textarea id="sitter-observation-${esc(task.id)}" class="field mt-1" rows="2">${esc(task.submission && task.submission.observation || '')}</textarea></label>` : ''}<button onclick="PetWorldSitter.submitTask('${esc(task.id)}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[15px] font-bold px-3 py-1.5 rounded-lg bg-[#5C87A8] text-white">${task.status === 'SUBMITTED' ? '已提交' : '提交任务记录'}</button>${(task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status)).map(issue => `<div class="text-sm text-[#8A5A17]">待处理：${esc(issue.reason)}<button onclick="PetWorldSitter.recheck('${esc(issue.id)}','${esc(task.id)}')" class="pw-btn pw-btn-primary pw-btn-sm ml-2">补证后重新核验</button></div>`).join('')}</div>`;
   }
-  /** 一张任务卡的 HTML（任务线整页渲染和单卡异步刷新共用）。 */
+  /** 任务线只放定高摘要；完整证据和填写操作在详情弹窗内。 */
   function taskCardHtml(order, task, index) {
-    return `<div class="flex gap-2.5 relative" data-task-card="${esc(task.id)}"><div class="step-dot ${task.status === 'SUBMITTED' ? 'done' : ''}">${task.status === 'SUBMITTED' ? '✓' : index + 1}</div><div class="scrap-card p-3 flex-1"><div class="flex justify-between gap-2"><strong class="text-base">${esc(task.title)}</strong><span class="text-[15px]">${esc(taskText[task.fulfillmentState] || task.status)}</span></div><p class="text-sm text-[#5A4638] mt-1">${esc(task.instruction)}</p>${V().beforeAfterGap(task.evidences) ? `<p class="text-sm text-[#5C87A8] mt-1" data-testid="photo-gap">🕒 ${esc(V().beforeAfterGap(task.evidences))}</p>` : ''}${V().html(V().latest(task.verifications), esc)}${order.status === 'IN_PROGRESS' ? taskForm(task) : ''}</div></div>`;
+    const submitted = task.status === 'SUBMITTED';
+    const warning = ['INSUFFICIENT', 'INCONSISTENT', 'HUMAN_REVIEW'].includes(task.fulfillmentState);
+    const evidence = (task.evidences || []).length;
+    const needed = rolesFor(task).map(roleName).join('、') || '文字记录';
+    return `<div class="sitter-task-row relative" data-task-card="${esc(task.id)}"><div class="step-dot ${submitted ? 'done' : ''}">${submitted ? '✓' : index + 1}</div><button type="button" onclick="PetWorldSitter.openTask('${esc(task.id)}')" data-task-open="${esc(task.id)}" aria-haspopup="dialog" class="scrap-card sitter-task-summary ${warning ? 'needs-attention' : ''}"><span class="sitter-task-summary-head"><strong>${esc(task.title)}</strong><span class="sitter-task-badge">${esc(taskText[task.fulfillmentState] || (submitted ? '已提交' : '待执行'))}</span></span><span class="sitter-task-excerpt">${esc(task.instruction)}</span><span class="sitter-task-summary-foot"><span>${walk.watching && walk.taskId === task.id ? '正在记录轨迹' : `证据 ${evidence} 张 · ${esc(needed)}`}</span><span>查看详情 ›</span></span></button></div>`;
+  }
+  const taskDrafts = new Map();
+  let taskDialog = null, activeTaskId = '', dialogKey = '';
+  const inputKey = el => el.id || el.getAttribute('data-question-id');
+  function saveTaskDraft() {
+    if (!activeTaskId || !taskDialog) return;
+    const values = new Map();
+    taskDialog.querySelectorAll('input:not([type=file]), textarea, select').forEach(el => { if (inputKey(el)) values.set(inputKey(el), el.value); });
+    if (values.size) taskDrafts.set(activeTaskId, values);
+  }
+  function closeTask() {
+    if (!activeTaskId) return;
+    const previous = activeTaskId;
+    saveTaskDraft(); activeTaskId = ''; dialogKey = '';
+    if (state.cameraStream) state.cameraStream.getTracks().forEach(track => track.stop());
+    state.cameraStream = null; state.camera = null;
+    if (taskDialog?.open) taskDialog.close();
+    document.querySelector(`[data-task-open="${CSS.escape(previous)}"]`)?.focus({ preventScroll: true });
+  }
+  function ensureTaskDialog() {
+    if (taskDialog) return;
+    taskDialog = document.createElement('dialog'); taskDialog.id = 'sitter-task-dialog';
+    taskDialog.setAttribute('aria-labelledby', 'sitter-task-dialog-title');
+    taskDialog.innerHTML = '<header class="sitter-task-dialog-header"><div><span>本次照护任务</span><h2 id="sitter-task-dialog-title"></h2></div><button type="button" data-close-task aria-label="关闭任务详情">关闭</button></header><div id="sitter-task-dialog-body"></div>';
+    document.getElementById('app-frame').append(taskDialog);
+    taskDialog.querySelector('[data-close-task]').addEventListener('click', closeTask);
+    taskDialog.addEventListener('close', closeTask);
+    taskDialog.addEventListener('click', event => {
+      if (event.target !== taskDialog) return;
+      const rect = taskDialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeTask();
+    });
+  }
+  function taskDetails(task) {
+    const photos = rolesFor(task).map(role => `<section><p class="text-sm font-bold">${esc(roleName(role))}</p><div class="flex flex-wrap">${(task.evidences || []).filter(item => item.evidenceRole === role).map(item => V().thumb(item, esc, roleName(role))).join('') || '<p class="text-sm text-[#9A8578]">暂无照片</p>'}</div></section>`).join('');
+    const submission = task.submission || {};
+    const completed = `<div class="space-y-3">${photos}${submission.amountG != null ? `<p>本次喂食量：${esc(submission.amountG)} 克</p>` : ''}${submission.observation ? `<p>现场观察记录：${esc(submission.observation)}</p>` : ''}</div>`;
+    return `<p class="sitter-task-full-instruction">${esc(task.instruction)}</p><p class="sitter-task-detail-status">${esc(taskText[task.fulfillmentState] || (task.status === 'SUBMITTED' ? '已提交' : '待执行'))}</p>${V().beforeAfterGap(task.evidences) ? `<p class="text-sm text-[#5C87A8] mt-1" data-testid="photo-gap">${esc(V().beforeAfterGap(task.evidences))}</p>` : ''}${V().html((task.verifications || [])[0], esc)}${state.order.status === 'IN_PROGRESS' ? taskForm(task) : completed}`;
+  }
+  function syncTaskDialog() {
+    if (!activeTaskId) return;
+    const task = taskRows(state.order || {}).find(item => item.id === activeTaskId);
+    if (appState.role !== 'sitter' || appState.currentPage !== 'line' || !task) { closeTask(); return; }
+    const nextKey = JSON.stringify([task, state.order.status, state.cardBusy, state.busy, state.error, state.camera, walk.view, walk.watching, walk.note]);
+    if (nextKey === dialogKey) return;
+    saveTaskDraft(); dialogKey = nextKey;
+    const body = taskDialog.querySelector('#sitter-task-dialog-body');
+    const top = body.scrollTop;
+    const focus = document.activeElement;
+    const focusId = body.contains(focus) ? inputKey(focus) : '';
+    taskDialog.querySelector('h2').textContent = task.title;
+    body.innerHTML = `${state.error ? `<p role="alert" class="sitter-task-error">${esc(state.error)}</p>` : ''}${state.cardBusy ? '<p role="status" class="sitter-task-working">正在保存，请稍候…</p>' : ''}${cameraView()}<fieldset class="sitter-task-fields" ${state.cardBusy || state.busy ? 'disabled' : ''}>${taskDetails(task)}</fieldset>`;
+    if (task.status === 'SUBMITTED') taskDrafts.delete(task.id);
+    else {
+      const values = taskDrafts.get(task.id);
+      body.querySelectorAll('input:not([type=file]), textarea, select').forEach(el => { if (values?.has(inputKey(el))) el.value = values.get(inputKey(el)); });
+    }
+    body.querySelectorAll('[data-question-id]').forEach(el => {
+      if (!taskDrafts.get(task.id)?.has(inputKey(el))) el.value = task.submission?.answers?.[el.getAttribute('data-question-id')] ?? '';
+    });
+    if (task.status === 'SUBMITTED') body.querySelectorAll('input:not([type=file]), textarea, select').forEach(el => { el.disabled = true; });
+    if (focusId) [...body.querySelectorAll('input, textarea, select')].find(el => inputKey(el) === focusId)?.focus({ preventScroll: true });
+    body.scrollTop = top;
+    const video = body.querySelector('video');
+    if (video && state.cameraStream) { video.srcObject = state.cameraStream; void video.play().catch(() => {}); }
+  }
+  function openTask(taskId) {
+    if (!taskRows(state.order || {}).some(task => task.id === taskId)) return;
+    if (activeTaskId && activeTaskId !== taskId) closeTask();
+    ensureTaskDialog();
+    if (activeTaskId !== taskId) taskDialog.querySelector('#sitter-task-dialog-body').replaceChildren();
+    activeTaskId = taskId; dialogKey = '';
+    syncTaskDialog();
+    if (!taskDialog.open) taskDialog.showModal();
+    taskDialog.querySelector('#sitter-task-dialog-body').scrollTop = 0;
   }
   /** 只刷新这一张卡：卡片上显示转圈，重新读取订单后原地替换这张卡，整页不重绘、滚动位置不动。 */
   async function cardAction(taskId, action, success, busyText) {
     if (state.busy || state.cardBusy) return;
     const cardEl = () => document.querySelector(`[data-task-card="${CSS.escape(taskId)}"]`);
     state.cardBusy = taskId; state.error = '';
+    syncTaskDialog();
     const el = cardEl();
     if (el) el.insertAdjacentHTML('beforeend', `<div data-card-loading class="absolute inset-0 rounded-2xl bg-white/70 flex items-center justify-center gap-2 text-[15px] text-[#3E6F94] z-10"><span class="pw-spinner"></span>${esc(busyText || '处理中…')}</div>`);
     try {
@@ -201,7 +281,7 @@
       state.error = error.message || '操作没有完成';
       const target = cardEl(); const loading = target && target.querySelector('[data-card-loading]'); if (loading) loading.remove();
       rerender();
-    } finally { state.cardBusy = ''; }
+    } finally { state.cardBusy = ''; syncTaskDialog(); }
   }
   function cameraView() {
     if (!state.camera) return '';
@@ -222,7 +302,7 @@
     const reportReady = ['SUBMITTED', 'ACCEPTANCE_PENDING', 'COMPLETED', 'ARCHIVED'].includes(order.status);
     const snapshot = state.report && state.report.snapshot;
     const reportPanel = snapshot ? `<div class="scrap-card p-3.5 space-y-2"><h2 class="font-hand text-base">服务报告 · ${esc(state.report.status === 'ACCEPTED' ? '主人已验收' : '草案待主人验收')}</h2><p class="text-[15px] text-[#5A4638]">${esc(snapshot.summary || '暂无摘要')}</p>${Array.isArray(snapshot.items) ? snapshot.items.map(item => `<p class="text-sm">${esc(tasks.find(task => task.id === item.taskId)?.title || '照护任务')}：${esc(taskText[item.fulfillmentState] || item.fulfillmentState)}${item.note ? ` · ${esc(item.note)}` : ''}</p>`).join('') : ''}<p class="text-sm text-[#9A8578]">${esc(snapshot.generationMode === 'model' ? '模型草案' : '规则草案')}；实际验收由主人确认。</p></div>` : '';
-    return `${notice()}<div class="space-y-3 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">任务线 · ${esc(order.pet && order.pet.name || '猫咪')}</h1><p class="text-base text-[#9A8578]">真实任务、原始证据和核验状态</p></header><div class="role-card p-3"><p class="text-[15px] font-bold">${esc(statusText[order.status] || order.status)}</p><p class="text-sm text-[#5C87A8]">签到：${esc(locationText[visit && visit.checkinState || 'PENDING'])}${visit && visit.checkinLocation && visit.checkinLocation.demo ? '（演示定位）' : ''} · 签退：${esc(locationText[visit && visit.checkoutState || 'PENDING'])}</p>${accepted.has(order.status) ? `<p class="text-sm text-[#5A4638] mt-1">服务地址：${esc(order.serviceAddress ? `${order.serviceAddress.city}${order.serviceAddress.district}${order.serviceAddress.detail}` : '尚无详细地址，请联系主人确认')}</p>` : ''}</div>${order.status === 'CONFIRMED' && visit ? `<button onclick="PetWorldSitter.locationAction('${departed ? 'check-in' : 'depart'}')" class="coral-sticker-btn w-full py-2 rounded-xl">${window.petWorldIcon('sitter', 'sitter-checkin-arrival', 18)} ${departed ? '到达签到（获取定位）' : '我出发了（获取定位）'}</button>` : ''}${order.status === 'IN_PROGRESS' ? `<p class="text-sm text-[#9A8578]">当前定位：${esc(locationText[location] || location)}</p>` : ''}${demoLocationButtons(order, visit, departed, ready)}${cameraView()}${reportPanel}<div class="space-y-2">${tasks.length ? tasks.map((task, index) => groupHead(tasks, index) + taskCardHtml(order, task, index)).join('') : sticker('任务尚未生成', '服务方确认协议后才会生成任务。')}</div>${order.status === 'IN_PROGRESS' ? `<button onclick="PetWorldSitter.locationAction('check-out')" ${ready ? '' : 'disabled'} class="w-full py-2.5 rounded-xl font-hand text-lg ${ready ? 'coral-sticker-btn' : 'bg-[#F1E6D9] text-[#B7A294]'}">${ready ? '提交离开定位并生成报告草案' : '完成任务后才能签退'}</button>` : ''}${reportReady ? `<button onclick="PetWorldSitter.showReport()" class="w-full py-2.5 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] font-hand text-base">${window.petWorldIcon('owner', 'owner-report-doc', 18)} 查看服务报告草案 →</button>` : ''}</div>`;
+    return `${notice()}<div class="space-y-3 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">任务线 · ${esc(order.pet && order.pet.name || '猫咪')}</h1><p class="text-base text-[#9A8578]">真实任务、原始证据和核验状态</p></header><div class="role-card p-3"><p class="text-[15px] font-bold">${esc(statusText[order.status] || order.status)}</p><p class="text-sm text-[#5C87A8]">签到：${esc(locationText[visit && visit.checkinState || 'PENDING'])}${visit && visit.checkinLocation && visit.checkinLocation.demo ? '（演示定位）' : ''} · 签退：${esc(locationText[visit && visit.checkoutState || 'PENDING'])}</p>${accepted.has(order.status) ? `<p class="text-sm text-[#5A4638] mt-1">服务地址：${esc(order.serviceAddress ? `${order.serviceAddress.city}${order.serviceAddress.district}${order.serviceAddress.detail}` : '尚无详细地址，请联系主人确认')}</p>` : ''}</div>${order.status === 'CONFIRMED' && visit ? `<button onclick="PetWorldSitter.locationAction('${departed ? 'check-in' : 'depart'}')" class="coral-sticker-btn w-full py-2 rounded-xl">${window.petWorldIcon('sitter', 'sitter-checkin-arrival', 18)} ${departed ? '到达签到（获取定位）' : '我出发了（获取定位）'}</button>` : ''}${order.status === 'IN_PROGRESS' ? `<p class="text-sm text-[#9A8578]">当前定位：${esc(locationText[location] || location)}</p>` : ''}${demoLocationButtons(order, visit, departed, ready)}${reportPanel}<div class="space-y-2">${tasks.length ? tasks.map((task, index) => groupHead(tasks, index) + taskCardHtml(order, task, index)).join('') : sticker('任务尚未生成', '服务方确认协议后才会生成任务。')}</div>${order.status === 'IN_PROGRESS' ? `<button onclick="PetWorldSitter.locationAction('check-out')" ${ready ? '' : 'disabled'} class="w-full py-2.5 rounded-xl font-hand text-lg ${ready ? 'coral-sticker-btn' : 'bg-[#F1E6D9] text-[#B7A294]'}">${ready ? '提交离开定位并生成报告草案' : '完成任务后才能签退'}</button>` : ''}${reportReady ? `<button onclick="PetWorldSitter.showReport()" class="w-full py-2.5 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] font-hand text-base">${window.petWorldIcon('owner', 'owner-report-doc', 18)} 查看服务报告草案 →</button>` : ''}</div>`;
   }
   /** 主人端“任务完成进度”：与宠托师任务线同样的版式和内容，只读，没有提交信息的按钮。 */
   function readonlyLine(order) {
@@ -486,6 +566,7 @@
     } catch (error) { state.error = error.message; rerender(); }
   }
   window.PetWorldSitter = {
+    openTask, closeTask, syncTaskDialog,
     renderTasks() { ensureOverview(); if (state.loading || !state.overview) return `${notice()}${sticker(state.error ? '任务暂时打不开' : '正在加载任务', state.error || '读取真实资料与订单。', state.error ? '<a href="/login" class="pw-btn pw-btn-primary">去登录</a>' : '')}`; return state.view === 'detail' ? detail() : tasksList(); },
     renderLine() { ensureOverview(); if (state.loading || !state.overview) return `${notice()}${sticker('正在加载任务线', state.error || '读取真实订单。')}`; return line(); },
     renderProfile() { ensureOverview(); if (state.loading || !state.overview) return `${notice()}${sticker('正在加载资料', state.error || '读取当前账号。')}`; return profile(); },

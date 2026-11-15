@@ -1,0 +1,41 @@
+/* Uses the mobile shell's existing design tokens. */
+#pet-companion-dock { gap: 6px; align-items: end; }
+#pet-companion-dock #pet-bubble { flex: 1; min-width: 0; max-width: 235px; margin: 0 0 8px; }
+#pet-companion-dock #pet-bubble-text { font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+#pet-companion-dock #pet-avatar-btn { width: 96px; height: 96px; flex: 0 0 96px; background: transparent; border: 0; padding: 0; touch-action: pan-y; }
+#pet-companion-dock #pet-svg-container { position: relative; animation: none; }
+#pet-companion-dock #pet-svg-container img { width: 100%; height: 100%; object-fit: contain; transform: none; transform-origin: 50% 82%; user-select: none; -webkit-user-drag: none; }
+.companion-prop { position: absolute; left: 0; bottom: 8px; width: 26px; height: 29px; display: grid; place-items: center; border: 1px solid var(--line-soft); border-radius: 6px; background: var(--bg-cream); color: var(--primary-coral); font-size: 15px; font-weight: bold; transform: rotate(-9deg); }
+#pet-companion-dock #pet-svg-container .companion-prop img { width: 21px; height: 21px; animation: none; }
+.companion-prop svg { width: 27px; height: 30px; }
+.companion-prop-report, .companion-prop-flag, .companion-prop-idle, .companion-prop-pat, .companion-prop-uploaded, .companion-prop-arrival { border: 0; background: transparent; }
+.companion-prop-flag { bottom: 28px; }
+.companion-prop-idle, .companion-prop-pat, .companion-prop-uploaded, .companion-prop-arrival { top: 2px; bottom: auto; left: 1px; color: var(--accent-mist-dark); }
+.companion-prop-pat, .companion-prop-uploaded { color: var(--primary-coral); }
+[data-companion-type="dog"] .companion-prop { display: none; }
+#companion-diary-open { display: block; padding: 0; margin-top: 4px; border: 0; background: transparent; color: var(--accent-mist-dark); font-size: 11px; min-height: 24px; }
+#pet-avatar-btn:focus-visible, #companion-diary-open:focus-visible { outline: 2px solid var(--accent-mist-dark); outline-offset: 3px; border-radius: 12px; }
+#companion-chat-status { display: flex; align-items: center; gap: 5px; margin: 0 0 4px; font-size: 12px; color: var(--text-warm); }
+#companion-chat-status img { width: 28px; height: 28px; object-fit: contain; }
+#companion-chat-status[hidden], #pet-companion-dock[hidden] { display: none !important; }
+#companion-diary { width: min(420px, calc(100vw - 28px)); max-height: min(75dvh, 640px); padding: 22px; border: 1px solid var(--line-soft); border-radius: 24px; color: var(--text-cocoa); background: var(--bg-cream); overflow-y: auto; overscroll-behavior: contain; }
+#companion-diary::backdrop { background: color-mix(in srgb, var(--text-cocoa) 45%, transparent); }
+#companion-diary header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#companion-diary h2 { font-size: 20px; margin: 0; }
+#companion-diary button { background: var(--secondary-apricot); border: 0; border-radius: 12px; padding: 10px 14px; color: var(--text-cocoa); }
+#companion-diary p, #companion-diary small { color: var(--text-warm); font-size: 12px; }
+#companion-diary-list { list-style: none; margin: 20px 0 0; padding: 0; }
+#companion-diary-list li { margin-left: 5px; padding: 0 0 18px 14px; border-left: 2px dashed var(--line-soft); }
+#companion-diary-list strong, #companion-diary-list time { display: block; }
+#companion-diary-list strong { font-size: 14px; }
+#companion-diary-list time { color: var(--text-light); font-size: 12px; margin-top: 3px; }
+@keyframes companion-breathe { 50% { transform: translateY(1px) scaleY(.98); } }
+@keyframes companion-sway { 50% { transform: rotate(3deg); } }
+@keyframes companion-hop { 40% { transform: translateY(-9px); } 75% { transform: scaleY(.96); } }
+@keyframes companion-pat { 50% { transform: rotate(-5deg) scale(.97); } }
+#pet-companion-dock[data-state="idle"] #pet-svg-container > img { animation: companion-breathe 3.6s ease-in-out infinite; }
+#pet-companion-dock:is([data-state="note"], [data-state="flag"], [data-state="waiting"], [data-state="issue"], [data-state="diary"]) #pet-svg-container > img { animation: companion-sway 3.5s ease-in-out 2; }
+#pet-companion-dock:is([data-state="arrival"], [data-state="report"]) #pet-svg-container > img { animation: companion-hop .85s ease-out 1; }
+#pet-companion-dock:is([data-state="uploaded"], [data-state="pat"]) #pet-svg-container > img { animation: companion-pat .9s ease-in-out 2; }
+@media (prefers-reduced-motion: reduce) { #pet-companion-dock img, #pet-companion-dock .bubble-pop, #pet-hearts-layer * { animation: none !important; } }
+@media (max-width: 359px) { #pet-companion-dock #pet-avatar-btn { width: 80px; height: 80px; flex-basis: 80px; } }

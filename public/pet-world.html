@@ -12,6 +12,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+  <link href="/pet-world-companion.css" rel="stylesheet">
+  <link href="/pet-world-sitter-tasks.css" rel="stylesheet">
 
   <style>
     /* ================= 设计令牌与全局质感 ================= */
@@ -664,12 +666,12 @@
       </div>
 
       <!-- 右侧小栖/阿浪角色 -->
-      <div id="pet-avatar-btn" onclick="handlePetTap()" class="pointer-events-auto cursor-pointer relative w-[76px] h-[72px] flex items-end justify-center select-none group" title="戳一戳小栖">
+      <button type="button" id="pet-avatar-btn" class="pointer-events-auto cursor-pointer relative w-[76px] h-[72px] flex items-end justify-center select-none group" title="点小栖互动，长按查看本单记录">
         <!-- 爱心飘出容器 -->
         <div id="pet-hearts-layer" class="absolute -top-4 left-2 right-2 h-8 pointer-events-none"></div>
         <!-- 宠物形象容器 -->
         <div id="pet-svg-container" class="w-full h-full pet-breathe"></div>
-      </div>
+      </button>
     </div>
 
     <!-- 底部手账风 Tab 导航栏 -->
@@ -733,7 +735,7 @@
       sitterInfo: { name: '', area: '' },
       sitterTask: { accepted: false, view: 'list', steps: {} },
       reportScore: 0, reportAccepted: false,
-      companionType: 'cat', petMood: 'doze',
+      companionType: 'dog', petMood: 'doze',
       draftNote: { time: '', address: '', carePoints: '', remark: '' },
       agreementItems: [], ownerStamped: false,
       selectedSitterId: '', sitterFilter: 'distance', sitters: [],
@@ -856,6 +858,7 @@
     }
 
     function updateCompanionUI(mood, customText) {
+      if (window.PetWorldCompanion) { window.PetWorldCompanion.sync(); return; }
       appState.petMood = mood;
       const isCat = appState.companionType === 'cat';
       const name = isCat ? '小栖' : '阿浪';
@@ -876,6 +879,7 @@
 
     // 戳一戳小栖互动
     function handlePetTap() {
+      if (window.PetWorldCompanion) { window.PetWorldCompanion.tap(); return; }
       const isCat = appState.companionType === 'cat';
       const phrases = isCat
         ? ['呼噜呼噜… 摸头好舒服~', '干嘛戳我，我有在认真看家！', '每张照片我都帮你贴好啦~', '要出门了吗？把约定交给我吧！']
@@ -1938,6 +1942,7 @@
     }
 
     function switchCompanion(type) {
+      if (window.PetWorldCompanion) { window.PetWorldCompanion.setCompanion(type); renderCurrentPage(); return; }
       appState.companionType = type;
       const msg = type === 'cat' ? '喵呜~ 小栖回来继续帮你看家啦！' : '汪！阿浪上线，尾巴已就位！';
       updateCompanionUI('happy', msg);
@@ -2215,6 +2220,8 @@
           if (focusKey) { const el = [...container.querySelectorAll('input, textarea, select')].find((item) => pwFieldKey(item) === focusKey); if (el) { el.focus({ preventScroll: true }); try { if (focusPos && focusPos[0] != null) el.setSelectionRange(focusPos[0], focusPos[1]); } catch { /* 不支持光标的类型 */ } } }
         }
         container.scrollTop = keepTop;
+        window.PetWorldCompanion?.sync();
+        window.PetWorldSitter?.syncTaskDialog();
       }
     }
     function pwRenderCurrentPageRaw() {
@@ -2269,7 +2276,7 @@
     window.addEventListener('DOMContentLoaded', () => {
       const time = document.getElementById('status-time');
       if (time) time.textContent = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-      if (!window.petWorldOwnerReady || !window.petWorldArchiveReady || !window.PetWorldSitter) {
+      if (!window.petWorldOwnerReady || !window.petWorldArchiveReady || !window.PetWorldSitter || !window.PetWorldCompanion) {
         document.getElementById('main-content').innerHTML = '<div role="alert" class="scrap-card p-5 text-sm">手机端暂时无法加载，请刷新后重试。</div>';
         return;
       }
@@ -2289,5 +2296,7 @@
   <script src="/pet-world-owner.js" defer></script>
   <script src="/pet-world-archive.js" defer></script>
   <script src="/pet-world-sitter.js" defer></script>
+  <script src="/pet-world-companion-state.js" defer></script>
+  <script src="/pet-world-companion.js" defer></script>
 </body>
 </html>
