@@ -40,7 +40,8 @@ describe("模拟余额付款：扣余额、记流水、归档会话", () => {
   });
   it("付款扣除订单金额、记流水和订单事件，并把这次会话归入历史", async () => {
     const before = await conversationServices.readLatestConversation(ownerId);
-    expect(before?.conversationId).toBe(sessionId);
+    // 订单已验收完成：按《会话归档协议》，这次会话读取时就已归档，不再是当前会话（付款只是记账）
+    expect(before?.conversationId).not.toBe(sessionId);
     const paid = await payOrderFromWallet({ orderId: doneOrderId, actorId: ownerId });
     expect(paid).toMatchObject({ paid: true, simulated: true, amountCents: 4_500, balanceAfterCents: 45_500, alreadyPaid: false });
     expect((await getWallet(ownerId)).balanceCents).toBe(45_500);

@@ -1,3 +1,21 @@
+## 2026-11-15  没写名字的多只宠物：各自的毛色、性格记进各自的档案  [完成]
+- 做了什么：用户发“我有两只狗：黑白斑点狗，亲人。黑狗怕生”，两张草稿只有“种类：狗”，性格（亲人/怕生）没记进档案，后来自动命名为“狗宝宝/狗宝宝2”，档案详情为空。根因：这条消息里真实模型的提取被丢弃（回退原因 `MODEL_UNGROUNDED_OUTPUT`，输出里有原话不支持的字段），回退到规则提取；规则提取在“没写名字、只说‘我有两只狗’”时走“按只数建空草稿”分支，只记物种，整句描述被丢掉。修复：该分支改为把“只数短语”之后的描述按句（。；！ 或“另一只”）拆成每只一段，分别用档案规则提取毛色、性格、年龄、饮食等，并补“物种词前的颜色描述”（黑白斑点狗→黑白斑点，黑狗→黑色）。拆不出来的仍是只带物种的草稿。
+- 验收结果：`tests/unnamed-pets.test.ts`（新增 3 条）通过；`pnpm test` 为 61 文件/387 测试通过；`e2e/pet-nameless`（新增一条）、`demo-p8-multi-pet`、`order-stream` 共 4 条通过；上一轮全量 e2e 55 通过 / 1 跳过（会话归档改动后），本次改动后未整套重跑。
+- 改动：`src/server/ai/conversation-extractor.ts`、`tests/unnamed-pets.test.ts`（新）、`e2e/pet-nameless.spec.ts`。无迁移、无契约变更。
+- 遗留问题：（1）已经保存的“狗宝宝/狗宝宝2”档案是空的，需要在“档案”页手动补，或对小栖说“狗宝宝2 怕生”；（2）真实模型提取被判“无依据”的原因没单独深挖，规则回退现在能兜住这类句式；（3）“黑白斑点狗”被记为毛色“黑白斑点”。
+- 需要决定：无。
+- commit：见 git log。
+
+## 2026-11-15  会话归档协议：失败/完成/被遗弃的会话自动进历史  [完成]
+- 做了什么：（1）制定《会话归档协议》（`docs/会话归档协议.md`）：订单完成/已取消→归档；订单停在草稿/待补充超 24 小时→归档；无订单的空会话（失败或没开始）超 30 分钟→归档；无订单超 6 小时没动（含半成品草稿）→归档；进行中的订单会话不动。判定写成纯函数 `classifySession`（`src/server/conversation/session-lifecycle.ts`）。（2）每次取当前会话前自动按协议归档（`archiveSettledSessions`），订单验收完成时同事务归档，新增 `POST /api/conversations/:id/archive` 主动结束。（3）清理脚本 `scripts/archive-stale-sessions.ts`（默认只看，`--apply` 执行，`--all-unbound` 清场）。已对开发库执行 `--apply --all-unbound`：未归档 826 个里归档 769 个，剩 57 个都是进行中订单的会话；只改 phase，不删数据。
+- 验收结果：`tests/session-lifecycle.test.ts` 7 条通过；`e2e/session-archive.spec.ts`（新增）通过；`npx tsc --noEmit` 无输出；本次改动后未整套重跑单测和 e2e。
+- 改动：`src/server/conversation/session-lifecycle.ts`（新）、`src/server/conversation/prisma.ts`、`src/app/api/conversations/[id]/archive/route.ts`（新）、`scripts/archive-stale-sessions.ts`（新）、`tests/session-lifecycle.test.ts`、`e2e/session-archive.spec.ts`、`docs/会话归档协议.md`。无迁移。
+- 契约变更：新增归档接口；取当前会话会有“先归档过期会话”的副作用。
+- fake / 真实模型：不调用模型。
+- 遗留问题：没有“从历史恢复为当前会话”的入口；阈值（30 分钟/6 小时/24 小时）是经验值，可能需要按真实使用调整。
+- 需要决定：阈值是否合适；是否需要“恢复会话”。
+- commit：见 git log。
+
 ## 2026-11-15  手机对话“卡在第一步”排查：网络诊断页、流中断后自动读取已保存结果  [完成]
 - 做了什么：用户手机截图停在“正在读取会话和宠物档案”并提示“上一条消息尚未送达”。服务端日志显示该请求 2.5 秒就完成并已保存；经 HTTPS 代理用 curl（含 gzip）实测，事件逐条到达、没有缓冲。结论：服务端和代理正常，手机收到第一条进度后后续数据没到（手机到电脑的 Wi-Fi/证书链路问题的可能性最大，未能在真机复现）。改进：（1）静态页对话流 25 秒无新数据就放弃，或流结束没有最终结果时，自动读取服务器已保存的会话，读到回复就当成功；读不到才提示“网络较慢，请点重试（不会重复处理）”。（2）新增网络诊断页 `/stream-test.html` 和 `GET /api/demo/stream-test`（不登录、不读数据，每秒推一条，共 8 条），手机上能看到每条实际到达时间，用来区分网络慢还是应用慢。
 - 验收结果：`e2e/chat-recover.spec.ts`（新增，模拟只收到第一条进度）1 通过；诊断接口经 HTTP 和 HTTPS 代理均每秒一条；本次改动后未整套重跑 e2e。

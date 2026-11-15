@@ -16,6 +16,7 @@ import {
 import { prisma as defaultPrisma } from "@/server/db";
 import { addressIdFromReference, readOwnedServiceAddress } from "@/server/addresses";
 import { areaCentre } from "@/lib/regions";
+import { classifySession } from "./session-lifecycle";
 import { suggestPetProfileUpdate } from "./profile-update";
 import type { LlmAdapter } from "@/server/ai/llm";
 
@@ -135,7 +136,23 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
    * 当前会话 = 最近更新的、没有归档的会话。主人付款后会话归档（phase = ARCHIVED）进入历史，
    * 之后没有进行中的会话，下一个需求会开启新的会话。
    */
+  /** 按《会话归档协议》把已完成、已取消、失败或被遗弃的会话归档进历史；返回归档了几个。 */
+  async archiveSettledSessions(ownerId: string, now = new Date()): Promise<number> {
+    const rows = await this.db.agentSession.findMany({
+      where: { ownerId, phase: { not: "ARCHIVED" } },
+      select: { id: true, phase: true, createdAt: true, updatedAt: true, petDrafts: true, requestDraft: true, order: { select: { status: true } }, _count: { select: { messages: true } } },
+    });
+    const ids = rows.filter((row) => classifySession({
+      now, phase: row.phase, createdAt: row.createdAt, updatedAt: row.updatedAt, orderStatus: row.order?.status ?? null, messageCount: row._count.messages,
+      hasDrafts: (Array.isArray(row.petDrafts) && row.petDrafts.length > 0) || Boolean(row.requestDraft),
+    }).archive).map((row) => row.id);
+    if (!ids.length) return 0;
+    const result = await this.db.agentSession.updateMany({ where: { id: { in: ids }, ownerId }, data: { phase: "ARCHIVED" } });
+    return result.count;
+  }
+
   async readLatestConversation(ownerId: string): Promise<ConversationState | null> {
+    await this.archiveSettledSessions(ownerId);
     const row = await this.db.agentSession.findFirst({
       where: { ownerId, phase: { not: "ARCHIVED" } },
       orderBy: { updatedAt: "desc" },

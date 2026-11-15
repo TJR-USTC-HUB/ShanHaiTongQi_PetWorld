@@ -31,3 +31,23 @@ test("宠物没取名也能确认，自动命名", async ({ browser }) => {
     await context.close();
   }
 });
+
+test("没写名字的两只狗：各自的毛色、性格都记进各自的草稿", async ({ browser }) => {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  try {
+    await page.goto("/login");
+    await page.getByLabel("手机号", { exact: true }).fill(`132${String(Date.now()).slice(-8)}`);
+    await page.getByLabel("验证码", { exact: true }).fill("246810");
+    await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
+    await expect(page).not.toHaveURL(/\/login(\?|$)/);
+    const cid = (await (await page.request.post("/api/conversations", { data: {} })).json()).data.conversation.conversationId as string;
+    await (await page.request.post(`/api/conversations/${cid}/messages/stream`, { data: { messageId: "u1", message: "我有两只狗：黑白斑点狗，亲人。黑狗怕生" } })).text();
+    const drafts = (await (await page.request.get(`/api/conversations/${cid}`)).json()).data.conversation.petDrafts as Array<{ fields: { personality?: string; color?: string } }>;
+    expect(drafts).toHaveLength(2);
+    expect(drafts.map((draft) => draft.fields.personality)).toEqual(["亲人", "怕生"]);
+    expect(drafts[0].fields.color).toContain("斑点");
+  } finally {
+    await context.close();
+  }
+});

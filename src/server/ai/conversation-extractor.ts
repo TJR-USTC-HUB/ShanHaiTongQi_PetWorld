@@ -166,7 +166,23 @@ function extractPets(message: string, context: ConversationContext): Pet[] {
   const count = message.match(new RegExp(`(?:我有|家里有|养了)\\s*([1-9]|一|二|两|三|四|五)只(?:${S})`));
   if (count) {
     const amount = ({ 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5 } as Record<string, number>)[count[1]] ?? Number(count[1]);
-    return Array.from({ length: amount }, () => ({ fields: { species: normalizeSpecies(count[0].match(speciesWord)?.[0] ?? "猫") }, sourceSpans: [{ field: "species", text: count[0], source: "owner_message" as const }] }));
+    const species = normalizeSpecies(count[0].match(speciesWord)?.[0] ?? "猫");
+    const base = (): Pet => ({ fields: { species }, sourceSpans: [{ field: "species", text: count[0], source: "owner_message" as const }] });
+    // 没写名字、但每只都有描述：“我有两只狗：黑白斑点狗，亲人。黑狗怕生” → 按句拆成每只一段，分别记毛色、性格等
+    const described = message.slice((count.index ?? 0) + count[0].length).replace(/^[：:，,\s]+/, "")
+      .split(/[。；;！!\n]|(?=另一只|另外一只|还有一只|另一条|还有一条)/).map((part) => part.trim().replace(/^(?:另一只|另外一只|还有一只|另一条|还有一条)[，,：:]?/, "")).filter(Boolean);
+    const perPet = described.slice(0, amount).map((segment) => {
+      const pet = profileFields(segment, count[0]);
+      if (!pet.fields.color) {
+        // 物种词前面紧挨着的颜色描述：“黑白斑点狗”→黑白斑点；单字“黑狗”→黑色
+        const lead = segment.match(new RegExp(`([黑白灰棕黄橘红金银蓝花斑点纹虎皮奶牛三色]{1,8})的?(?:${S})`));
+        if (lead) { const color = lead[1].length === 1 ? `${lead[1]}色` : lead[1]; pet.fields.color = color; addSpan(pet.sourceSpans, "color", lead[0]); }
+      }
+      if (pet.fields.color && pet.fields.color.length === 1) pet.fields.color = `${pet.fields.color}色`;   // “黑狗”→黑色
+      if (!pet.fields.species) { pet.fields.species = species; addSpan(pet.sourceSpans, "species", count[0]); }
+      return pet;
+    });
+    return Array.from({ length: amount }, (_, index) => perPet[index] ?? base());
   }
   return [];
 }
