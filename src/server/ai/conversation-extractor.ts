@@ -205,7 +205,10 @@ export function extractWithRules(input: { message: string; context: Conversation
   }
   const selected = context.pets.find((pet) => message.includes(pet.name))
     ?? context.pets.find((pet) => context.known.petId === pet.petId)
-    ?? (context.pets.length === 1 && /(?:我的(?:宠物|猫咪?)|这只(?:宠物|猫咪?)|它)/.test(message) ? context.pets[0] : undefined);
+    // When an owner has exactly one authorized pet, ordinary requests such as
+    // “明天上门喂猫” unambiguously refer to it even if the model omits the
+    // name. Multiple pets still require an explicit selection in the dialog.
+    ?? (context.pets.length === 1 && /(?:我的(?:宠物|猫咪?)|这只(?:宠物|猫咪?)|它|喂猫|喂食|上门照护|照顾)/.test(message) ? context.pets[0] : undefined);
   if (selected) assign(known, sourceSpans, "petId", selected.petId, selected.name, "pet_profile");
   const regionMessage = message.replace(/(?:北京|上海|天津|重庆)市/g, "");
   const district = regionMessage.match(/(?:服务区域|区域|所在区|区级信息|在|地点)[为是：:\s]*([\u4e00-\u9fff]{2,5}区)/) ?? regionMessage.match(/(?:^|[，,；;\s])([\u4e00-\u9fff]{2,5}区)/);

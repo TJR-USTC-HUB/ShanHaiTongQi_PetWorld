@@ -45,13 +45,13 @@ test("主人和宠托师通过页面点击完成撮合单主线", async ({ brows
     await expect(owner).toHaveURL(new RegExp(`/assistant\\?conversationId=${conversation.conversationId}`));
     await owner.locator('textarea[placeholder="说说宠物和这次照护需求"]').fill(`请为${pet.name}安排猫咪上门照护，2030-01-02 09:00到10:00，预算45元。`);
     await owner.getByRole("button", { name: "发送" }).click();
-    await expect(owner.getByRole("heading", { name: "照护需求草稿" })).toBeVisible({ timeout: 15_000 });
+    await expect(owner.locator(".conversation-action-message").filter({ hasText: "我整理了这次照护需求" })).toBeVisible({ timeout: 15_000 });
 
     // The location choice is a visible card action; the browser sample is
     // reduced to a district before the conversation endpoint receives it.
     await owner.getByRole("button", { name: "使用浏览器定位" }).click();
     await expect(owner.getByTestId("conversation-location-picker")).toBeHidden({ timeout: 5_000 });
-    await owner.locator("section.ui-card").filter({ hasText: "照护需求草稿" }).last().getByRole("button", { name: "确认需求并建单" }).click();
+    await owner.locator(".conversation-action-message").filter({ hasText: "我整理了这次照护需求" }).last().getByRole("button", { name: "确认需求并生成规划" }).click();
     await expect(owner.getByRole("heading", { name: /照护方案 v1/ })).toBeVisible({ timeout: 15_000 });
     await owner.getByRole("button", { name: "满意，继续" }).click();
     await expect(owner.getByRole("link", { name: "查看候选服务方" })).toBeVisible({ timeout: 15_000 });

@@ -197,8 +197,7 @@ test("主人用自然表达发布需求后会收到待确认草稿回复", async
   await page.getByRole("button", { name: "发送" }).click();
   await expect(page.locator(".conversation-progress")).toContainText("本次处理进度");
   await expect(page.locator(".conversation-progress")).toContainText("正在生成最终回复");
-  await expect(page.locator(".conversation-message.assistant").last()).toContainText("待确认草稿");
-  await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
+  await expect(page.locator(".conversation-message.assistant").last()).toContainText("我整理了这次照护需求");
   await expect(page.getByText("服务类型：猫咪上门基础照护")).toBeVisible();
 });
 
@@ -214,8 +213,10 @@ test("需求表达不完整时展示最终追问和缺项决策", async ({ page 
   await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("我希望喂猫，明天，20G");
   await page.getByRole("button", { name: "发送" }).click();
   await expect(page.locator(".conversation-message.assistant").last()).toContainText("还需要确认", { timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
-  await expect(page.locator(".clarification-box").filter({ hasText: "还需要确认" })).toContainText("服务地点");
+  const requestMessage = page.locator(".conversation-action-message").filter({ hasText: "我整理了这次照护需求" }).last();
+  await expect(requestMessage).toContainText("还需要确认");
+  await expect(requestMessage).toContainText("服务地点");
+  await expect(requestMessage.getByRole("button", { name: "确认需求并生成规划" })).toHaveCount(0);
 });
 
 test("确认完整需求后对话页显示真实照护方案卡", async ({ page }) => {
@@ -225,18 +226,23 @@ test("确认完整需求后对话页显示真实照护方案卡", async ({ page 
   await page.getByLabel("验证码").fill("246810");
   await page.getByRole("button", { name: "进入山海同栖" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
-  const petResponse = await page.request.post("/api/pets", { data: { name: `规划展示猫${Date.now()}`, species: "猫" } });
-  expect(petResponse.ok()).toBeTruthy();
-  await page.goto("/assistant");
-  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("请明天9点在海淀区上门喂我的宠物1小时，预算80元，猫粮在厨房柜子里");
+  const conversationResponse = await page.request.post("/api/conversations", { data: { fresh: true } });
+  expect(conversationResponse.ok()).toBeTruthy();
+  const conversationId = (await conversationResponse.json()).data.conversation.conversationId as string;
+  await page.goto(`/assistant?conversationId=${conversationId}`);
+  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("我有一只猫叫团子");
   await page.getByRole("button", { name: "发送" }).click();
-  await expect(page.getByRole("heading", { name: "照护需求草稿" })).toBeVisible();
-  const requestCard = page.locator("section.ui-card").filter({ hasText: "照护需求草稿" }).last();
+  await expect(page.getByRole("button", { name: "确认这只宠物" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "确认这只宠物" }).click();
+  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("请明天9点在海淀区上门喂团子，服务60分钟，预算80元，猫粮在厨房柜子里");
+  await page.getByRole("button", { name: "发送" }).click();
+  const requestCard = page.locator(".conversation-action-message").filter({ hasText: "我整理了这次照护需求" }).last();
+  await expect(requestCard).toBeVisible();
   const savedAddress = requestCard.getByRole("button", { name: /使用已保存地址/ });
   if (await savedAddress.count()) {
     await savedAddress.click();
   }
-  const confirmRequest = requestCard.getByRole("button", { name: "确认需求并建单" });
+  const confirmRequest = requestCard.getByRole("button", { name: "确认需求并生成规划" });
   await expect(confirmRequest).toBeEnabled();
   await confirmRequest.click();
   // Real DeepSeek may need one retry before the contract validator accepts

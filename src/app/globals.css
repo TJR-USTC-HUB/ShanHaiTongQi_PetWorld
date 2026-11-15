@@ -190,6 +190,18 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
 .location-manual { padding-top: 10px; border-top: 1px dashed rgba(160, 139, 126, .42); }
 .account-card { display: flex; align-items: center; gap: 14px; }
 
+/* Intermediate planning output stays in the conversation flow. The confirmed
+   care plan remains the only elevated card on the assistant page. */
+.conversation-action-message { display: block; width: 100%; max-width: 100%; }
+.conversation-action-message .conversation-message-content { display: grid; gap: 8px; width: 100%; padding: 2px 0; }
+.conversation-action-message .conversation-message-content > strong { color: var(--text); font-size: 15px; }
+.conversation-action-message .conversation-message-content p { margin: 0; }
+.conversation-clarification { display: grid; gap: 4px; padding-left: 10px; border-left: 2px solid var(--brand-soft); }
+.conversation-clarification small { color: var(--text-muted); font-size: 12px; }
+.conversation-progress { display: flex; margin: 4px 0 8px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+.conversation-progress span { padding: 0; border: 0; border-radius: 0; background: transparent !important; box-shadow: none !important; color: var(--text-muted); font-size: 13px; }
+.conversation-error span { border-color: rgba(201, 79, 53, .28); background: var(--brand-soft); color: var(--text); }
+
 @keyframes bubble-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
 @media (min-width: 700px) {
