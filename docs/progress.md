@@ -1,3 +1,12 @@
+## 2026-11-15  上滑进入登录很慢：演示改用生产构建  [完成]
+- 做了什么：根因是演示一直跑 `next dev`，首页的 `main-app.js` 未压缩 7.7 MB，手机经 cpolar 下载约 14 秒（服务端响应只有几十毫秒）。改用生产构建后首页/登录页脚本共 6 个、456 KB，经隧道串行下载约 0.65 秒。新增 `pnpm demo:serve`（`next build && next start -H 0.0.0.0`）；封面停留时预取登录页（`router.prefetch`）。
+- 验收结果：`pnpm build` 成功（17s）；`npx tsc --noEmit` 无输出；用生产服务实测隧道：`/demo/start` 303、`/login` 首字节 0.07s、脚本 456 KB / 0.65s。未跑单测/e2e（只加了预取和一个脚本；封面 e2e 未重跑）。
+- 改动：`src/components/cover/AppCover.tsx`、`package.json`。
+- 契约变更：无。
+- 遗留问题：生产服务不会热更新，改代码后要重新 `pnpm demo:serve`（开发仍用 `pnpm dev`）；`public/pet-world.html` 手机页仍从 `cdn.tailwindcss.com` 加载样式脚本，网络差时进入手机端会慢；cpolar 免费隧道的域名每次重启都会变，二维码要重新生成（`pnpm demo:tunnel` 会自动生成）。
+- 需要决定：是否把手机页的 Tailwind CDN 换成本地构建的样式（进入手机端后的加载还会受它影响）。
+- commit：见 git log。
+
 ## 2026-11-15  同物种宠物按档案默认都照护；规划循环做完即收尾  [完成]
 - 做了什么：（1）**不再追问“哪只宠物”**：请求没点名、没说只数时，照宠物档案来——档案里都是同一物种（如两只狗）就都列为照护对象；请求里说了只数（“两只狗”）以只数为准，档案比说的多就不替主人猜；点名只照护那一只；混合家庭仍要选。追问选项新增“全部都照护”。（2）**AI“复核并整理”空转 8 轮**：规划循环原来没有“做完了”的出口，必定跑满 maxSteps 再降级；现在模型不再调工具、或只在重复读同样的数据就结束（COMPLETED），`intake-planning` 的 maxSteps 8→5。
 - 验收结果：`pnpm check:changed --e2e=demo-p8-multi-pet,order-stream,quick-replies`：类型检查、lint 通过；受影响单测 33 文件/286 通过；e2e 3 个用例通过（58s）。新增单测：同物种默认两只/点名/只数/混合家庭、真实模型重复读取与做完收尾；未跑全量 e2e。

@@ -15,6 +15,9 @@ export function AppCover({ signedIn }: { signedIn: boolean; displayName?: string
 
   const destination = signedIn ? "/mobile" : "/login?next=%2Fmobile";
 
+  // 封面停留时就预取登录页，上滑后不用再等
+  useEffect(() => { router.prefetch(destination); }, [destination, router]);
+
   const enterLogin = useCallback(() => {
     if (opening) return;
     setOpening(true);
