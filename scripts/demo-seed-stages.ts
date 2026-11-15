@@ -9,7 +9,7 @@ import { Prisma, PrismaClient, OrderSource, OrderStatusV13, ReportStatusV13, Tas
 const prisma = new PrismaClient();
 const PREFIX = "stage-demo:";
 
-type Stage = "PLAN_REVIEW" | "PROVIDER_PENDING" | "IN_PROGRESS" | "ACCEPTANCE_PENDING" | "COMPLETED";
+type Stage = "PLAN_REVIEW" | "PROVIDER_PENDING" | "CONFIRMED" | "IN_PROGRESS" | "ACCEPTANCE_PENDING" | "COMPLETED";
 
 const contractTasks = [
   { code: "FEED", title: "喂食", instruction: "按档案喂食 40g 猫粮", requiredEvidence: ["SINGLE"], verificationQuestions: [] },
@@ -23,23 +23,23 @@ async function addEvent(orderId: string, eventType: string, idempotencyKey: stri
   await prisma.orderEventV13.create({ data: { orderId, eventType, idempotencyKey, actorId, payload: json(payload), traceId: `tr_stage_${idempotencyKey}` } });
 }
 
-async function createFixture(input: { ownerId: string; petId: string; providerId: string; sitterId: string; stage: Stage; index: number }) {
+async function createFixture(input: { ownerId: string; petId: string; providerId: string; sitterId: string; stage: Stage; index: number; source?: OrderSource; requestKey?: string }) {
   const status = input.stage as OrderStatusV13;
-  const confirmed = ["IN_PROGRESS", "ACCEPTANCE_PENDING", "COMPLETED"].includes(input.stage);
-  const providerAccepted = confirmed || input.stage === "PROVIDER_PENDING";
+  const hasVisit = ["IN_PROGRESS", "ACCEPTANCE_PENDING", "COMPLETED"].includes(input.stage);
+  const providerAccepted = hasVisit || input.stage === "CONFIRMED";
   const order = await prisma.order.create({ data: {
-    source: OrderSource.PLATFORM_MATCHED,
-    requestId: `${PREFIX}${input.stage.toLowerCase()}`,
+    source: input.source ?? OrderSource.PLATFORM_MATCHED,
+    requestId: `${PREFIX}${input.requestKey ?? input.stage.toLowerCase()}`,
     ownerId: input.ownerId,
     petId: input.petId,
-    providerId: input.providerId,
-    sitterId: confirmed ? input.sitterId : null,
+    providerId: providerAccepted ? input.providerId : null,
+    sitterId: providerAccepted ? input.sitterId : null,
     serviceType: "CAT_HOME_VISIT",
     status,
     requestRaw: `阶段演示 ${input.stage}`,
     requestParsed: json({ known: { serviceType: "CAT_HOME_VISIT", petId: input.petId, preferredStart: "2030-01-02T09:00:00+08:00", preferredEnd: "2030-01-02T10:00:00+08:00", district: "海淀区", budgetCents: 4500 } }),
     district: "海淀区",
-    addressRef: confirmed ? "stage-demo-address" : null,
+    addressRef: providerAccepted ? "stage-demo-address" : null,
     priceCents: 4500,
     pricingSnapshot: json({ serviceLocation: { latitude: 39.983, longitude: 116.307 }, quoteCents: 4500, distanceM: 1000 }),
     ownerConfirmedAt: input.stage === "PLAN_REVIEW" ? null : new Date(),
@@ -58,8 +58,9 @@ async function createFixture(input: { ownerId: string; petId: string; providerId
     acceptedByProviderAt: providerAccepted ? new Date() : null,
   } });
 
-  if (!confirmed) {
-    if (input.stage === "PROVIDER_PENDING") await addEvent(order.id, "CONTRACT_APPROVED", "stage-contract-approved", { contractId: contract.id }, input.ownerId);
+  if (!hasVisit) {
+    if (input.stage === "PROVIDER_PENDING" || input.stage === "CONFIRMED") await addEvent(order.id, "CONTRACT_APPROVED", `stage-contract-approved:${input.requestKey ?? input.stage}`, { contractId: contract.id }, input.ownerId);
+    if (input.stage === "CONFIRMED") await addEvent(order.id, "PROVIDER_ACCEPTED", `stage-provider-accepted:${input.requestKey ?? input.stage}`, { providerId: input.providerId }, input.sitterId);
     return order;
   }
 
@@ -88,7 +89,8 @@ async function createFixture(input: { ownerId: string; petId: string; providerId
   await addEvent(order.id, "REPORT_READY", "stage-report-ready", { reportId: report.id }, input.sitterId);
   if (input.stage === "COMPLETED") {
     await prisma.visitV13.update({ where: { id: visit.id }, data: { checkoutState: "LOCATION_PLAUSIBLE", checkoutAt: new Date("2030-01-02T02:00:00.000Z") } });
-    await prisma.billingEntryV13.create({ data: { orderId: order.id, feeType: "PLATFORM_COMMISSION", grossAmountCents: 4500, platformFeeCents: 450, providerShareCents: 4050, state: "SIMULATED" } });
+    const feeType = input.source === OrderSource.MERCHANT_OWNED ? "TOOL_FEE" : "PLATFORM_COMMISSION";
+    await prisma.billingEntryV13.create({ data: { orderId: order.id, feeType, grossAmountCents: 4500, platformFeeCents: input.source === OrderSource.MERCHANT_OWNED ? 200 : 450, providerShareCents: input.source === OrderSource.MERCHANT_OWNED ? 4300 : 4050, state: "SIMULATED" } });
     await addEvent(order.id, "ORDER_COMPLETED", "stage-completed", { reportId: report.id }, input.ownerId);
   }
   return order;
@@ -113,6 +115,13 @@ async function main() {
     const order = await createFixture({ ownerId: owner.id, petId: pet.id, providerId: provider.id, sitterId: sitter.id, stage: stage.key, index });
     rows.push({ label: stage.label, status: stage.key, ownerUrl: `/orders/${order.id}`, sitterUrl: `/sitter/orders/${order.id}` });
   }
+  const p9 = await createFixture({ ownerId: owner.id, petId: pet.id, providerId: provider.id, sitterId: sitter.id, stage: "CONFIRMED", index: 20, requestKey: "p9-start" });
+  const p10 = await createFixture({ ownerId: owner.id, petId: pet.id, providerId: provider.id, sitterId: sitter.id, stage: "ACCEPTANCE_PENDING", index: 21, requestKey: "p10-start" });
+  const merchant = await createFixture({ ownerId: owner.id, petId: pet.id, providerId: provider.id, sitterId: sitter.id, stage: "COMPLETED", index: 22, requestKey: "merchant-owned", source: OrderSource.MERCHANT_OWNED });
+  rows.push({ label: "P8 起点：档案已建，未下单", status: "P8", ownerUrl: "/assistant", sitterUrl: "/assistant" });
+  rows.push({ label: "P9 起点：协议已确认，宠托师已接单", status: "CONFIRMED", ownerUrl: `/orders/${p9.id}`, sitterUrl: `/sitter/orders/${p9.id}` });
+  rows.push({ label: "P10 起点：服务已完成，待验收", status: "ACCEPTANCE_PENDING", ownerUrl: `/orders/${p10.id}`, sitterUrl: `/sitter/orders/${p10.id}` });
+  rows.push({ label: "商家自有单：已完成", status: "MERCHANT_OWNED", ownerUrl: `/orders/${merchant.id}`, sitterUrl: `/sitter/orders/${merchant.id}` });
   console.log("[demo:seed-stages] PASS");
   for (const row of rows) console.log(`[demo:seed-stages] ${row.label} (${row.status}) 主人 ${row.ownerUrl} 宠托师 ${row.sitterUrl}`);
 }

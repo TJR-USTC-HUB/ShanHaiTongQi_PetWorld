@@ -5,7 +5,7 @@ const prisma = new PrismaClient();
 async function upsertDemo(demoKey: string, displayName: string, role: UserRole = UserRole.USER) {
   return prisma.user.upsert({ where: { demoKey }, update: { displayName, role }, create: { demoKey, displayName, role, phone: `demo-${demoKey.toLowerCase()}` } });
 }
-async function main() {
+export async function seedDemo() {
   const a = await upsertDemo("A", "演示用户 A");
   const b = await upsertDemo("B", "演示用户 B");
   const c = await upsertDemo("C", "演示用户 C");
@@ -27,4 +27,7 @@ async function main() {
   if (unboundExample) await prisma.providerProfile.update({ where: { id: unboundExample.id }, data: unboundData }); else await prisma.providerProfile.create({ data: unboundData });
   console.log("Seeded demo users A, B, C, Admin; two test cats and three bound demo providers plus one unbound catalog example.");
 }
-main().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+
+if (process.argv[1]?.endsWith("/prisma/seed.ts") || process.argv[1]?.endsWith("\\prisma\\seed.ts")) {
+  seedDemo().catch((error) => { console.error(error); process.exitCode = 1; }).finally(() => prisma.$disconnect());
+}

@@ -448,3 +448,14 @@
 - 需要决定：无。
 - commit：待提交。
 
+## 2026-11-15  演示基础设施与场景起点  [完成]
+- 做了什么：新增 `pnpm demo:reset`，只清理演示账号相关订单、会话并重新 seed；新增管理员可见的 `/demo` 导演页，显示数据库、文本模型、DEMO/HTTPS 状态和三个场景入口；扩展 `pnpm demo:seed-stages` 输出 P8（档案已建未下单）、P9（协议已确认且已接单）、P10（服务完成待验收）及商家自有单起点，同时保留原五个阶段起点。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 真实输出 37 个测试文件、222 个测试通过；`pnpm demo:reset` 输出 `PASS resetOrders=14`；`pnpm demo:seed-stages` 输出 `PASS` 和 9 个页面地址（数字来自本次命令）。
+- 改动：`scripts/demo-reset.ts`、`scripts/demo-seed-stages.ts`、`prisma/seed.ts` 导出可复用 seed、`src/app/demo/page.tsx`、`src/components/demo/DemoDirector.tsx`、`package.json`。
+- 契约变更：无。
+- fake / 真实模型：导演页只读取配置并显示模式；阶段数据使用固定规则，未调用模型。
+- 遗留问题：导演页的阶段生成仍需手动运行命令；P9 证据补拍、P8 个性化协议和 P10 看板将在后续阶段实现。
+- 需要甲处理 / 需要乙处理：无。
+- 需要决定：无。
+- commit：待提交。
+
