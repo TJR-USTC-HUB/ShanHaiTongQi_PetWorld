@@ -1,12 +1,13 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
+import { spawnSync } from "node:child_process";
 import { mkdirSync, renameSync } from "node:fs";
 import path from "node:path";
 
 /**
- * 录制 P8 演示视频：从提交优化后的提示词，到定位、确认订单方案；
- * 重点用红圈圈出“针对两只猫的不同规划”（核心优势）。
+ * 录制并剪辑 P8 演示视频（约 20 秒）：输入需求 → 完善档案 → 个性化方案。
  *   pnpm exec tsx scripts/demo-video-p8.ts [--base=http://127.0.0.1:3000] [--out=experiments/p8-demo]
- * 视频是 Playwright 录制的 .webm（浏览器、VLC 可播；QuickTime 不能直接播）。
+ * 流程：真实跑一遍（等 AI 的时间很长），脚本记下各阶段的时间点，再用 ffmpeg 只截取要展示的片段并加速输入，
+ * 拼成 ~20 秒的 mp4（需要本机有 ffmpeg）。SHOTS=1 时每个红框截一张图，用来检查红框是否框准。
  */
 const arg = (name: string) => process.argv.find((item) => item.startsWith(`--${name}=`))?.slice(name.length + 3);
 const BASE = arg("base") ?? "http://127.0.0.1:3000";
@@ -18,62 +19,69 @@ const PROMPT = "帮我喂猫，我有两只小猫一只叫奶牛的奶牛猫，�
 
 let shot = 0;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const STAGES = ["输入需求", "完善档案", "个性化方案"];
 
-/** 页面顶部的步骤说明条 */
-async function banner(page: Page, text: string) {
-  await page.evaluate((message) => {
+/** 顶部三段标题：当前阶段高亮 */
+async function banner(page: Page, stage: number) {
+  await page.evaluate(({ stage, names }) => {
     let el = document.getElementById("demo-banner");
     if (!el) {
       el = document.createElement("div"); el.id = "demo-banner";
-      el.style.cssText = "position:fixed;left:8px;right:8px;top:8px;z-index:99998;background:rgba(40,28,20,.9);color:#fff;font:600 15px/1.35 system-ui;padding:8px 12px;border-radius:12px;text-align:center;pointer-events:none";
+      el.style.cssText = "position:fixed;left:8px;right:8px;top:8px;z-index:99998;background:rgba(40,28,20,.92);padding:7px 8px;border-radius:14px;display:flex;gap:6px;justify-content:center;pointer-events:none;font:700 15px/1.2 system-ui";
       document.body.appendChild(el);
     }
-    el.textContent = message;
-  }, text);
+    el.innerHTML = names.map((name: string, index: number) => `<span style="padding:5px 10px;border-radius:10px;${index === stage ? "background:#e60023;color:#fff" : "color:#bfb2a6;background:rgba(255,255,255,.08)"}">${index + 1} ${name}</span>`).join("");
+  }, { stage, names: STAGES });
 }
 
-/** 在元素外画红色椭圆圈，旁边加红色说明；留 ms 毫秒后擦掉 */
-async function circle(page: Page, target: Locator, caption: string, ms = 3200, below = true) {
-  // 滚到屏幕“安全区”中间（顶部说明条 ~110px、底部输入条/导航 ~690px 以下会遮挡）：最多调 3 次，再验证没被别的元素盖住
-  let box = null as Awaited<ReturnType<Locator["boundingBox"]>>;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    await target.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    await sleep(350);
-    box = await target.boundingBox();
-    if (!box) break;
-    const middle = box.y + Math.min(box.height, 400) / 2;
-    if (Math.abs(middle - 400) > 6) { await page.evaluate((delta) => { const main = document.getElementById("main-content"); if (main) main.scrollTop += delta; }, middle - 400); await sleep(350); box = await target.boundingBox(); }
-    if (box && box.y >= 110 && box.y + Math.min(box.height, 400) <= 690) break;
+type Frame = { target: Locator; caption: string };
+/** 同时画几个红框（每个框带一条说明），停 ms 毫秒；先滚到安全区并校验没被遮挡 */
+async function frames(page: Page, items: Frame[], ms: number, opts: { rounded?: number; scroll?: boolean; inside?: boolean } = {}) {
+  const boxes: Array<{ x: number; y: number; width: number; height: number; caption: string }> = [];
+  for (const [index, item] of items.entries()) {
+    if (opts.scroll !== false && index === 0) {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        await item.target.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await sleep(300);
+        const box = await item.target.boundingBox();
+        if (!box) break;
+        const middle = box.y + Math.min(box.height, 400) / 2;
+        if (Math.abs(middle - 400) > 6) { await page.evaluate((delta) => { const main = document.getElementById("main-content"); if (main) main.scrollTop += delta; }, middle - 400); await sleep(300); }
+        const again = await item.target.boundingBox();
+        if (again && again.y >= 110 && again.y + Math.min(again.height, 400) <= 690) break;
+      }
+    }
+    const box = await item.target.boundingBox();
+    if (!box) { console.log(`  （没找到要圈的元素：${item.caption}）`); continue; }
+    const covered = await item.target.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(rect.x + Math.min(rect.width / 2, 120), rect.y + Math.min(rect.height / 2, 20));
+      return !(hit && (el === hit || el.contains(hit)));
+    });
+    if (covered || box.y < 100) console.log(`  ⚠ 红框可能没框准（被遮挡或不在安全区）：${item.caption}（y=${Math.round(box.y)}, h=${Math.round(box.height)}, 遮挡=${covered}）`);
+    boxes.push({ ...box, caption: item.caption });
+    console.log(`  框：${item.caption}`);
   }
-  if (!box) { console.log(`  （没找到要圈的元素：${caption}）`); return; }
-  const covered = await target.evaluate((el) => {
-    const rect = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(rect.x + Math.min(rect.width / 2, 120), rect.y + Math.min(rect.height / 2, 20));
-    return !(hit && (el === hit || el.contains(hit)));
-  });
-  if (covered || box.y < 110 || box.y + Math.min(box.height, 400) > 690) console.log(`  ⚠ 红圈可能没框准（被遮挡或不在安全区）：${caption}（y=${Math.round(box.y)}, h=${Math.round(box.height)}, 遮挡=${covered}）`);
-  console.log(`  圈：${caption}`);
-  await page.evaluate(({ box, caption, below }) => {
-    const pad = 10;
-    const ring = document.createElement("div");
-    ring.className = "demo-ring";
-    ring.style.cssText = `position:fixed;z-index:99999;pointer-events:none;left:${box.x - pad}px;top:${box.y - pad}px;width:${box.width + pad * 2}px;height:${box.height + pad * 2}px;border:5px solid #e60023;border-radius:${Math.min(box.height / 2 + pad, 40)}px;box-shadow:0 0 0 3px rgba(255,255,255,.85),0 0 18px rgba(230,0,35,.7);animation:demo-pulse 1s ease-in-out infinite`;
-    const tag = document.createElement("div");
-    tag.className = "demo-ring";
-    // 说明条靠右、压在红圈上边框上：左边是被圈的文字，右边通常是空白，不遮住要看的内容
-    const top = box.y > 130 ? box.y - pad - 22 : box.y + box.height + pad - 6;
-    tag.style.cssText = `position:fixed;z-index:99999;pointer-events:none;right:${Math.max(6, window.innerWidth - (box.x + box.width) - pad + 6)}px;top:${top}px;max-width:260px;background:#e60023;color:#fff;font:700 14px/1.25 system-ui;padding:4px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35)`;
-    tag.textContent = caption;
+  await page.evaluate(({ boxes, rounded, inside }) => {
     if (!document.getElementById("demo-style")) {
       const style = document.createElement("style"); style.id = "demo-style";
-      style.textContent = "@keyframes demo-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}";
+      style.textContent = "@keyframes demo-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.015)}}";
       document.head.appendChild(style);
     }
-    document.body.append(ring, tag);
-  }, { box, caption, below });
-  await sleep(Math.min(ms, 900));
+    for (const box of boxes) {
+      const pad = 8;
+      const ring = document.createElement("div"); ring.className = "demo-ring";
+      ring.style.cssText = `position:fixed;z-index:99999;pointer-events:none;left:${box.x - pad}px;top:${box.y - pad}px;width:${box.width + pad * 2}px;height:${box.height + pad * 2}px;border:5px solid #e60023;border-radius:${rounded ?? Math.min(box.height / 2 + pad, 40)}px;box-shadow:0 0 0 3px rgba(255,255,255,.85),0 0 18px rgba(230,0,35,.7);animation:demo-pulse 1s ease-in-out infinite`;
+      const tag = document.createElement("div"); tag.className = "demo-ring";
+      const top = inside ? box.y + 10 : box.y > 130 ? box.y - pad - 22 : box.y + box.height + pad - 6;
+      tag.style.cssText = `position:fixed;z-index:99999;pointer-events:none;right:${inside ? Math.max(6, window.innerWidth - (box.x + box.width) + 14) : Math.max(6, window.innerWidth - (box.x + box.width) - pad + 6)}px;top:${top}px;max-width:260px;background:#e60023;color:#fff;font:700 14px/1.25 system-ui;padding:4px 9px;border-radius:9px;box-shadow:0 2px 8px rgba(0,0,0,.35)`;
+      tag.textContent = box.caption;
+      document.body.append(ring, tag);
+    }
+  }, { boxes, rounded: opts.rounded, inside: opts.inside });
+  await sleep(Math.min(ms, 700));
   if (process.env.SHOTS) { shot += 1; await page.screenshot({ path: path.join(OUT, `shot-${String(shot).padStart(2, "0")}.png`) }); }
-  await sleep(Math.max(0, ms - 900));
+  await sleep(Math.max(0, ms - 700));
   await page.evaluate(() => document.querySelectorAll(".demo-ring").forEach((node) => node.remove()));
 }
 
@@ -85,131 +93,96 @@ async function main() {
     recordVideo: { dir: OUT, size: { width: 390, height: 844 } },
   });
   const page = await context.newPage();
-  const step = async (name: string, fn: () => Promise<void>) => { const at = Date.now(); console.log(`▶ ${name}`); await fn(); console.log(`✓ ${name}（${((Date.now() - at) / 1000).toFixed(1)}s）`); };
+  const t0 = Date.now();
+  const marks: Record<string, number> = {};
+  const mark = (name: string) => { marks[name] = (Date.now() - t0) / 1000; };
+  const main = page.locator("#main-content");
   try {
-    await step("登录", async () => {
-      await page.goto(`${BASE}/login`);
-      await page.getByLabel("手机号", { exact: true }).fill(`136${String(Date.now()).slice(-8)}`);
-      await page.getByLabel("验证码", { exact: true }).fill("246810");
-      await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-      await page.waitForURL((url) => !/\/login/.test(url.pathname), { timeout: 30_000 });
-      await page.goto(`${BASE}/pet-world.html`);
-      await page.waitForSelector("text=发个需求", { timeout: 30_000 });
-      await banner(page, "山海同栖 · 一句话发布，AI 分别规划两只猫");
-      await sleep(1500);
-    });
+    // —— 准备：登录、进入发需求页（不进成片）——
+    await page.goto(`${BASE}/login`);
+    await page.getByLabel("手机号", { exact: true }).fill(`136${String(Date.now()).slice(-8)}`);
+    await page.getByLabel("验证码", { exact: true }).fill("246810");
+    await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
+    await page.waitForURL((url) => !/\/login/.test(url.pathname), { timeout: 30_000 });
+    await page.goto(`${BASE}/pet-world.html`);
+    await page.getByRole("button", { name: "发个需求" }).first().click();
+    await page.locator("#chat-input").waitFor();
+    await banner(page, 0);
+    await sleep(500);
 
-    await step("提交优化后的提示词", async () => {
-      await page.getByRole("button", { name: "发个需求" }).first().click();
-      await banner(page, "① 一句话：两只猫的名字、性格、饮食、时间、预算");
-      await page.locator("#chat-input").click();
-      await page.locator("#chat-input").pressSequentially(PROMPT, { delay: 28 });
-      await sleep(600);
-      await page.getByRole("button", { name: "发送" }).click();
-    });
+    // —— ① 输入需求 ——
+    console.log("▶ ① 输入需求");
+    mark("typeStart");
+    await page.locator("#chat-input").click();
+    await page.locator("#chat-input").pressSequentially(PROMPT, { delay: 28 });
+    mark("typeEnd");
+    await sleep(500);
+    await page.getByRole("button", { name: "发送" }).click();
+    mark("sent");
 
+    // —— ② 完善档案：等两张档案出来，用红框同时框住两张卡 ——
     const cards = page.locator("section.scrap-card").filter({ hasText: "宠物档案草稿" });
-    await step("两张宠物档案：名字与特征被分别识别", async () => {
-      await cards.nth(1).waitFor({ timeout: 90_000 });
-      await sleep(1000);
-      await banner(page, "② AI 分别识别：两只猫的性格、饮食、禁忌各不相同");
-      await circle(page, cards.nth(0).getByText(/活泼爱玩/).first(), "奶牛：活泼爱玩", 2600);
-      await circle(page, cards.nth(0).getByText(/不要喂零食/).first(), "奶牛：不要喂零食", 2600);
-      await circle(page, cards.nth(1).getByText("怕生、慢热").first(), "年糕：怕生、慢热", 2600);
-      await circle(page, cards.nth(1).getByText(/定时喂食/).first(), "年糕：定时喂食、多喝水", 2600);
-      await circle(page, cards.nth(1).getByText(/肠胃敏感/).first(), "年糕：肠胃敏感", 2600);
-    });
+    await cards.nth(1).waitFor({ timeout: 90_000 });
+    await sleep(800);
+    console.log("▶ ② 完善档案");
+    await banner(page, 1);
+    // 缩小到两张卡同时可见
+    await main.evaluate((el) => { (el as HTMLElement).style.zoom = "0.55"; });
+    await cards.nth(0).evaluate((el) => el.scrollIntoView({ block: "start" }));
+    await page.evaluate(() => { const m = document.getElementById("main-content"); if (m) m.scrollTop -= 135; });
+    await sleep(500);
+    mark("cardsStart");
+    await frames(page, [{ target: cards.nth(0), caption: "奶牛：活泼爱玩 · 不要喂零食" }, { target: cards.nth(1), caption: "年糕：怕生慢热 · 肠胃敏感" }], 5200, { rounded: 22, scroll: false, inside: true });
+    mark("cardsEnd");
+    await main.evaluate((el) => { (el as HTMLElement).style.zoom = ""; });
 
-    await step("确认两只宠物", async () => {
-      await banner(page, "③ 分别确认两只猫的档案");
-      await page.getByRole("button", { name: "确认这只宠物" }).first().click();
-      await page.getByText("宠物档案已保存").first().waitFor({ timeout: 30_000 }).catch(() => undefined);
-      await sleep(1800);
-      await page.getByRole("button", { name: "确认这只宠物" }).first().click();
-      await sleep(2200);
-    });
+    // —— 中间步骤（不进成片）：确认两只猫、定位、建单 ——
+    await page.getByRole("button", { name: "确认这只宠物" }).first().click();
+    await page.getByText("宠物档案已保存").first().waitFor({ timeout: 30_000 }).catch(() => undefined);
+    await sleep(1500);
+    await page.getByRole("button", { name: "确认这只宠物" }).first().click();
+    await sleep(2000);
+    const locate = page.getByRole("button", { name: /使用当前位置/ }).first();
+    await locate.scrollIntoViewIfNeeded(); await locate.click(); await sleep(3000);
+    const create = page.getByRole("button", { name: "确认需求并建单" });
+    await create.scrollIntoViewIfNeeded(); await create.click();
+    await page.getByText("一页小小的约定").first().waitFor({ timeout: 120_000 });
+    const groups = page.getByTestId("pet-group");
+    await groups.first().waitFor({ timeout: 60_000 });
+    await sleep(800);
 
-    const answerFollowUps = async () => {
-      for (let round = 0; round < 6; round += 1) {
-        const duration = page.getByRole("button", { name: /^1小时$/ });
-        const budget = page.getByRole("button", { name: /^80元$/ });
-        if (await duration.count()) { await duration.first().scrollIntoViewIfNeeded(); await circle(page, duration.first(), "点选：服务 1 小时", 1300); await duration.first().click(); await sleep(2500); continue; }
-        if (await budget.count()) { await budget.first().scrollIntoViewIfNeeded(); await circle(page, budget.first(), "点选：预算 80 元", 1300); await budget.first().click(); await sleep(2500); continue; }
-        break;
-      }
+    // —— ③ 个性化方案：计划里对应宠物特性的地方 ——
+    console.log("▶ ③ 个性化方案");
+    await banner(page, 2);
+    mark("planStart");
+    const pick = async (pattern: RegExp, caption: string, ms = 3900) => {
+      const node = main.getByText(pattern).first();
+      if (await node.count()) await frames(page, [{ target: node, caption }], ms, { rounded: 24 }); else console.log(`  （没找到：${caption}）`);
     };
-    await step("定位：选择服务地点", async () => {
-      await answerFollowUps();
-      await banner(page, "④ 唯一的追问：服务地点（定位只到区，不进模型）");
-      const locate = page.getByRole("button", { name: /使用当前位置/ }).first();
-      await locate.scrollIntoViewIfNeeded();
-      await circle(page, locate, "点这里使用当前位置", 1800);
-      await locate.click();
-      await sleep(3500);
-    });
-
-    await step("确认需求并建单", async () => {
-      await answerFollowUps();
-      const create = page.getByRole("button", { name: "确认需求并建单" });
-      await create.scrollIntoViewIfNeeded();
-      await banner(page, "⑤ 确认需求：照护对象 奶牛、年糕（一份规划）");
-      await circle(page, page.getByText(/照护对象：/).first(), "两只猫，一次发布、一份规划", 2600, true);
-      await create.click();
-      await banner(page, "AI 正在为两只猫分别规划任务……");
-      await page.getByText("一页小小的约定").first().waitFor({ timeout: 120_000 });
-      await sleep(1200);
-    });
-
-    await step("规划：两只猫的差异（核心优势）", async () => {
-      await banner(page, "⑥ 针对两只猫的不同规划（核心优势）");
-      const groups = page.getByTestId("pet-group");
-      await groups.first().waitFor({ timeout: 60_000 });
-      const count = await groups.count();
-      for (let index = 0; index < count; index += 1) {
-        const group = groups.nth(index);
-        await circle(page, group, index === 0 ? "第 1 只 · 奶牛" : "第 2 只 · 年糕", 2400);
-      }
-      const main = page.locator("#main-content");
-      const pick = async (pattern: RegExp, caption: string, ms = 3400) => { const node = main.getByText(pattern).first(); if (await node.count()) await circle(page, node, caption, ms); else console.log(`  （没找到：${caption}）`); };
-      // 奶牛：活泼、不要喂零食；年糕：怕生保持距离、肠胃敏感、定时喂食多喝水
-      await pick(/不要喂零食/, "奶牛：禁忌 不要喂零食（喂食任务里体现）");
-      await pick(/怕生，保持距离/, "年糕怕生：保持距离、不强行接触");
-      await pick(/投喂时保持距离/, "年糕喂食：放好食物后退开观察");
-      await pick(/肠胃敏感/, "年糕肠胃敏感");
-      await pick(/定时喂食/, "年糕：定时喂食、多喝水");
-    });
-
-    await step("补资料并确认方案", async () => {
-      await banner(page, "⑦ 补齐资料、选服务方，确认方案");
-      const form = page.locator("#owner-details-form");
-      await form.scrollIntoViewIfNeeded(); await sleep(800);
-      for (const name of ["suppliesLocation", "foodBrand", "emergencyPlan"]) {
-        const chip = page.getByTestId(`chips-${name}`).getByRole("button").first();
-        if (await chip.count()) { await chip.scrollIntoViewIfNeeded(); await chip.click(); await sleep(700); }
-      }
-      const terms = form.locator('select[name="cancellationTerms"]');
-      if (await terms.count()) { await terms.selectOption({ index: 1 }); await sleep(600); }
-      const save = form.getByRole("button", { name: "保存资料并生成新方案" });
-      await save.scrollIntoViewIfNeeded();
-      await circle(page, save, "保存后重新生成方案", 1500);
-      await save.click(); await sleep(6000);
-      await banner(page, "选择服务方：全能宠托师（专科与全能均可接）");
-      const sitters = page.locator(".sitter-card").filter({ hasText: "山野" }).getByTestId("sitter-select");
-      if (await sitters.count()) { await sitters.first().scrollIntoViewIfNeeded(); await circle(page, sitters.first(), "选择服务方", 1500); await sitters.first().click(); await sleep(4500); }
-      const boxes = page.locator("#owner-confirm input[type=checkbox]");
-      for (let index = 0; index < await boxes.count(); index += 1) { await boxes.nth(index).scrollIntoViewIfNeeded(); await boxes.nth(index).check().catch(() => undefined); await sleep(600); }
-      const confirm = page.getByRole("button", { name: "确认报价与照护方案" });
-      await confirm.scrollIntoViewIfNeeded();
-      await circle(page, confirm, "确认报价与照护方案", 1800);
-      if (await confirm.isEnabled()) { await confirm.click(); await sleep(3500); } else console.log("  ⚠ 确认按钮仍不可点");
-      await banner(page, "✅ 方案已确认，等待宠托师接单");
-      await sleep(2500);
-    });
+    // 计划里体现宠物特性的地方：奶牛的喂食任务写明“不要喂零食”；年糕的喂食任务写明“肠胃敏感不换粮”和“怕生保持距离”
+    await pick(/主人禁忌：不要喂零食/, "奶牛：喂食任务 · 不要喂零食");
+    await pick(/肠胃敏感：不换粮/, "年糕：肠胃敏感不换粮 · 怕生保持距离");
+    mark("planEnd");
+    await sleep(600);
   } finally {
     const video = page.video();
     await context.close(); await browser.close();
-    const file = video ? await video.path() : "";
-    if (file) { const target = path.join(OUT, "p8-demo.webm"); renameSync(file, target); console.log(`视频：${target}`); }
+    const raw = video ? await video.path() : "";
+    if (!raw) return;
+    const rawTarget = path.join(OUT, "p8-raw.webm");
+    renameSync(raw, rawTarget);
+    console.log(`原始录像：${rawTarget}`);
+    // —— 剪辑：只留 ① 输入（加速）、② 档案红框、③ 个性化方案，拼成 ~20 秒 ——
+    const typing = { s: Math.max(0, marks.typeStart - 0.4), e: marks.sent + 1.6, speed: 2.5 };
+    const profile = { s: Math.max(0, marks.cardsStart - 0.3), e: marks.cardsEnd + 0.2, speed: 1 };
+    const plan = { s: Math.max(0, marks.planStart - 0.3), e: marks.planEnd + 0.6, speed: 1 };
+    const parts = [typing, profile, plan];
+    const filter = parts.map((part, index) => `[0:v]trim=start=${part.s.toFixed(2)}:end=${part.e.toFixed(2)},setpts=(PTS-STARTPTS)/${part.speed}[v${index}]`).join(";")
+      + `;${parts.map((_, index) => `[v${index}]`).join("")}concat=n=${parts.length}:v=1:a=0,scale=540:-2:flags=lanczos,fps=30[out]`;
+    const output = path.join(OUT, "p8-demo-20s.mp4");
+    const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", rawTarget, "-filter_complex", filter, "-map", "[out]", "-c:v", "libx264", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output], { stdio: "inherit" });
+    const seconds = parts.reduce((sum, part) => sum + (part.e - part.s) / part.speed, 0);
+    console.log(result.status === 0 ? `成片：${output}（约 ${seconds.toFixed(1)} 秒）` : "ffmpeg 剪辑失败（需要 brew install ffmpeg）");
   }
 }
 

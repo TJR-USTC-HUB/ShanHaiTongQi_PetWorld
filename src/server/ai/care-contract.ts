@@ -313,6 +313,9 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
     else note(`detail-${field}`, `${detailLabels[field]}：${detail.value}`, [detail.source]);
   }
 
+  // 肠胃敏感：不换粮、不加餐、定时定量，如实记录进食和排泄（非诊断）；写进喂食任务和要点，体现这只宠物的个性化
+  const gut = usable(pet.healthNotes) && /肠胃|消化|软便|拉肚子/.test(pet.healthNotes!) ? pet.healthNotes : undefined;
+  if (gut) note("gut", "肠胃敏感：不更换主粮、不额外加餐，按主人确认的量定时投喂；如实记录进食和排泄情况，异常联系主人，不作诊断。", [petSource("healthNotes", gut)]);
   const shy = usable(pet.personality) && /怕生|胆小|不亲人/.test(pet.personality) && !/不怕生|不胆小/.test(pet.personality);
   if (shy) {
     const text = `怕生，保持距离：不强行抱起、追赶或触碰；非侵入取证，避免打扰；若${petSpecies ?? "宠物"}躲藏，如实记录躲藏和未能观察的情况。`;
@@ -381,7 +384,7 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
     const task = base.code === "LITTER" && profile.litter ? { ...base, ...profile.litter } : base.code === "WATER" && profile.water ? { ...base, ...profile.water } : base;
     return {
     code: task.code, title: task.title,
-    instruction: task.instruction + (task.code === "FEED" ? (amountConflict ? "投喂量冲突，须先由主人确认。" : `${foodBrand ? `指定品牌：${foodBrand}。` : ""}${amountG !== undefined ? `本次投喂${amountG}g。` : ""}${usable(pet.taboos) ? `主人禁忌：${pet.taboos}。` : ""}`) : "") + (task.code === "FEED" && shy ? "怕生：投喂时保持距离，放好食物后退开观察，不强行靠近或抚摸。" : "") + (task.code === "OBSERVE" && shy ? "不强行抱起、追赶或触碰，远距离观察，取证不打扰；若猫躲藏则如实记录，未看到的状态不猜测。" : ""),
+    instruction: task.instruction + (task.code === "FEED" && gut ? "肠胃敏感：不换粮、不加餐，定时定量。" : "") + (task.code === "FEED" ? (amountConflict ? "投喂量冲突，须先由主人确认。" : `${foodBrand ? `指定品牌：${foodBrand}。` : ""}${amountG !== undefined ? `本次投喂${amountG}g。` : ""}${usable(pet.taboos) ? `主人禁忌：${pet.taboos}。` : ""}`) : "") + (task.code === "FEED" && shy ? "怕生：投喂时保持距离，放好食物后退开观察，不强行靠近或抚摸。" : "") + (task.code === "OBSERVE" && shy ? "不强行抱起、追赶或触碰，远距离观察，取证不打扰；若猫躲藏则如实记录，未看到的状态不猜测。" : ""),
     required: true,
     requiredEvidence: enabled.has("PHOTO_CAPTURE") ? [...task.roles] : task.roles.filter((role) => role === "SINGLE" && task.code === "FEED" && enabled.has("PHOTO_CAPTURE")),
     evidenceRequirements: enabled.has("PHOTO_CAPTURE") ? [...task.evidence] : task.evidence.filter((item) => !/IMAGE/.test(item)),
@@ -493,7 +496,7 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
     ...base,
     tasks: [boundary("CHECKIN"), ...perPet, boundary("CHECKOUT")],
     pets: pets.map((pet, index) => ({ petId: pet.petId, name: pet.name, species: pet.species, details: petFacts(pet),
-      highlights: drafts[index].specialInstructions.filter((item) => ["shy", "feed-amount", "taboos"].includes(item.id)).map((item) => item.text).slice(0, 3) })),
+      highlights: drafts[index].specialInstructions.filter((item) => ["shy", "gut", "feed-amount", "taboos"].includes(item.id)).map((item) => item.text).slice(0, 3) })),
     specialInstructions: drafts.flatMap((draft, index) => draft.specialInstructions.map((item) => ({ ...item, id: `${petKey(pets[index].petId)}:${item.id}`, text: tag(index, item.text) }))),
     prohibitions: drafts.flatMap((draft, index) => (draft.prohibitions ?? []).map((item) => ({ ...item, id: `${petKey(pets[index].petId)}:${item.id}`, text: tag(index, item.text) }))),
     conflicts: mergeConflicts(drafts, pets),

@@ -76,3 +76,12 @@ describe("多只宠物：主人在资料里填的食物品牌补给没有品牌�
     expect(filled.conflicts.map((item) => item.code).some((code) => code.startsWith("MISSING_FOOD_BRAND"))).toBe(false);
   });
 });
+
+describe("肠胃敏感写进计划：不换粮不加餐，体现这只宠物的个性化", () => {
+  it("有“肠胃敏感”的宠物：喂食任务和要点带上，另一只没有", () => {
+    const plan = buildCareContractTemplate(twoDogs({ extraPets: [{ petId: "pet-black", name: "年糕", species: "狗", color: "黑色", personality: "怕生", healthNotes: "肠胃敏感" }] }));
+    expect(task(plan, "喂狗2（年糕）").instruction).toContain("肠胃敏感：不换粮、不加餐");
+    expect(task(plan, "喂狗1（斑点）").instruction).not.toContain("肠胃敏感");
+    expect(plan.pets?.find((item) => item.name === "年糕")?.highlights?.join("|")).toContain("肠胃敏感");
+  });
+});
