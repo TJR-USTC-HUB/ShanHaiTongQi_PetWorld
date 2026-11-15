@@ -1,0 +1,36 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "results": [
+    {
+      "case": "greeting",
+      "mode": "real",
+      "fallbackReason": null,
+      "text": "你好，我是小栖，可以先从一只猫的名字开始整理上门照护需求。其中一只猫叫什么名字？"
+    },
+    {
+      "case": "follow-up",
+      "mode": "real",
+      "fallbackReason": null,
+      "text": "好的，奶糖是白色、怕生的猫，我先把饮食信息留空。奶糖平时吃什么、每次吃多少？"
+    }
+  ],
+  "flow": [
+    {
+      "replyMode": "real",
+      "extractMode": "real",
+      "replyFallbackReason": null,
+      "extractionFallbackReason": null,
+      "cardCount": 0,
+      "text": "你好，我是小栖，可以帮你整理猫咪上门基础照护的信息。请先告诉我其中一只猫的名字？"
+    },
+    {
+      "replyMode": "real",
+      "extractMode": "fake",
+      "replyFallbackReason": null,
+      "extractionFallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "cardCount": 1,
+      "text": "奶糖是白色、有点怕生的猫咪，我已经把这部分信息记进档案草案里了。奶糖大约几岁呢？"
+    }
+  ]
+}

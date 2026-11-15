@@ -130,6 +130,15 @@ function extractPets(message: string, context: ConversationContext): Pet[] {
       if (context.pets.some((pet) => pet.name === item.name) && !/新建|新增|建档/.test(message)) return [];
       const segment = message.slice(item.index, names[index + 1]?.index ?? message.length);
       const pet = profileFields(segment, commonCatQuote);
+      // "白色的猫叫奶糖" places the coat immediately before the name match.
+      // Restrict this look-behind to a directly adjacent coat to avoid copying
+      // another pet's color across a clause boundary.
+      const prefix = message.slice(Math.max(0, item.index - 12), item.index);
+      const precedingCoat = prefix.match(/(白色|黑色|橘色|灰色|三花|奶牛|橘|白|黑|灰)(?:的)?$/);
+      if (!pet.fields.color && precedingCoat && item.quote.startsWith("猫")) {
+        pet.fields.color = precedingCoat[1];
+        addSpan(pet.sourceSpans, "color", `${precedingCoat[0]}猫`);
+      }
       pet.fields.name = item.name; addSpan(pet.sourceSpans, "name", item.quote);
       if (context.activePet && (!context.activePet.fields.name && !switchesPet || context.activePet.fields.name === item.name)) {
         return [{ fields: { ...context.activePet.fields, ...pet.fields }, sourceSpans: mergeSpans(context.activePet.sourceSpans, pet.sourceSpans) }];
@@ -242,6 +251,18 @@ export function extractWithRules(input: { message: string; context: Conversation
 }
 
 function equal(a: unknown, b: unknown): boolean { return JSON.stringify(a) === JSON.stringify(b); }
+function normalizeEmptySources(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const extraction = value as Record<string, unknown>;
+  const request = extraction.request;
+  if (!request || typeof request !== "object" || Array.isArray(request)) return value;
+  const fields = request as Record<string, unknown>;
+  const known = fields.known;
+  // A provider may omit an empty array on a greeting. Never synthesize a
+  // missing provenance list when it claims any business field.
+  if (Object.hasOwn(fields, "sourceSpans") || !known || typeof known !== "object" || Array.isArray(known) || Object.keys(known).length) return value;
+  return { ...extraction, request: { ...fields, sourceSpans: [] } };
+}
 function grounded(model: ConversationExtraction, base: ExtractionResult, message: string, context: ConversationContext): boolean {
   const profileText = JSON.stringify(context.pets);
   const activeText = JSON.stringify(context.activePet ?? {});
@@ -300,7 +321,7 @@ export async function extractConversation(input: { message: string; context: Con
       if (!completion.content?.trim()) throw new Error("MODEL_EMPTY_OUTPUT");
       let parsed: unknown;
       try { parsed = JSON.parse(completion.content); } catch { throw new Error("MODEL_SCHEMA_INVALID"); }
-      const candidate = conversationExtractionSchema.safeParse(parsed);
+      const candidate = conversationExtractionSchema.safeParse(normalizeEmptySources(parsed));
       if (!candidate.success) throw new Error("MODEL_SCHEMA_INVALID");
       if (!grounded(candidate.data, base, message, context)) throw new Error("MODEL_UNGROUNDED_OUTPUT");
       if (!candidate.data.pets.length && !Object.keys(candidate.data.request.known).length && (base.pets.length || Object.keys(base.request.known).length)) throw new Error("MODEL_EMPTY_EXTRACTION");

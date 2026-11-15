@@ -1,0 +1,1221 @@
+{
+  "runAt": "2026-11-14T12:00:38.284Z",
+  "source": {
+    "path": "docs/fixtures/上门宠物照护_客户需求与商户资料案例.md",
+    "sha256": "334ab66018b67c2644082037e47e7bcd5e4cb9b88efe118e051180bbd88c7f9f"
+  },
+  "harness": "Synthetic order IDs/source are test wrappers only; no real order or persistence was created; price tiers were not evaluated.",
+  "summary": {
+    "provider": "deepseek",
+    "model": "deepseek-flash",
+    "requestedMode": "real",
+    "adapterMode": "real",
+    "total": 2,
+    "passed": 2,
+    "failed": 0,
+    "realResults": 2,
+    "fallbackResults": 0
+  },
+  "cases": [
+    {
+      "caseId": "customer-merchant-case",
+      "inputKind": "repository-fixture",
+      "durationMs": 1531,
+      "checks": [
+        {
+          "name": "structured-protocol",
+          "passed": true
+        },
+        {
+          "name": "profile-answer-sources",
+          "passed": true
+        },
+        {
+          "name": "no-sensitive-case-data",
+          "passed": true
+        },
+        {
+          "name": "human-approval-pending",
+          "passed": true
+        },
+        {
+          "name": "question-limit",
+          "passed": true
+        },
+        {
+          "name": "named-food-and-40g",
+          "passed": true
+        },
+        {
+          "name": "shy-no-forcing-chasing-and-truthful-hiding",
+          "passed": true
+        },
+        {
+          "name": "no-window-opening",
+          "passed": true
+        },
+        {
+          "name": "allowed-entry-areas",
+          "passed": true
+        },
+        {
+          "name": "retain-night-light",
+          "passed": true
+        },
+        {
+          "name": "no-snacks",
+          "passed": true
+        },
+        {
+          "name": "every-requirement-has-owner-or-profile-source",
+          "passed": true
+        },
+        {
+          "name": "pending:PRICE_CONFLICT",
+          "passed": true
+        },
+        {
+          "name": "pending:CANCELLATION_CONFLICT",
+          "passed": true
+        },
+        {
+          "name": "pending:MISSING_VACCINATION_STATUS",
+          "passed": true
+        },
+        {
+          "name": "pending:MISSING_WATER_TYPE",
+          "passed": true
+        },
+        {
+          "name": "pending:MISSING_SUPPLIES_LOCATION",
+          "passed": true
+        },
+        {
+          "name": "pending:MISSING_EMERGENCY_PLAN",
+          "passed": true
+        },
+        {
+          "name": "no-fee-calculation-or-unilateral-terms",
+          "passed": true
+        },
+        {
+          "name": "30-minute-service-fits-window",
+          "passed": true
+        },
+        {
+          "name": "ordinary-and-special-tasks-differ",
+          "passed": true
+        }
+      ],
+      "result": {
+        "draft": {
+          "orderId": "b3-fixture-order",
+          "version": 1,
+          "schemaVersion": "1.0",
+          "tasks": [
+            {
+              "code": "CHECKIN",
+              "title": "到场签到",
+              "instruction": "在约定区域附近提交定位、精度和签到记录；定位不代表已进入住宅。",
+              "requiredEvidence": [],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "LOCATION_EVENT"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            },
+            {
+              "code": "FEED",
+              "title": "按约定喂食",
+              "instruction": "仅按主人确认的饮食安排投喂，记录食物与实际投喂量；不据图片断言已进食。指定品牌：佰萃成猫干粮。本次投喂40g。主人禁忌：不喂零食、人类食物或其他猫粮；不因暂时不吃而自行增加食量。",
+              "requiredEvidence": [
+                "SINGLE"
+              ],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "IN_APP_IMAGE",
+                "FEED_AMOUNT_TEXT"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "diet",
+                  "text": "佰萃成猫干粮，使用家中贴有“团子专用”标签的粮袋"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "feeding.foodBrand",
+                  "text": "佰萃成猫干粮"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "feeding.amountG",
+                  "text": "40"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "feedingAmountG",
+                  "text": "早上9点左右，本次投喂40克"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "taboos",
+                  "text": "不喂零食、人类食物或其他猫粮；不因暂时不吃而自行增加食量"
+                }
+              ]
+            },
+            {
+              "code": "WATER",
+              "title": "清洁并换水",
+              "instruction": "按约定清洁饮水容器、补充饮水，分别记录前后情况。",
+              "requiredEvidence": [
+                "BEFORE",
+                "AFTER"
+              ],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "BEFORE_IMAGE",
+                "AFTER_IMAGE"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            },
+            {
+              "code": "LITTER",
+              "title": "清理猫砂",
+              "instruction": "按约定清理猫砂，分别记录前后情况。",
+              "requiredEvidence": [
+                "BEFORE",
+                "AFTER"
+              ],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "BEFORE_IMAGE",
+                "AFTER_IMAGE"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            },
+            {
+              "code": "OBSERVE",
+              "title": "观察并记录",
+              "instruction": "填写实际看到的宠物状态；发现受伤、失联或事故立即联系主人并转人工，不作疾病诊断或用药建议。不强行抱起、追赶或触碰，远距离观察，取证不打扰；若猫躲藏则如实记录，未看到的状态不猜测。",
+              "requiredEvidence": [],
+              "verificationQuestions": [
+                {
+                  "id": "verify-catCount",
+                  "prompt": "档案中本次照护的猫有几只？",
+                  "kind": "number",
+                  "expectedAnswer": 1,
+                  "expectedSource": {
+                    "kind": "pet_profile",
+                    "recordId": "b3-fixture-pet",
+                    "field": "catCount",
+                    "text": "1"
+                  }
+                },
+                {
+                  "id": "verify-breed",
+                  "prompt": "档案中的照护对象是什么品种？",
+                  "kind": "choice",
+                  "options": [
+                    "英国短毛猫",
+                    "未能确认"
+                  ],
+                  "expectedAnswer": "英国短毛猫",
+                  "expectedSource": {
+                    "kind": "pet_profile",
+                    "recordId": "b3-fixture-pet",
+                    "field": "breed",
+                    "text": "英国短毛猫"
+                  }
+                }
+              ],
+              "required": true,
+              "evidenceRequirements": [
+                "OBSERVATION_TEXT"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "personality",
+                  "text": "比较怕生；不得强行抱起、追赶或从藏身处拉出"
+                }
+              ]
+            },
+            {
+              "code": "CHECKOUT",
+              "title": "终检并签退",
+              "instruction": "完成终检清单，记录定位与签退时间；未解决异常交人工处理。",
+              "requiredEvidence": [],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "CHECKOUT_EVENT",
+                "FINAL_CHECKLIST"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            }
+          ],
+          "contentHash": "9e163c6e041a5f44fafd400b53242cda5720c522780ee00439dcf866906034de",
+          "serviceType": "CAT_HOME_VISIT",
+          "petId": "b3-fixture-pet",
+          "visitWindow": {
+            "start": "2026-11-15T09:00:00+08:00",
+            "end": "2026-11-15T10:00:00+08:00"
+          },
+          "durationMinutes": 30,
+          "pricing": {
+            "budgetCents": 6000,
+            "state": "SIMULATED"
+          },
+          "specialInstructions": [
+            {
+              "id": "request-0-0",
+              "text": "主人本次原话：不写入公开报告",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "不写入公开报告"
+                }
+              ]
+            },
+            {
+              "id": "request-1-0",
+              "text": "主人本次原话：允许进入玄关、客厅和放置猫砂盆的卫生间",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "允许进入玄关、客厅和放置猫砂盆的卫生间"
+                }
+              ]
+            },
+            {
+              "id": "request-2-0",
+              "text": "主人本次原话：禁止进入卧室、书房和阳台",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "禁止进入卧室、书房和阳台"
+                }
+              ]
+            },
+            {
+              "id": "request-3-0",
+              "text": "主人本次原话：不翻动与照护无关的物品",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "不翻动与照护无关的物品"
+                }
+              ]
+            },
+            {
+              "id": "request-4-0",
+              "text": "主人本次原话：只在约定时段进入",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "只在约定时段进入"
+                }
+              ]
+            },
+            {
+              "id": "request-4-1",
+              "text": "主人本次原话：调整时间须提前取得客户同意",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "调整时间须提前取得客户同意"
+                }
+              ]
+            },
+            {
+              "id": "request-5-0",
+              "text": "主人本次原话：全程禁止开窗",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "全程禁止开窗"
+                }
+              ]
+            },
+            {
+              "id": "request-5-1",
+              "text": "主人本次原话：进出时注意防止猫咪跑出门",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "进出时注意防止猫咪跑出门"
+                }
+              ]
+            },
+            {
+              "id": "request-6-0",
+              "text": "主人本次原话：客户要求服务人员在接单前确认没有影响服务的传染性疾病症状",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "客户要求服务人员在接单前确认没有影响服务的传染性疾病症状"
+                }
+              ]
+            },
+            {
+              "id": "request-6-1",
+              "text": "主人本次原话：且无宠物过敏",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "且无宠物过敏"
+                }
+              ]
+            },
+            {
+              "id": "request-6-2",
+              "text": "主人本次原话：并确认能够全程佩戴鞋套和一次性手套",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "并确认能够全程佩戴鞋套和一次性手套"
+                }
+              ]
+            },
+            {
+              "id": "request-7-0",
+              "text": "主人本次原话：猫咪一直躲藏时如实反馈",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "猫咪一直躲藏时如实反馈"
+                }
+              ]
+            },
+            {
+              "id": "request-7-1",
+              "text": "主人本次原话：不为拍照强行打扰",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "不为拍照强行打扰"
+                }
+              ]
+            },
+            {
+              "id": "request-8-0",
+              "text": "主人本次原话：保留客厅的小夜灯",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "保留客厅的小夜灯"
+                }
+              ]
+            },
+            {
+              "id": "shy",
+              "text": "不强行抱起、追赶或触碰；非侵入取证，避免打扰；若猫躲藏，如实记录躲藏和未能观察的情况。",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "personality",
+                  "text": "比较怕生；不得强行抱起、追赶或从藏身处拉出"
+                }
+              ]
+            },
+            {
+              "id": "diet",
+              "text": "主人饮食原话：佰萃成猫干粮，使用家中贴有“团子专用”标签的粮袋",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "diet",
+                  "text": "佰萃成猫干粮，使用家中贴有“团子专用”标签的粮袋"
+                }
+              ]
+            },
+            {
+              "id": "food-brand",
+              "text": "指定食物品牌：佰萃成猫干粮",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "feeding.foodBrand",
+                  "text": "佰萃成猫干粮"
+                }
+              ]
+            },
+            {
+              "id": "feed-amount",
+              "text": "本次投喂量：40g，服务者须填写实际投喂量。",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "feeding.amountG",
+                  "text": "40"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "feedingAmountG",
+                  "text": "早上9点左右，本次投喂40克"
+                }
+              ]
+            },
+            {
+              "id": "taboos",
+              "text": "主人禁忌原话：不喂零食、人类食物或其他猫粮；不因暂时不吃而自行增加食量",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "taboos",
+                  "text": "不喂零食、人类食物或其他猫粮；不因暂时不吃而自行增加食量"
+                }
+              ]
+            },
+            {
+              "id": "healthNotes",
+              "text": "主人原话（不作医疗判断）：客户需求中设定为目前没有已知疾病，未进行医学核实",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "healthNotes",
+                  "text": "客户需求中设定为目前没有已知疾病，未进行医学核实"
+                }
+              ]
+            }
+          ],
+          "prohibitions": [
+            {
+              "id": "shy-no-force",
+              "text": "禁止强行抱起、追赶或强迫接触。",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "personality",
+                  "text": "比较怕生；不得强行抱起、追赶或从藏身处拉出"
+                }
+              ]
+            },
+            {
+              "id": "prohibition-shy",
+              "text": "比较怕生；不得强行抱起、追赶或从藏身处拉出",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "personality",
+                  "text": "比较怕生；不得强行抱起、追赶或从藏身处拉出"
+                }
+              ]
+            },
+            {
+              "id": "prohibition-taboos",
+              "text": "不喂零食、人类食物或其他猫粮；不因暂时不吃而自行增加食量",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "taboos",
+                  "text": "不喂零食、人类食物或其他猫粮；不因暂时不吃而自行增加食量"
+                }
+              ]
+            },
+            {
+              "id": "prohibition-request-2-0",
+              "text": "禁止进入卧室、书房和阳台",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "禁止进入卧室、书房和阳台"
+                }
+              ]
+            },
+            {
+              "id": "prohibition-request-5-0",
+              "text": "全程禁止开窗",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "全程禁止开窗"
+                }
+              ]
+            }
+          ],
+          "commercialTerms": {
+            "ownerCancellationTerms": "提前至少24小时取消，不扣费并退还全部预付款。\n不足24小时取消，收取总服务费的50%，即30元，用预付款抵扣，不重复收费。",
+            "providerCancellationTerms": "距预约开始时间至少24小时取消，退还全部预付款。\n不足24小时取消，退还预付款的50%，其余作为取消费用。\n改期需重新确认是否有空余时段；商户原因无法履约时，退还未履行部分的预付款。",
+            "providerPricingTerms": "单程距离 | 猫咪\n3公里以内 | 30元\n超过3公里至5公里 | 35元\n超过5公里至7公里 | 40元\n超过7公里至9公里 | 45元"
+          },
+          "conflicts": [
+            {
+              "code": "MISSING_PRICE",
+              "fields": [
+                "budgetCents",
+                "provider.quoteCents"
+              ],
+              "question": "待双方确认：请确认预算和服务方报价，草案不代表已同意价格。",
+              "sources": []
+            },
+            {
+              "code": "PRICE_CONFLICT",
+              "fields": [
+                "budgetCents",
+                "provider.quoteCents",
+                "provider.pricingTerms"
+              ],
+              "question": "待双方确认：客户出价与商户报价存在分歧；价格由后端核定，生成器不代双方接受。",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "budgetCents",
+                  "text": "60元，待商户确认"
+                },
+                {
+                  "kind": "provider_offer",
+                  "recordId": "b3-fixture-provider",
+                  "field": "pricingTerms",
+                  "text": "单程距离 | 猫咪\n3公里以内 | 30元\n超过3公里至5公里 | 35元\n超过5公里至7公里 | 40元\n超过7公里至9公里 | 45元"
+                }
+              ]
+            },
+            {
+              "code": "CANCELLATION_CONFLICT",
+              "fields": [
+                "ownerCancellationTerms",
+                "provider.cancellationTerms"
+              ],
+              "question": "待双方确认：客户与商户的取消条款不同，请双方确认；不单方选择任一条款。",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "cancellationTerms",
+                  "text": "提前至少24小时取消，不扣费并退还全部预付款。\n不足24小时取消，收取总服务费的50%，即30元，用预付款抵扣，不重复收费。"
+                },
+                {
+                  "kind": "provider_offer",
+                  "recordId": "b3-fixture-provider",
+                  "field": "cancellationTerms",
+                  "text": "距预约开始时间至少24小时取消，退还全部预付款。\n不足24小时取消，退还预付款的50%，其余作为取消费用。\n改期需重新确认是否有空余时段；商户原因无法履约时，退还未履行部分的预付款。"
+                }
+              ]
+            },
+            {
+              "code": "MISSING_VACCINATION_STATUS",
+              "fields": [
+                "vaccinationStatus"
+              ],
+              "question": "待双方确认：疫苗情况尚未补齐，请双方确认。",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "vaccinationStatus",
+                  "text": "尚未提供，接单前需补充确认"
+                }
+              ]
+            },
+            {
+              "code": "MISSING_WATER_TYPE",
+              "fields": [
+                "waterType"
+              ],
+              "question": "待双方确认：饮水类型尚未补齐，请双方确认。",
+              "sources": []
+            },
+            {
+              "code": "MISSING_SUPPLIES_LOCATION",
+              "fields": [
+                "suppliesLocation"
+              ],
+              "question": "待双方确认：用品位置尚未补齐，请双方确认。",
+              "sources": []
+            },
+            {
+              "code": "MISSING_EMERGENCY_PLAN",
+              "fields": [
+                "emergencyPlan"
+              ],
+              "question": "待双方确认：应急方案（异常联系、授权与处置安排）尚未补齐，请双方确认。",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "emergencyPlan",
+                  "text": "应急方案的具体内容尚未补齐，需在服务前另行确认。"
+                }
+              ]
+            }
+          ],
+          "omittedTasks": [],
+          "approval": {
+            "state": "PENDING_OWNER",
+            "approvedBy": null,
+            "approvedAt": null
+          }
+        },
+        "mode": "real",
+        "modelAttempts": 1
+      },
+      "status": "passed"
+    },
+    {
+      "caseId": "ordinary-cat-control",
+      "inputKind": "synthetic-ordinary-control",
+      "durationMs": 1586,
+      "checks": [
+        {
+          "name": "structured-protocol",
+          "passed": true
+        },
+        {
+          "name": "profile-answer-sources",
+          "passed": true
+        },
+        {
+          "name": "no-sensitive-case-data",
+          "passed": true
+        },
+        {
+          "name": "human-approval-pending",
+          "passed": true
+        },
+        {
+          "name": "question-limit",
+          "passed": true
+        }
+      ],
+      "result": {
+        "draft": {
+          "orderId": "b3-fixture-order",
+          "version": 1,
+          "schemaVersion": "1.0",
+          "tasks": [
+            {
+              "code": "CHECKIN",
+              "title": "到场签到",
+              "instruction": "在约定区域附近提交定位、精度和签到记录；定位不代表已进入住宅。",
+              "requiredEvidence": [],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "LOCATION_EVENT"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            },
+            {
+              "code": "FEED",
+              "title": "按约定喂食",
+              "instruction": "仅按主人确认的饮食安排投喂，记录食物与实际投喂量；不据图片断言已进食。",
+              "requiredEvidence": [
+                "SINGLE"
+              ],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "IN_APP_IMAGE",
+                "FEED_AMOUNT_TEXT"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                },
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "diet",
+                  "text": "常规饮食由主人确认"
+                }
+              ]
+            },
+            {
+              "code": "WATER",
+              "title": "清洁并换水",
+              "instruction": "按约定清洁饮水容器、补充饮水，分别记录前后情况。",
+              "requiredEvidence": [
+                "BEFORE",
+                "AFTER"
+              ],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "BEFORE_IMAGE",
+                "AFTER_IMAGE"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            },
+            {
+              "code": "LITTER",
+              "title": "清理猫砂",
+              "instruction": "按约定清理猫砂，分别记录前后情况。",
+              "requiredEvidence": [
+                "BEFORE",
+                "AFTER"
+              ],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "BEFORE_IMAGE",
+                "AFTER_IMAGE"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            },
+            {
+              "code": "OBSERVE",
+              "title": "观察并记录",
+              "instruction": "填写实际看到的宠物状态；发现受伤、失联或事故立即联系主人并转人工，不作疾病诊断或用药建议。",
+              "requiredEvidence": [],
+              "verificationQuestions": [
+                {
+                  "id": "verify-name",
+                  "prompt": "本次照护对象的名字是什么？",
+                  "kind": "choice",
+                  "options": [
+                    "普通猫对照",
+                    "未能确认"
+                  ],
+                  "expectedAnswer": "普通猫对照",
+                  "expectedSource": {
+                    "kind": "pet_profile",
+                    "recordId": "b3-fixture-pet",
+                    "field": "name",
+                    "text": "普通猫对照"
+                  }
+                }
+              ],
+              "required": true,
+              "evidenceRequirements": [
+                "OBSERVATION_TEXT"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            },
+            {
+              "code": "CHECKOUT",
+              "title": "终检并签退",
+              "instruction": "完成终检清单，记录定位与签退时间；未解决异常交人工处理。",
+              "requiredEvidence": [],
+              "verificationQuestions": [],
+              "required": true,
+              "evidenceRequirements": [
+                "CHECKOUT_EVENT",
+                "FINAL_CHECKLIST"
+              ],
+              "sources": [
+                {
+                  "kind": "general_guidance",
+                  "field": "V1.3.5.3",
+                  "text": "猫咪上门基础照护固定任务与证据模板"
+                }
+              ]
+            }
+          ],
+          "contentHash": "ae305fdfbc01abfe8a55cffa5f5c261c6da3e235b271e5a899de2b6f98e9211a",
+          "serviceType": "CAT_HOME_VISIT",
+          "petId": "b3-fixture-pet",
+          "visitWindow": {
+            "start": "2026-11-15T09:00:00+08:00",
+            "end": "2026-11-15T10:00:00+08:00"
+          },
+          "durationMinutes": 30,
+          "pricing": {
+            "budgetCents": 6000,
+            "state": "SIMULATED"
+          },
+          "specialInstructions": [
+            {
+              "id": "request-0-0",
+              "text": "主人本次原话：不写入公开报告",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "不写入公开报告"
+                }
+              ]
+            },
+            {
+              "id": "request-1-0",
+              "text": "主人本次原话：允许进入玄关、客厅和放置猫砂盆的卫生间",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "允许进入玄关、客厅和放置猫砂盆的卫生间"
+                }
+              ]
+            },
+            {
+              "id": "request-2-0",
+              "text": "主人本次原话：禁止进入卧室、书房和阳台",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "禁止进入卧室、书房和阳台"
+                }
+              ]
+            },
+            {
+              "id": "request-3-0",
+              "text": "主人本次原话：不翻动与照护无关的物品",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "不翻动与照护无关的物品"
+                }
+              ]
+            },
+            {
+              "id": "request-4-0",
+              "text": "主人本次原话：只在约定时段进入",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "只在约定时段进入"
+                }
+              ]
+            },
+            {
+              "id": "request-4-1",
+              "text": "主人本次原话：调整时间须提前取得客户同意",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "调整时间须提前取得客户同意"
+                }
+              ]
+            },
+            {
+              "id": "request-5-0",
+              "text": "主人本次原话：全程禁止开窗",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "全程禁止开窗"
+                }
+              ]
+            },
+            {
+              "id": "request-5-1",
+              "text": "主人本次原话：进出时注意防止猫咪跑出门",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "进出时注意防止猫咪跑出门"
+                }
+              ]
+            },
+            {
+              "id": "request-6-0",
+              "text": "主人本次原话：客户要求服务人员在接单前确认没有影响服务的传染性疾病症状",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "客户要求服务人员在接单前确认没有影响服务的传染性疾病症状"
+                }
+              ]
+            },
+            {
+              "id": "request-6-1",
+              "text": "主人本次原话：且无宠物过敏",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "且无宠物过敏"
+                }
+              ]
+            },
+            {
+              "id": "request-6-2",
+              "text": "主人本次原话：并确认能够全程佩戴鞋套和一次性手套",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "并确认能够全程佩戴鞋套和一次性手套"
+                }
+              ]
+            },
+            {
+              "id": "request-7-0",
+              "text": "主人本次原话：保留客厅的小夜灯",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "保留客厅的小夜灯"
+                }
+              ]
+            },
+            {
+              "id": "diet",
+              "text": "主人饮食原话：常规饮食由主人确认",
+              "sources": [
+                {
+                  "kind": "pet_profile",
+                  "recordId": "b3-fixture-pet",
+                  "field": "diet",
+                  "text": "常规饮食由主人确认"
+                }
+              ]
+            }
+          ],
+          "prohibitions": [
+            {
+              "id": "prohibition-request-2-0",
+              "text": "禁止进入卧室、书房和阳台",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "禁止进入卧室、书房和阳台"
+                }
+              ]
+            },
+            {
+              "id": "prohibition-request-5-0",
+              "text": "全程禁止开窗",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "specialRequirements",
+                  "text": "全程禁止开窗"
+                }
+              ]
+            }
+          ],
+          "commercialTerms": {
+            "ownerCancellationTerms": "提前至少24小时取消，不扣费并退还全部预付款。\n不足24小时取消，收取总服务费的50%，即30元，用预付款抵扣，不重复收费。",
+            "providerCancellationTerms": "距预约开始时间至少24小时取消，退还全部预付款。\n不足24小时取消，退还预付款的50%，其余作为取消费用。\n改期需重新确认是否有空余时段；商户原因无法履约时，退还未履行部分的预付款。",
+            "providerPricingTerms": "单程距离 | 猫咪\n3公里以内 | 30元\n超过3公里至5公里 | 35元\n超过5公里至7公里 | 40元\n超过7公里至9公里 | 45元"
+          },
+          "conflicts": [
+            {
+              "code": "MISSING_PRICE",
+              "fields": [
+                "budgetCents",
+                "provider.quoteCents"
+              ],
+              "question": "待双方确认：请确认预算和服务方报价，草案不代表已同意价格。",
+              "sources": []
+            },
+            {
+              "code": "PRICE_CONFLICT",
+              "fields": [
+                "budgetCents",
+                "provider.quoteCents",
+                "provider.pricingTerms"
+              ],
+              "question": "待双方确认：客户出价与商户报价存在分歧；价格由后端核定，生成器不代双方接受。",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "budgetCents",
+                  "text": "60元，待商户确认"
+                },
+                {
+                  "kind": "provider_offer",
+                  "recordId": "b3-fixture-provider",
+                  "field": "pricingTerms",
+                  "text": "单程距离 | 猫咪\n3公里以内 | 30元\n超过3公里至5公里 | 35元\n超过5公里至7公里 | 40元\n超过7公里至9公里 | 45元"
+                }
+              ]
+            },
+            {
+              "code": "CANCELLATION_CONFLICT",
+              "fields": [
+                "ownerCancellationTerms",
+                "provider.cancellationTerms"
+              ],
+              "question": "待双方确认：客户与商户的取消条款不同，请双方确认；不单方选择任一条款。",
+              "sources": [
+                {
+                  "kind": "request",
+                  "recordId": "b3-fixture-request",
+                  "field": "cancellationTerms",
+                  "text": "提前至少24小时取消，不扣费并退还全部预付款。\n不足24小时取消，收取总服务费的50%，即30元，用预付款抵扣，不重复收费。"
+                },
+                {
+                  "kind": "provider_offer",
+                  "recordId": "b3-fixture-provider",
+                  "field": "cancellationTerms",
+                  "text": "距预约开始时间至少24小时取消，退还全部预付款。\n不足24小时取消，退还预付款的50%，其余作为取消费用。\n改期需重新确认是否有空余时段；商户原因无法履约时，退还未履行部分的预付款。"
+                }
+              ]
+            },
+            {
+              "code": "MISSING_VACCINATION_STATUS",
+              "fields": [
+                "vaccinationStatus"
+              ],
+              "question": "待双方确认：疫苗情况尚未补齐，请双方确认。",
+              "sources": []
+            },
+            {
+              "code": "MISSING_WATER_TYPE",
+              "fields": [
+                "waterType"
+              ],
+              "question": "待双方确认：饮水类型尚未补齐，请双方确认。",
+              "sources": []
+            },
+            {
+              "code": "MISSING_SUPPLIES_LOCATION",
+              "fields": [
+                "suppliesLocation"
+              ],
+              "question": "待双方确认：用品位置尚未补齐，请双方确认。",
+              "sources": []
+            },
+            {
+              "code": "MISSING_EMERGENCY_PLAN",
+              "fields": [
+                "emergencyPlan"
+              ],
+              "question": "待双方确认：应急方案（异常联系、授权与处置安排）尚未补齐，请双方确认。",
+              "sources": []
+            }
+          ],
+          "omittedTasks": [],
+          "approval": {
+            "state": "PENDING_OWNER",
+            "approvedBy": null,
+            "approvedAt": null
+          }
+        },
+        "mode": "real",
+        "modelAttempts": 1
+      },
+      "status": "passed"
+    }
+  ]
+}

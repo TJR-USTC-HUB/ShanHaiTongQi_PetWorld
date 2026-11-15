@@ -19,7 +19,12 @@ export const ORDER_TRANSITIONS: Readonly<Record<OrderStatusV13, readonly OrderSt
   CANCELLED: [],
 };
 
-type Db = typeof defaultPrisma;
+type Db = typeof defaultPrisma | Prisma.TransactionClient;
+
+/** Reuse a caller's transaction so multi-step product actions commit together. */
+function inTransaction<T>(db: Db, work: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+  return "$transaction" in db ? db.$transaction(work) : work(db);
+}
 
 /** A distance tier is inclusive at its upper bound. Keeping the tiers as
  * data makes pricing deterministic and lets the product configure them
@@ -34,6 +39,21 @@ export const DEFAULT_DISTANCE_PRICE_TIERS: readonly DistancePriceTier[] = [
   { maxDistanceM: 7_000, priceCents: 4_000 },
   { maxDistanceM: 9_000, priceCents: 4_500 },
 ];
+
+/** Approved provider tiers are authoritative. Legacy demo profiles without
+ * tiers continue to use the clearly marked test fixture prices above. */
+export function providerPriceTiers(raw: unknown): readonly DistancePriceTier[] {
+  if (raw === null || raw === undefined) return DEFAULT_DISTANCE_PRICE_TIERS;
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 8) throw new OrderError("CONFLICT", "服务方阶梯报价配置无效");
+  const tiers = raw.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw new OrderError("CONFLICT", "服务方阶梯报价配置无效");
+    const { maxDistanceM, priceCents } = item as Record<string, unknown>;
+    if (!Number.isInteger(maxDistanceM) || !Number.isInteger(priceCents) || Number(maxDistanceM) < 1 || Number(priceCents) < 0) throw new OrderError("CONFLICT", "服务方阶梯报价配置无效");
+    return { maxDistanceM: Number(maxDistanceM), priceCents: Number(priceCents) };
+  }).sort((a, b) => a.maxDistanceM - b.maxDistanceM);
+  if (tiers.some((tier, index) => index > 0 && (tier.maxDistanceM <= tiers[index - 1]!.maxDistanceM || tier.priceCents < tiers[index - 1]!.priceCents))) throw new OrderError("CONFLICT", "服务方阶梯报价配置无效");
+  return tiers;
+}
 
 export function calculateDistanceTierQuote(distanceM: number, tiers: readonly DistancePriceTier[] = DEFAULT_DISTANCE_PRICE_TIERS) {
   if (!Number.isFinite(distanceM) || distanceM < 0) throw new OrderError("CONFLICT", "服务距离无效");
@@ -68,7 +88,7 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
   if (order.ownerId !== actorId) throw new OrderError("FORBIDDEN", "只有宠主可以查看候选服务方");
   const location = locationFromJson(order.pricingSnapshot) ?? locationFromJson(order.requestParsed);
   if (!location) return [];
-  const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true } });
+  const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true, tierPricing: true } });
   return providers
     .filter((provider) => provider.userId !== order.ownerId)
     .filter((provider) => provider.serviceTypes.includes(order.serviceType) && provider.species.includes(order.pet.species) && (!order.district || provider.districts.includes(order.district)))
@@ -76,8 +96,10 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
       if (provider.latitude === null || provider.longitude === null || provider.serviceRadiusM === null) return [];
       const distanceM = Math.round(haversineDistanceM(location, { latitude: provider.latitude, longitude: provider.longitude }));
       if (distanceM > provider.serviceRadiusM) return [];
-      const quote = calculateDistanceTierQuote(distanceM);
-      return [{ providerId: provider.id, distanceM, serviceRadiusM: provider.serviceRadiusM, demo: provider.demoFlag, providerName: provider.businessName, providerType: provider.type, priceText: provider.priceText, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM }];
+      try {
+        const quote = calculateDistanceTierQuote(distanceM, providerPriceTiers(provider.tierPricing));
+        return [{ providerId: provider.id, distanceM, serviceRadiusM: provider.serviceRadiusM, demo: provider.demoFlag, providerName: provider.businessName, providerType: provider.type, priceText: provider.priceText, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM }];
+      } catch { return []; }
     })
     .sort((first, second) => first.distanceM - second.distanceM);
 }
@@ -90,6 +112,8 @@ type CreateOrderInput = {
   district?: string;
   requestRaw?: string;
   requestParsed?: Prisma.InputJsonValue;
+  addressRef?: string | null;
+  serviceAddressSnapshot?: Prisma.InputJsonValue;
   priceCents?: number;
   pricingSnapshot?: Prisma.InputJsonValue;
   providerId?: string;
@@ -106,7 +130,8 @@ export async function createOrder(input: CreateOrderInput, db: Db = defaultPrism
     ownerId: input.ownerId, petId: input.petId, source: input.source,
     requestId: input.requestId ?? null,
     district: input.district ?? null, requestRaw: input.requestRaw ?? null,
-    requestParsed: input.requestParsed, priceCents: input.priceCents ?? null,
+    requestParsed: input.requestParsed, addressRef: input.addressRef ?? null,
+    serviceAddressSnapshot: input.serviceAddressSnapshot, priceCents: input.priceCents ?? null,
     pricingSnapshot: input.pricingSnapshot, providerId: input.providerId ?? null,
     sourceLockedAt: new Date(), status: "DRAFT",
   } });
@@ -149,21 +174,18 @@ async function createVisitAndTasksInTransaction(tx: Prisma.TransactionClient, in
  * owner's active protocol, provider identity and quote, then creates the
  * visit/tasks in the same transaction as the status change. */
 export async function acceptOrderByProvider(input: { orderId: string; providerUserId: string; quoteCents?: number; idempotencyKey: string }, db: Db = defaultPrisma) {
-  const order = await db.order.findUnique({ where: { id: input.orderId }, include: { contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
-  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
-  if (order.status !== "PROVIDER_PENDING") throw new OrderError("CONFLICT", `当前状态 ${order.status} 不能接单`);
-  if (!order.providerId) throw new OrderError("CONFLICT", "订单尚未选择服务方");
-  const provider = await db.providerProfile.findFirst({ where: { id: order.providerId, userId: input.providerUserId, status: "approved", isListed: true }, select: { id: true } });
-  if (!provider) throw new OrderError("FORBIDDEN", "只有订单绑定的已审核服务方可以接单");
-  const contract = order.contracts[0];
-  if (!contract?.approvedByOwnerAt) throw new OrderError("CONFLICT", "宠主尚未确认照护协议");
   if (input.quoteCents !== undefined && (!Number.isInteger(input.quoteCents) || input.quoteCents < 0)) throw new OrderError("CONFLICT", "报价必须是整数分");
-  if (order.priceCents !== null && input.quoteCents !== undefined && order.priceCents !== input.quoteCents) throw new OrderError("CONFLICT", "报价与订单快照不一致");
-  if (order.priceCents === null && input.quoteCents === undefined) throw new OrderError("CONFLICT", "服务方接单必须提供报价");
-  return db.$transaction(async (tx) => {
+  return inTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${input.orderId} FOR UPDATE`;
+    const order = await tx.order.findUnique({ where: { id: input.orderId }, include: { contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
+    if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+    if (!order.providerId) throw new OrderError("CONFLICT", "订单尚未选择服务方");
+    const provider = await tx.providerProfile.findFirst({ where: { id: order.providerId, userId: input.providerUserId, status: "approved", isListed: true }, select: { id: true } });
+    if (!provider) throw new OrderError("FORBIDDEN", "只有订单绑定的已审核服务方可以接单");
     const prior = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
     if (prior) {
       const payload = prior.payload && typeof prior.payload === "object" && !Array.isArray(prior.payload) ? prior.payload as Record<string, unknown> : {};
+      if (prior.eventType !== "PROVIDER_ACCEPTED" || prior.actorId !== input.providerUserId || (input.quoteCents !== undefined && payload.quoteCents !== input.quoteCents)) throw new OrderError("CONFLICT", "接单幂等键已用于另一项操作");
       const visitId = typeof payload.visitId === "string" ? payload.visitId : null;
       const orderResult = await tx.order.findUniqueOrThrow({ where: { id: input.orderId } });
       if (!visitId) throw new OrderError("CONFLICT", "接单幂等记录缺少履约实例");
@@ -171,6 +193,11 @@ export async function acceptOrderByProvider(input: { orderId: string; providerUs
       const tasks = await tx.taskV13.findMany({ where: { visitId }, orderBy: { sequenceNo: "asc" } });
       return { order: orderResult, visit, tasks };
     }
+    if (order.status !== "PROVIDER_PENDING") throw new OrderError("CONFLICT", `当前状态 ${order.status} 不能接单`);
+    const contract = order.contracts[0];
+    if (!contract?.approvedByOwnerAt) throw new OrderError("CONFLICT", "宠主尚未确认照护协议");
+    if (order.priceCents !== null && input.quoteCents !== undefined && order.priceCents !== input.quoteCents) throw new OrderError("CONFLICT", "报价与订单快照不一致");
+    if (order.priceCents === null && input.quoteCents === undefined) throw new OrderError("CONFLICT", "服务方接单必须提供报价");
     const updated = await tx.order.updateMany({ where: { id: input.orderId, status: "PROVIDER_PENDING" }, data: { status: "CONFIRMED", sitterId: input.providerUserId, providerConfirmedAt: new Date(), priceCents: order.priceCents ?? input.quoteCents } });
     if (updated.count !== 1) throw new OrderError("CONFLICT", "订单状态已变化，请刷新后重试");
     await tx.careContractV13.update({ where: { id: contract.id }, data: { acceptedByProviderAt: new Date() } });
@@ -213,7 +240,7 @@ export async function transitionOrder(input: { orderId: string; actorId: string;
     if (!visit) throw new OrderError("CONFLICT", "确认订单后才可开始履约");
   }
   const traceId = input.traceId ?? `tr_${crypto.randomUUID()}`;
-  return db.$transaction(async (tx) => {
+  return inTransaction(db, async (tx) => {
     const existing = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
     if (existing) return tx.order.findUniqueOrThrow({ where: { id: input.orderId } });
     const updated = await tx.order.updateMany({ where: { id: input.orderId, status: order.status }, data: { status: input.nextStatus, ...(input.nextStatus === "CONFIRMED" ? { providerConfirmedAt: new Date() } : {}) } });
@@ -248,11 +275,14 @@ export async function markProviderDeparted(input: { orderId: string; providerUse
 }
 
 export async function createCareContractVersion(input: { orderId: string; actorId: string; content: Prisma.InputJsonValue; requiredEvidence?: Prisma.InputJsonValue; verificationQuestions?: Prisma.InputJsonValue; contractHash: string }, db: Db = defaultPrisma) {
-  const order = await db.order.findUnique({ where: { id: input.orderId }, select: { ownerId: true } });
-  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
-  if (order.ownerId !== input.actorId) throw new OrderError("FORBIDDEN", "只有宠主可以创建协议版本");
-  const latest = await db.careContractV13.findFirst({ where: { orderId: input.orderId }, orderBy: { version: "desc" }, select: { version: true } });
-  return db.careContractV13.create({ data: { orderId: input.orderId, version: (latest?.version ?? 0) + 1, content: input.content, requiredEvidence: input.requiredEvidence ?? [], verificationQuestions: input.verificationQuestions ?? [], contractHash: input.contractHash } });
+  return inTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${input.orderId} FOR UPDATE`;
+    const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { ownerId: true } });
+    if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+    if (order.ownerId !== input.actorId) throw new OrderError("FORBIDDEN", "只有宠主可以创建协议版本");
+    const latest = await tx.careContractV13.findFirst({ where: { orderId: input.orderId }, orderBy: { version: "desc" }, select: { version: true } });
+    return tx.careContractV13.create({ data: { orderId: input.orderId, version: (latest?.version ?? 0) + 1, content: input.content, requiredEvidence: input.requiredEvidence ?? [], verificationQuestions: input.verificationQuestions ?? [], contractHash: input.contractHash } });
+  });
 }
 
 /** Owner approval makes a contract version immutable and eligible for task generation. */
@@ -260,8 +290,11 @@ export async function approveCareContractVersion(contractId: string, actorId: st
   const contract = await db.careContractV13.findUnique({ where: { id: contractId }, include: { order: { select: { ownerId: true } } } });
   if (!contract) throw new OrderError("NOT_FOUND", "协议版本不存在");
   if (contract.order.ownerId !== actorId) throw new OrderError("FORBIDDEN", "只有宠主可以确认协议");
-  if (contract.approvalStatus !== "DRAFT") throw new OrderError("CONFLICT", "协议版本已经确认，不能覆盖");
-  return db.$transaction(async (tx) => {
+  return inTransaction(db, async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${contract.orderId} FOR UPDATE`;
+    const current = await tx.careContractV13.findUniqueOrThrow({ where: { id: contractId } });
+    if (current.approvalStatus === "ACTIVE" && current.approvedByOwnerAt) return current;
+    if (current.approvalStatus !== "DRAFT") throw new OrderError("CONFLICT", "协议版本已经确认，不能覆盖");
     const approvedAt = new Date();
     const approved = await tx.careContractV13.update({ where: { id: contractId }, data: { approvalStatus: "ACTIVE", approvedByOwnerAt: approvedAt } });
     await tx.order.update({ where: { id: contract.orderId }, data: { ownerConfirmedAt: approvedAt } });
@@ -276,7 +309,7 @@ export async function createVisitTasksForContract(input: { orderId: string; acto
   const contract = await db.careContractV13.findUnique({ where: { orderId_version: { orderId: input.orderId, version: input.contractVersion } } });
   if (!contract) throw new OrderError("NOT_FOUND", "协议版本不存在");
   if (contract.approvalStatus !== "ACTIVE") throw new OrderError("CONFLICT", "只有已确认的协议版本可以生成任务");
-  return db.$transaction(async (tx) => {
+  return inTransaction(db, async (tx) => {
     const prior = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
     if (prior && typeof prior.payload === "object" && prior.payload && "visitId" in prior.payload && typeof prior.payload.visitId === "string") {
       const visit = await tx.visitV13.findUniqueOrThrow({ where: { id: prior.payload.visitId } });

@@ -65,3 +65,4 @@ export * from './agent';
 export * from './conversation';
 export * from './care-contract';
 export * from './capabilities';
+export * from './service-address';

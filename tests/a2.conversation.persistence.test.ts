@@ -35,6 +35,14 @@ describe("durable conversation domain port", () => {
     expect(replay.id).toBe(first.id);
     await expect(domain.appendMessage({ sessionId: state.conversationId, actorId: user.id, role: "user", text: "篡改文本", clientMessageId: "m-1" })).rejects.toMatchObject({ code: "CONFLICT" });
     expect((await domain.readConversationHistory(state.conversationId, user.id)).map((message) => message.text)).toEqual(["我有一只猫"]);
+    for (let index = 0; index < 10; index++) {
+      const message = await domain.appendMessage({ sessionId: state.conversationId, actorId: user.id,
+        role: index % 2 ? "assistant" : "user", text: `后续消息${index}`, clientMessageId: `recent-${index}` });
+      await prisma.agentMessage.update({ where: { id: message.id }, data: { createdAt: new Date(Date.UTC(2030, 0, 1, 0, 0, index)) } });
+    }
+    expect((await domain.readConversationHistory(state.conversationId, user.id, 4)).map((message) => message.text))
+      .toEqual(["后续消息6", "后续消息7", "后续消息8", "后续消息9"]);
+    await expect(domain.readConversationHistory(state.conversationId, "another-owner", 4)).rejects.toMatchObject({ code: "FORBIDDEN" });
     const located = await domain.setServiceLocation({ conversationId: state.conversationId, actorId: user.id, serviceAddressRef: "preset:海淀区", district: "海淀区" });
     expect(located.context.known).toMatchObject({ serviceAddressRef: "preset:海淀区", district: "海淀区" });
   });

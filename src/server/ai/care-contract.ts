@@ -257,17 +257,23 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
   }
   const perFeedAmounts = usable(pet.diet) && !medical.test(pet.diet) ? [...pet.diet.matchAll(/每次(?:投喂|喂食|喂)?\s*(\d+(?:\.\d+)?)\s*(?:克|g\b)/gi)].map((match) => Number(match[1])) : [];
   if (new Set(perFeedAmounts).size > 1) problem("AMBIGUOUS_FEED_AMOUNT", ["diet"], "档案里出现不同的每次投喂量，请主人确认本次克数。", [petSource("diet", pet.diet!)]);
-  const foodBrand = usable(pet.feeding?.foodBrand) && !medical.test(pet.feeding.foodBrand) ? pet.feeding.foodBrand : undefined;
-  const medicalFeeding = usable(pet.feeding?.foodBrand) && medical.test(pet.feeding.foodBrand) || Boolean(requestSource("feedingAmountG") && medical.test(requestSource("feedingAmountG")!.text));
+  const orderFood = input.feedingOverride?.foodBrand;
+  const orderAmount = input.feedingOverride?.amountG;
+  const profileBrand = usable(pet.feeding?.foodBrand) && !medical.test(pet.feeding.foodBrand) ? pet.feeding.foodBrand : undefined;
+  const foodBrandConflict = Boolean(orderFood && profileBrand && orderFood.value !== profileBrand);
+  if (foodBrandConflict) problem("FOOD_BRAND_CONFLICT", ["feeding.foodBrand", "feedingOverride.foodBrand"], "档案与本次需求的食物品牌不同，请主人确认后修正资料。", [petSource("feeding.foodBrand", profileBrand!), orderFood!.source]);
+  const foodBrand = foodBrandConflict ? undefined : usable(orderFood?.value) && !medical.test(orderFood.value) ? orderFood.value : profileBrand;
+  const medicalFeeding = usable(pet.feeding?.foodBrand) && medical.test(pet.feeding.foodBrand) || Boolean(orderFood && medical.test(orderFood.value)) || Boolean(orderAmount && medical.test(orderAmount.source.text)) || Boolean(requestSource("feedingAmountG") && medical.test(requestSource("feedingAmountG")!.text));
   if (medicalFeeding) problem("MEDICAL_REVIEW", ["feeding", "feedingAmountG"], "投喂信息含药物相关内容，须交专业人员与人工确认，不生成药物执行量。");
   const profileAmount = medicalFeeding ? undefined : pet.feeding?.amountG ?? (new Set(perFeedAmounts).size === 1 ? perFeedAmounts[0] : undefined);
-  const requestAmount = medicalFeeding ? undefined : trusted("feedingAmountG");
-  const amountConflict = profileAmount !== undefined && requestAmount !== undefined && profileAmount !== requestAmount;
+  const earlierRequestAmount = trusted("feedingAmountG");
+  const requestAmount = medicalFeeding ? undefined : orderAmount?.value ?? earlierRequestAmount;
+  const amountConflict = profileAmount !== undefined && requestAmount !== undefined && profileAmount !== requestAmount || Boolean(orderAmount && earlierRequestAmount !== undefined && orderAmount.value !== earlierRequestAmount);
   const amountG = amountConflict ? undefined : requestAmount ?? profileAmount;
-  const amountSources = [profileAmount !== undefined ? petSource(pet.feeding?.amountG !== undefined ? "feeding.amountG" : "diet", pet.feeding?.amountG !== undefined ? String(profileAmount) : pet.diet!) : undefined, requestAmount !== undefined ? requestSource("feedingAmountG") : undefined].filter((item): item is ContractSource => Boolean(item));
+  const amountSources = [profileAmount !== undefined ? petSource(pet.feeding?.amountG !== undefined ? "feeding.amountG" : "diet", pet.feeding?.amountG !== undefined ? String(profileAmount) : pet.diet!) : undefined, earlierRequestAmount !== undefined ? requestSource("feedingAmountG") : undefined, orderAmount?.source].filter((item): item is ContractSource => Boolean(item));
   if (amountConflict) problem("FEED_AMOUNT_CONFLICT", ["feeding.amountG", "feedingAmountG"], "档案与本次需求的投喂量不同，请主人确认本次克数。", amountSources);
   if (usable(pet.diet) && !medical.test(pet.diet)) note("diet", `主人饮食原话：${pet.diet}`, [petSource("diet", pet.diet)]);
-  if (foodBrand) note("food-brand", `指定食物品牌：${foodBrand}`, [petSource("feeding.foodBrand", foodBrand)]);
+  if (foodBrand) note("food-brand", `指定食物品牌：${foodBrand}`, [orderFood?.source ?? petSource("feeding.foodBrand", foodBrand)]);
   if (amountG !== undefined) note("feed-amount", `本次投喂量：${amountG}g，服务者须填写实际投喂量。`, amountSources);
   if (usable(pet.taboos)) note("taboos", `主人禁忌原话：${pet.taboos}`, [petSource("taboos", pet.taboos)]);
   for (const field of ["healthNotes", "careNotes"] as const) if (pet[field]) {

@@ -11,6 +11,7 @@ export class MemoryConversationDomainServices implements ConversationDomainServi
   private readonly conversations = new Map<string, ConversationState>();
   private readonly writes = new Map<string, { digest: string; value?: unknown }>();
   private readonly requestInputs = new Map<string, MemoryRequest>();
+  private readonly histories = new Map<string, Array<{ role: "user" | "assistant" | "system"; text: string }>>();
   constructor(states: ConversationState[], requests: MemoryRequest[] = []) {
     for (const state of states) this.conversations.set(state.conversationId, structuredClone(conversationStateSchema.parse(state)));
     for (const request of requests) this.requestInputs.set(request.requestId, structuredClone(request));
@@ -21,6 +22,15 @@ export class MemoryConversationDomainServices implements ConversationDomainServi
     return state;
   }
   async readConversation(conversationId: string, actorId: string): Promise<ConversationState> { return structuredClone(this.owned(conversationId, actorId)); }
+  async readConversationHistory(conversationId: string, actorId: string, limit = 100) {
+    this.owned(conversationId, actorId);
+    return structuredClone((this.histories.get(conversationId) ?? []).slice(-Math.max(1, Math.min(limit, 200))));
+  }
+  /** Seeds prior owner-visible turns for a deterministic reply test. */
+  setConversationHistory(conversationId: string, actorId: string, messages: Array<{ role: "user" | "assistant" | "system"; text: string }>) {
+    this.owned(conversationId, actorId);
+    this.histories.set(conversationId, structuredClone(messages));
+  }
   private createConversation(ownerId: string, orderId?: string): ConversationState {
     const state = conversationStateSchema.parse({
       conversationId: `conversation-${randomUUID()}`,

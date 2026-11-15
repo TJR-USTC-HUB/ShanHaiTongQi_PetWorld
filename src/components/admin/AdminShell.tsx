@@ -1,0 +1,28 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { adminRequest, type AdminIdentity } from "./client";
+
+export function AdminShell({ admin, children }: { admin: AdminIdentity; children: ReactNode }) {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const canReview = admin.role === "REVIEWER" || admin.role === "SUPER";
+  const canSupport = admin.role === "SUPPORT" || admin.role === "SUPER";
+
+  async function logout() {
+    setBusy(true); setError("");
+    try { await adminRequest<{ ok: boolean }>("/api/admin/auth/logout", { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() } }); router.replace("/admin/login"); router.refresh(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "退出失败，请重试"); setBusy(false); }
+  }
+
+  return <div className="admin-app">
+    <header className="admin-topbar"><Link className="admin-brand" href="/admin"><span className="admin-logo">栖</span><strong>山海同栖 · 人工后台</strong></Link><div className="admin-account"><span>{admin.displayName} · {admin.role === "SUPER" ? "超级管理员" : admin.role === "REVIEWER" ? "审核员" : "客服"}</span><button type="button" className="admin-link-button" onClick={() => void logout()} disabled={busy}>{busy ? "正在退出" : "退出"}</button></div></header>
+    <aside className="admin-sidebar" aria-label="后台导航"><p className="admin-side-label">工作队列</p><Link className={`admin-nav${pathname.startsWith("/admin/metrics") ? " active" : ""}`} href="/admin/metrics">岗位看板</Link>{canReview && <Link className={`admin-nav${pathname.startsWith("/admin/reviews") ? " active" : ""}`} href="/admin/reviews">注册审核</Link>}{canSupport && <Link className={`admin-nav${pathname.startsWith("/admin/complaints") ? " active" : ""}`} href="/admin/complaints">售后投诉</Link>}{canSupport && <Link className={`admin-nav${pathname.startsWith("/admin/orders") ? " active" : ""}`} href="/admin/orders">订单查询</Link>}<p className="admin-side-foot">独立管理员登录<br />所有查看与决定留痕</p></aside>
+    <main className="admin-main" id="admin-main">{error && <div className="admin-alert error" role="alert">{error}</div>}{children}</main>
+  </div>;
+}

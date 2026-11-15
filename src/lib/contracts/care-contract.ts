@@ -13,6 +13,10 @@ export const carePetSnapshotSchema = agentPetContextSchema.extend({
 export const sourcedCareDetailSchema = z.object({
   value: z.string().min(1).max(4000), source: contractSourceSchema.extend({ kind: z.enum(["pet_profile", "request"]), recordId: z.string().min(1) }),
 }).strict().refine((detail) => detail.source.text.includes(detail.value), "CARE_DETAIL_NOT_GROUNDED");
+const sourcedFeedingAmountSchema = z.object({
+  value: z.number().positive().finite(),
+  source: contractSourceSchema.extend({ kind: z.literal("request"), recordId: z.string().min(1) }),
+}).strict().refine((detail) => detail.source.text.includes(String(detail.value)), "CARE_DETAIL_NOT_GROUNDED");
 export const careContractInputSchema = z.object({
   order: orderContextSchema,
   nextVersion: z.number().int().positive(),
@@ -30,6 +34,7 @@ export const careContractInputSchema = z.object({
     vaccinationStatus: sourcedCareDetailSchema.optional(), waterType: sourcedCareDetailSchema.optional(),
     suppliesLocation: sourcedCareDetailSchema.optional(), emergencyPlan: sourcedCareDetailSchema.optional(),
   }).strict().optional(),
+  feedingOverride: z.object({ foodBrand: sourcedCareDetailSchema.optional(), amountG: sourcedFeedingAmountSchema.optional() }).strict().optional(),
   taskPreferences: z.array(z.object({
     code: careTaskCodeSchema, action: z.enum(["include", "omit"]),
     // A may supply this only from an authenticated owner's explicit request.
@@ -43,6 +48,9 @@ export const careContractInputSchema = z.object({
     if (detail && (detail.source.kind === "request" ? detail.source.recordId !== input.request.requestId : detail.source.recordId !== input.pet.petId)) ctx.addIssue({ code: "custom", message: "CARE_DETAIL_SCOPE_MISMATCH" });
   }
   if (input.ownerCancellationTerms && input.ownerCancellationTerms.source.kind !== "request") ctx.addIssue({ code: "custom", message: "CARE_OWNER_TERMS_SOURCE_MISMATCH" });
+  for (const detail of Object.values(input.feedingOverride ?? {})) {
+    if (detail && (detail.source.kind !== "request" || detail.source.recordId !== input.request.requestId)) ctx.addIssue({ code: "custom", message: "CARE_FEEDING_SOURCE_MISMATCH" });
+  }
   for (const preference of input.taskPreferences) {
     if (!input.request.known.specialRequirements?.some((text) => text.includes(preference.ownerQuote))) ctx.addIssue({ code: "custom", message: "CARE_TASK_PREFERENCE_NOT_GROUNDED" });
   }

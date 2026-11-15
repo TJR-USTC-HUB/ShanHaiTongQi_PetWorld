@@ -61,6 +61,11 @@ describe("B2 grounded conversation extraction", () => {
     expect(result.pets[0].fields).toMatchObject({ name: "奶糖", species: "猫", color: "橘", birthApprox: "3岁", personality: "温顺", diet: "每次吃35克猫粮", taboos: "不能吃鱼" });
     expect(result.pets[0]).not.toHaveProperty("petId"); expect(result.pets[0]).not.toHaveProperty("confirmed");
   });
+  it("keeps the color immediately before a cat's name so the next question is not redundant", () => {
+    const result = extractWithRules({ message: "我有一只白色的猫叫奶糖，它有点怕生。", context });
+    expect(result.pets[0].fields).toMatchObject({ name: "奶糖", species: "猫", color: "白色", personality: "怕生" });
+    expect(result.pets[0].sourceSpans).toContainEqual({ field: "color", text: "白色的猫", source: "owner_message" });
+  });
   it("continues a single explicitly selected active draft from a short follow-up", () => {
     const activeContext: ConversationContext = { ...context, activePet: { fields: { name: "奶糖", species: "猫" }, sourceSpans: [{ field: "name", text: "猫叫奶糖", source: "owner_message" }, { field: "species", text: "猫", source: "owner_message" }] } };
     const result = extractWithRules({ message: "白色", context: activeContext });
@@ -151,6 +156,14 @@ describe("B2 grounded conversation extraction", () => {
     expect(attempts).toBe(2);
     expect(result.mode).toBe("real");
     expect(result.request.known.budgetCents).toBe(8000);
+  });
+  it("accepts an empty greeting extraction when only its empty source list is omitted", async () => {
+    const greeting = await extractConversation({ message: "你好", context, adapter: model(JSON.stringify({ pets: [], request: { known: {} }, unsupportedService: false })) });
+    expect(greeting.mode).toBe("real");
+    expect(greeting.request.sourceSpans).toEqual([]);
+    const missingProvenance = await extractConversation({ message: "需要上门喂猫", context, adapter: model(JSON.stringify({ pets: [], request: { known: { serviceType: "CAT_HOME_VISIT" } }, unsupportedService: false })) });
+    expect(missingProvenance.mode).toBe("fake");
+    expect(missingProvenance.fallbackReason).toBe("MODEL_SCHEMA_INVALID");
   });
   it("rejects model-hallucinated prices and unauthorized pet IDs", async () => {
     const message = "需要2030-01-03 09:00上门喂猫，预算80元。";

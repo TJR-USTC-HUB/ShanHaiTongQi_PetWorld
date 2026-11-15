@@ -33,6 +33,16 @@
 - 需要决定：见汇报中的主线核对（付款页、收藏与指定派单、重新规划的 `window.prompt`）。
 - commit：未提交。
 
+## 2026-11-15 11:48  三端互通与本地联调  [完成待确认]
+- 同步：在 `lane-ai` 保全本地工作后同步 `origin/main` 至 `fe6def7`，恢复并解决冲突；备份 stash 保留。本轮没有 commit、合入或 push。
+- 主链：主人手账、宠托师手账与独立管理员后台共享同一 API、数据库和 Order ID。主人选地址、补照护资料、看后端报价并确认；服务方查看协议和报价后显式接单、履约；后台在 PC/390px 只读同笔订单及事件，并处理工单、投诉与注册审核。服务方未被选中时只能看到匹配任务的脱敏公开摘要，不能接单或读私密协议。
+- 契约变更：`GET /api/orders/{id}` 向已选服务方提供脱敏 `contractReview.current.plan` 供确认，接单前隐藏详细地址、电话、门锁信息与核验期望答案；`GET /api/sitter/overview` 增加未分配匹配任务的公开摘要。新增只读 `GET /api/admin/orders`、`GET /api/admin/orders/{id}` 与后台订单列表/详情，独立管理员身份校验。获批申请的距离阶梯报价写入 `ProviderProfile.tierPricing`（迁移 `20261115110000_provider_tier_pricing`），候选报价和协议使用该报价。
+- 真实验收：`pnpm lint` 退出 0、`pnpm typecheck` 退出 0、`pnpm test` 为 48 文件/295 测试通过、`pnpm build` 退出 0（静态页面生成 68/68）、最终 `pnpm e2e` 为 32 passed/1 skipped（5.0m）。三端全链路用例含手账主人/宠托师页面与后台同笔订单详情；独立订单后台用例验证普通用户 401、地址脱敏与 390px 布局。本地 `pnpm dev` 已启动在 `127.0.0.1:3000`，`/api/health` 返回 200、`status=ok`、`database=ok`，主人手账及后台登录入口均返回 200。开发库 `pnpm db:deploy` 显示 23 个迁移且无待执行；`pnpm exec tsx scripts/bootstrap-admin.ts` 退出 0，使用本机 `.env` 的管理员变量且未输出密码；随后真实 HTTP 管理员登录返回 200 并设置会话 Cookie。
+- 模型与 fake 范围：`pnpm exec tsx evals/b2-reply-smoke.ts` 真实 DeepSeek `deepseek-flash` 的 2 条独立回复、2 轮对话回复均为 real 且无回复回退，合成数据结果存于 `experiments/b2-reply-2026-11-15T03-22-45-940Z.json`。`pnpm test` 继承本机 `AI_MODE=real`，其中部分用例显式注入 fake/脚本适配器；`pnpm e2e` 明确强制 fake/确定性规则。未把 e2e 记作真实模型全链路验收。阶段补证用例需先运行 `pnpm demo:seed-stages`，本轮按条件跳过。
+- 需要甲处理：复核共享的 Prisma、报价快照、订单投影和状态机改动；本地改动保留待确认。
+- 需要决定：手账端售后当事人 API 已在三会话浏览器用例贯通，手账页面目前没有可见的投诉入口；若要在该视觉稿内直接发起售后，需补入口与消息页面。真机 HTTPS、相机、定位、真实微信与支付未在本机验收。
+- commit：未提交、未合入、未 push。
+
 ## 2026-11-14 21:36  AI 可信服务运营官：阶段上下文与交互协议收紧  [完成]
 - 现状盘点：订单工作记忆已由 `OrderAgentContext` 持久化四段 JSON，并由 `AgentRun`/`AgentToolCall` 记录阶段执行；能力注册表在 `src/lib/contracts/capabilities.ts`；协议审核点在 `CareContractV13.content.tasks[].checks`，确定性核验落在 `VerificationV13`；独立地址表仍不存在，当前只安全暴露订单的 opaque `addressRef` 和区级 `district`；入口为对话服务、订单事件触发器和 `runStage`；配置中的 DeepSeek 支持工具调用但不支持图片/视觉输入。
 - 做了什么：模型每次工具调用后重新读取已提交的订单工作记忆；`OrderAgentContext` 初始化和更新使用并发安全的唯一行锁，避免阶段版本回退或覆盖；核验记录、`AGENT_CHECK_FINDING_RECORDED` 事件和 verification 工作记忆在同一事务提交；`list_saved_addresses` 返回订单作用域的脱敏地点引用；五个交互工具的 PENDING 结果增加 MCP `input_required`/`elicitation/create` 表单形状，仍由站内交互响应接口接受、拒绝、取消并恢复阶段。
@@ -126,6 +136,16 @@
 - 需要甲合并 / 需要乙合并：无。
 - 需要决定：无。
 - commit：待提交。
+## 2026-11-15 00:01  B 本地地址复用、DeepSeek 回复与后台线稿  [待确认]
+- 用户范围：地址簿复用与 DeepSeek 自然回复在本机跑通；配套后台制作三张线稿（注册审核、售后投诉、履约异常）供确认。后台仅为静态示例，没有接入业务接口；延续“暂不 push”。
+- 同步：保全本地待确认改动后快进至 `origin/main` 的 `13d8fab`，恢复本地改动并解决进度、测试脚本、解析提示词冲突。stash 备份保留。
+- 地址：新增主人私有服务地址簿，支持新增、编辑、删除、默认地址和从会话复用；服务区域限当前覆盖的北京市海淀区/朝阳区。建单保存私有地址快照，改地址需明确重新选择；接单前不向服务方展示详细地址。区域候选距离按区中心估算，尚无精确地址地理编码。待确认订单换址会重算候选报价并使原确认失效，价格仍由后端计算。
+- DeepSeek：回复读取最近对话和授权草稿，在服务端锁定单个追问目标，模型只生成自然措辞；Zod、事实边界和隐私校验失败后重试一次再回退规则。档案、报价和协议仍需用户显式点击确认。`pnpm exec tsx evals/b2-reply-smoke.ts` 真实 DeepSeek `deepseek-flash` 的 2 条独立回复和 2 轮会话回复均为 real、无回复回退；第二轮结构提取因 `MODEL_UNGROUNDED_OUTPUT` 回退规则，结果见 `experiments/b2-reply-2026-11-14T15-43-31-723Z.json`。隔离测试库的实际 `/assistant` 页面发送“小雪怕生”后返回模型回复，页面标记“本次：模型生成回复；资料提取：规则回退”，截图见 `experiments/deepseek-ui-2026-11-14.png`。
+- 验收：`pnpm exec prisma generate`、`pnpm db:deploy`、`pnpm exec prisma validate`、`pnpm lint`、`pnpm typecheck`、`pnpm build` 均退出 0；`pnpm test` 为 **40 files / 249 tests passed**；`pnpm e2e e2e/address-book.spec.ts` 为 **2 passed**；最终 `pnpm e2e` 为 **24 passed / 1 skipped（1.9m）**，单 worker。首次全量 e2e 为 **23 passed / 1 failed / 1 skipped**，失败是旧用例仍查找已改名的“照护需求草稿”标题，更新为“照护方案”后重跑全绿。被跳过的阶段补证用例仍需先执行 `pnpm demo:seed-stages`。
+- fake / 真实范围：标准单测和 Playwright 强制 fake/规则，真实 DeepSeek 只用于上述评测与隔离测试库浏览器验证。开发服务 `http://127.0.0.1:3000` 已用 `AI_MODE=real`、`LLM_PROVIDER=deepseek` 重启，`/api/health` 返回 status=ok、database=ok；真实微信、支付及精确地理编码未验证。
+- 契约变更：新增 `src/lib/contracts/service-address.ts` 的地址模式和会话 `addressId` 选择入口；订单保留地址引用及创建时私有快照，主人及接单后服务方才可读详细地址。会话与模型上下文只保存不透明引用及区级信息。新增 `ServiceAddress` 和 `Order.serviceAddressSnapshot` 迁移 `20261114233000_service_address_book`。
+- 需要甲处理：复核地址表、订单快照、换址重报价、接口与页面等甲负责范围的本地实现；确认地理编码/服务区域扩展方案。需要用户决定：三套后台线稿的布局与优先实施范围。
+- commit：未提交、未合入、未 push。
 
 ## 2026-11-14 15:45  真实 DeepSeek 主链与业务评测  [完成]
 - 做了什么：在现有主链接入 DeepSeek 的真实文本与工具调用适配。对话建档/需求解析、任务分解与核验方案、核验文字理解、异常动作建议、报告摘要均经过 Zod 校验；失败、超时、空输出、坏 JSON 各重试一次，仍失败回退到规则或模板，并在结果中保留 `模型`/`规则` 模式。新增能力注册表（定位、拍照、填数、选择题、数字题、观察文字、勾选确认、时长、出发标记等）和 6.5 方案校验；停用拍照或主人要求少拍时自动改用可用的客观核验并保持负担上限。
@@ -138,6 +158,14 @@
 - 需要甲合并 / 需要乙合并：无。
 - 需要决定：无。
 - commit：`77e7f75`。
+## 2026-11-14 22:49  B2 DeepSeek 上下文回复（本地待确认） [完成]
+- 做了什么：`lane-ai` 保全本地改动并执行 `git pull --rebase origin main`，同步到 `5d3495e`；解决进度、导航、订单进度和订单投影四处重叠。对话回复在服务端选定唯一追问字段和待确认卡之后，调用真实模型根据最近 8 条消息、已授权档案与当前草稿组织简短回复；输入逐项脱敏，模型只写文字，不创建或确认宠物、报价、协议、订单。Zod、字段目标、单问题、隐私、医疗与现场承诺校验失败时明确退回规则文案。修复“白色的猫叫奶糖”漏掉毛色而重复追问；首页显示本轮回复与结构提取各自的模式。
+- 验收结果：开发库执行 `pnpm exec prisma generate` 成功，`pnpm db:deploy` 应用 2 条新迁移（总计 14 条）；`pnpm lint`、`pnpm typecheck` 退出 0，`pnpm test` **35 files / 232 tests passed**，`pnpm e2e` **22 passed / 1 skipped（2.2m）**，390×844。被跳过的阶段补证用例需要先运行 `pnpm demo:seed-stages`。首次全量 e2e 为 **21 passed / 1 failed / 1 skipped**，新 main 用例复用 demo A 已绑定另一只宠物的单会话，建单返回 409；改用独立测试账号并按同版本报价/协议双方显式确认后，该用例单跑 **1 passed（40.2s）**，再跑全量通过。末尾补充门锁/门码脱敏后，针对性回归 **2 files / 21 tests passed**，lint/typecheck 再次退出 0。`git diff --check` 退出 0，本机 3000 服务重启后 `/api/health` 返回 status=ok、database=ok。
+- fake / 真实模型：浏览器回归按测试脚本强制 `AI_MODE=fake`，不冒充真实模型。`pnpm exec tsx evals/b2-reply-smoke.ts` 真实调用 DeepSeek `deepseek-flash`，2 条独立生成和 2 轮内存领域服务对话的 **4 次回复均为 real、无回复回退**；第二轮结构提取为 `MODEL_UNGROUNDED_OUTPUT` 后按规则提取草稿，回复仍为真实模型。安全合成数据与结果记于 `experiments/b2-reply-2026-11-14T14-40-04-024Z.json`；未写开发库测试会话。无密钥、坏 JSON、空输出、异常、越界回复回退均由自动测试覆盖。
+- 契约变更：`ConversationDomainServices.readConversationHistory(conversationId, actorId, limit?)` 约定所有者授权读取最近消息并按时间正序返回；`ConversationResponse` 增加 `replyMode` 和可选的 `replyFallbackReason`，原 `mode` 仍只表示提取来源。没有新数据库表或迁移。
+- 需要甲处理：复核 A 拥有的 Prisma 最近消息查询、对话页模式标记、新 main 全链路用例与本地订单/履约冲突合并；同步共享契约。当前测试账号在隔离测试库，开发库未被测试脚本建档或建单；历史消息未持久化 `replyMode`，刷新后只展示中性文字，不猜测来源。
+- 需要决定：无新增；本地修改暂不提交、合入或 push，等待用户确认。
+- commit：未提交、未合入、未 push。
 
 ## 2026-11-14 15:25  chain: 阶段演示数据与全链路 e2e  [完成]
 - 做了什么：新增 `pnpm demo:seed-stages`，生成待确认协议、待接单、服务中且有待补证工单、待验收、已完成五笔示例订单并打印主人/宠托师 URL；阶段服务中订单预置换水前图，补交后图后可重验。新增 `e2e/full-chain.spec.ts`，用两个浏览器上下文覆盖发需求、协议、匹配、接单、出发、签到、动态任务取证、签退、报告、验收、评分、计费，以及阶段订单补证后主人进度更新。任务线补齐出发后签到、相机拒绝的人工确认工单、水印预览；服务端补齐补证解决事件并对白名单后的服务方订单投影隐藏对象存储键。
@@ -178,6 +206,17 @@
 - 需要甲合并 / 需要乙合并：无。
 - 需要决定：无。协议草案无模型密钥时使用模板加规则，真实模型路径仍由 B3 后续联调。
 - commit：`6d378ce`。
+## 2026-11-14 22:07  B3 本地同步、整页对话与多宠物联调  [完成]
+- 用户范围：先拉取最新代码并输出 `/me` 操作流程；处理浏览器批注中的整页对话、DeepSeek 接入诊断和多宠物添加测试。延续用户“暂不 push，待确认”的要求，所有修复留在本地。
+- 同步：`lane-ai` 通过 `git pull --rebase origin main` 从 `c067a6e` 快进到 `dc92f47`；先用 stash 保全上轮待确认修改，再恢复并解决冲突。保留 main 的旧接口/旧 F4 删除和 `/sitter/*` 新入口，不恢复旧预约链；stash 备份仍保留。三个 Agent 分别处理页面、对话和回归衔接，主 Agent 集成与实跑。
+- 做了什么：`/assistant` 主区改为整页对话，消息、进度、草稿和业务卡共用滚动区，编辑框固定在导航上方；390×844 已实际打开核对。问候、建档、需求回复根据当前草稿给出具体下一步；模型配置与本轮解析模式分别展示。`/me` 已实际查看当前登录账号、身份入口、档案/已完成记录和退出入口。候选服务方选择嵌回协议报价卡，调用真实候选/选择接口并刷新订单，避免 main 已移除的 `/service` 入口造成阻塞；空态/失败可重试。
+- DeepSeek 诊断：本机配置为 real/DeepSeek 且密钥存在，未输出密钥。真实问候提取最初得到 `MODEL_SCHEMA_INVALID`，原因是供应商省略空 `request.sourceSpans`；仅在 `known` 完全为空时补空数组后再过 Zod，任何有业务字段而缺出处的输出仍拒绝。真实合成会话复测为 `mode=real`、无 fallback，返回具体建档问题；模型参与结构化解析，用户可见回复由受控规则组织，不宣称自由问答或代人确认。历史消息原文不改写。
+- 验收结果：`pnpm lint`、`pnpm typecheck` 均退出 0；`pnpm test` 为 **31 files / 209 tests passed**；最终 `pnpm e2e` 为 **21 passed（1.3m）**，单 worker、390×844。多宠物用例真实点击 `/pets` → 对话输入两只猫 → 两张卡分别确认 → 刷新档案，恰好两条；完整界面主链最终 **7.5s**，同版本双方确认后为 `CONFIRMED`、一次上门、六项任务。首次全量曾有 **18 passed / 3 failed**：服务类型文案不一致、旧公共目录断言、候选选择跳已移除路径导致 180 秒超时；修正后相关三文件 **11 passed（57.7s）**，再跑上述全量通过。
+- fake / 真实范围：UI 与数据库回归使用隔离的 `petworld_test` + fake/规则，12 migrations 无待执行，未用开发库添加测试宠物。真实 DeepSeek 协议评测另为 **2/2 passed、realResults=2、fallbackResults=0**，产物 `experiments/b3-real-2026-11-14T13-46-23-066Z.json`；问候连通复测使用合成内存会话，无开发库写入。本地 3000 服务 `/api/health` 返回 status=ok、database=ok。
+- 契约变更：本轮没有新增共享领域函数或共享模式；保留上轮本地待确认的 contract-review、feedingOverride 契约增补。服务方公开核验题投影增加 Zod 字段白名单，仍不返回期望答案和来源；无数据库 schema、迁移或依赖版本改动。
+- 遗留 / 需要甲处理：复核本地跨分工的页面、订单服务和测试入口衔接；一次性采集凭据、真机取证、B4/B5 核验补证及 B6 正式报告仍按后续任务接入。当前验证到双方确认和任务生成，不代表真实照护已完成。
+- 需要决定：无新增产品待决定；本地改动等待用户确认。
+- commit：未 commit、merge 或 push。
 
 ## 2026-11-14 14:16  chain: 清理旧链并统一入口  [完成]
 - 做了什么：按已确认的 V1.3 页面清单迁移宠托师入口到 `/sitter/tasks`、`/sitter/orders`、`/sitter/orders/[id]`、`/sitter/me`；旧页面统一重定向到 `/assistant`、`/pets` 或对应新入口。调用方和有效 e2e 已迁移。
@@ -219,6 +258,19 @@
 - 需要甲合并 / 需要乙合并：需要乙审阅 `src/components/layout/PageShell.tsx`、`src/app/globals.css`；其余无。
 - 需要决定：无。
 - commit：待提交。
+## 2026-11-14  B3 前后端联调修复（本地待确认）  [完成]
+- 用户范围：使用多 Agent 修复当前前后端；本轮暂不 push，完成后留在 lane-ai 供用户确认。用户另已明确选择补齐“资料 → 后端报价 → 双方确认 → 协议生效”流程。
+- 契约变更（先行声明后实施）：新增 `contracts/contract-review.ts` 的资料补齐与精确版本同意 Zod 输入；领域服务提供结构化 `contractReview` DTO（当前版本、预算/报价、阻塞项、双方确认、解决事件引用和安全方案投影）。资料包含疫苗情况、饮水类型、用品位置、应急方案、主人取消条款提案及可选本次食物/克数；`CareContractInput` 兼容增加带 request 来源及 recordId 校验的 `feedingOverride`。确认绑定协议版本/hash 和后端报价，主人 `OWNER_CONFIRMED` 后仍未生效；被绑定服务方对同一版本/报价/取消提案明确确认后才 `ACTIVE`，事务内生成一次上门和六项任务。原预算、价格分歧和原始待确认问题保留，以双方真实事件说明解决，不伪造服务方已提出或同意条款。
+- 分工：对话前端、订单后端、登录与基础页面三条线；主 Agent 集成并实跑检查。此次用户授权涉及必要的甲所有页面/订单领域服务联调，乙的 Agent 仍通过领域端口读写数据。
+- 修复原因与效果：历史参数未读取、嵌套字段显示不清、消息失败/重试丢输入和重复卡、缺项订单重新建单、表单/聊天互相覆盖、主人/服务方未绑定同版本确认，以及登录/切换/审核的导航竞态。新增登录边界、真实“我的”账号和退出、错误重试、稳定表单标签和交互就绪前禁用；过期的异步结果不再改变新页面。真实界面从两只猫分卡确认、需求建单、资料补齐、后端报价到双方确认和任务生成已实跑。
+- 后端验收：同一会话并发/重复请求一单，补齐需求沿用原单；资料/候选/报价变化生成新版本并要求重确认，旧协议不覆盖；缺项、跨账号/跨宠物/跨订单、旧 hash/报价、未经明确同意均拒绝。表单与聊天交替补齐保留照护资料，只同步安全核心字段及 revision；锁序 Session → Order。服务方投影不含期望答案/来源、原始需求或主人完整表单。
+- 实际检查：顺序 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm e2e` 通过；Vitest **32 files / 208 tests passed**，测试库 **12 migrations** 无待执行；Playwright **20 passed（2.7m）**，F4 **37.8s**，新完整界面主链 **16.9s**。最后重跑 lint/typecheck 均退出 0、无新增 lint 警告；`pnpm build` 通过，生成 **48** 个页面。调试期间浏览器回归确曾失败，分别定位了缺来源、旧卡 mock 路由、资料异步覆盖、首屏未完成事件绑定和过早导航等问题，修复后上述最终全量通过，不把中间失败记成通过。
+- 测试隔离：`pnpm e2e` 现在先校验测试库与开发库不同，再迁移/seed 测试库，使用 **3100** 和 `.next-e2e`；F4 去掉硬编码开发端口，实际项目视口固定 **390×844**。Vitest 子进程获得测试加密变量，测试库保护识别本机地址别名和编码库名。未重置开发库，检查前后开发库均为 users=5、pets=65、orders=0、messages=0。生成的 `next-env.d.ts` 已由正常构建恢复，不保留测试路径改动。
+- fake / 真实：全套 UI 和集成回归为本机 PostgreSQL 测试库 + fake/规则，不等于生产订单已完成真实照护。DeepSeek 另一次真实协议评测 **2/2 passed、realResults=2、fallbackResults=0**，产物 `experiments/b3-real-2026-11-14T12-00-35-159Z.json`；只排列有来源片段，不替双方确认。截图 `experiments/local-integration-owner-2026-11-14.png` / `local-integration-provider-2026-11-14.png` 为本轮真实界面测试的合成数据。
+- 本地运行：已在独立可见 PowerShell 窗口运行 `pnpm dev --hostname 127.0.0.1 --port 3000`，避免依赖临时工具会话；`/login` 和 `/api/health` 均 HTTP 200，database=ok，读取本机 real/DeepSeek 配置。无模型密钥输出/提交，无数据库 schema、迁移或依赖版本变动。
+- 遗留 / 需要甲处理：复核本轮已获用户授权的页面、订单服务、测试启动跨分工改动；V1.3 一次性凭据、真机照片/定位、B4/B5 核验补证、B6 正式报告及后半程仍需后续任务接入，不能凭旧 Booking 回归宣称已完成。日历按当前基线仅显示已完成照护记录；真实微信网关未在本轮接入或验证。
+- 需要决定：无新增未决产品项；本轮双方确认流程由用户明确选择。所有改动先留本地等待用户确认。
+- commit：本地待用户确认，未 commit/merge/push。
 
 ## 2026-11-14 12:19  A2 线框主链与宠托师任务工作台  [完成]
 - 做了什么：按 `docs/design/wireframe.html` 把主人端统一会话补成连续的三类业务卡：对话中的 AI 照护方案、订单进度、AI 服务完成摘要；方案确认、重新规划、候选服务方、规划评分和服务评分均调用真实接口。对话输入区固定在可滚动内容底部，底部功能栏保持身份对应的导航。

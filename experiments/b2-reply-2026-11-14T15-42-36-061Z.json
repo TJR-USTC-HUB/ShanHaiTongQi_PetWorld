@@ -1,0 +1,36 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "results": [
+    {
+      "case": "greeting",
+      "mode": "real",
+      "fallbackReason": null,
+      "text": "你好，我是小栖，可以帮你整理猫咪上门照护的宠物档案和需求草案。先告诉我其中一只猫的名字吧？"
+    },
+    {
+      "case": "follow-up",
+      "mode": "real",
+      "fallbackReason": null,
+      "text": "怕生这点我记到奶糖的草稿里了，饮食也一起整理好。奶糖平时吃什么、每次吃多少？"
+    }
+  ],
+  "flow": [
+    {
+      "replyMode": "real",
+      "extractMode": "real",
+      "replyFallbackReason": null,
+      "extractionFallbackReason": null,
+      "cardCount": 0,
+      "text": "你好，我是小栖，可以帮你整理猫咪上门照护的信息。请先告诉我其中一只猫的名字？"
+    },
+    {
+      "replyMode": "real",
+      "extractMode": "fake",
+      "replyFallbackReason": null,
+      "extractionFallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "cardCount": 1,
+      "text": "奶糖是白色、有点怕生，这个情况我记下了，稍后由你确认档案草稿。奶糖大约几岁？"
+    }
+  ]
+}

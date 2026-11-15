@@ -9,6 +9,9 @@ import { WechatGatewayError } from "@/lib/server/wechat-client";
 import { PaymentSyncError } from "@/server/integration/payment-sync";
 import { ConversationPersistenceError } from "@/server/conversation/prisma";
 import { OrderError } from "@/server/orders/state-machine";
+import { AdminAuthError } from "@/server/admin/auth";
+import { AdminReviewError } from "@/server/admin/reviews";
+import { ProviderReportError } from "@/server/admin/report-storage";
 
 export function jsonOk<T>(data: T, init?: ResponseInit) { return NextResponse.json(success(data), init); }
 export function jsonError(code: ErrorCode, message: string, status: number) { return NextResponse.json(failure(code, message), { status }); }
@@ -17,8 +20,14 @@ export function jsonIntegrationError(code: string, message: string, status: numb
   return NextResponse.json({ error: { code, message }, data: null, trace_id: traceId }, { status, headers: { "cache-control": "no-store" } });
 }
 export function handleError(error: unknown) {
+  // request.json() can reject for an empty, truncated or malformed JSON body.
+  // Never log or echo its message: runtimes may include raw request text.
+  if (error instanceof SyntaxError && /\bJSON\b/i.test(error.message)) return jsonError("INVALID_INPUT", "请求内容不是有效的 JSON，请重新提交", 400);
   if (error instanceof ZodError) return jsonError("INVALID_INPUT", error.issues[0]?.message ?? "参数无效", 400);
   if (error instanceof AuthError) return jsonError(error.code, error.message, error.code === "UNAUTHORIZED" ? 401 : 403);
+  if (error instanceof AdminAuthError) return jsonError(error.code === "RATE_LIMITED" ? "RATE_LIMITED" : error.code === "UNAUTHORIZED" || error.code === "INVALID_CREDENTIALS" || error.code === "LOCKED" ? "UNAUTHORIZED" : "FORBIDDEN", error.message, error.status);
+  if (error instanceof AdminReviewError) return jsonError(error.code, error.message, error.status);
+  if (error instanceof ProviderReportError) return jsonError(error.code, error.message, error.status);
   if (error instanceof ProviderError) return jsonError(error.code, error.message, error.code === "NOT_FOUND" ? 404 : error.code === "CONFLICT" ? 409 : 403);
   if (error instanceof ServiceError) return jsonError(error.code, error.message, error.code === "NOT_FOUND" ? 404 : error.code === "INVALID_INPUT" ? 400 : error.code === "BOOKING_STATE_CONFLICT" ? 409 : error.code === "CONFLICT" ? 409 : 403);
   if (error instanceof IntegrationError) return jsonIntegrationError(error.code, error.message, error.status);

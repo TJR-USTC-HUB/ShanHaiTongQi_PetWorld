@@ -1,0 +1,105 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { adminRequest, displayDate, shortId, writeRequest } from "./client";
+
+type ReviewStatus = "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
+type Application = { id: string; applicantName?: string; districts?: string[]; species?: string[]; serviceTypes?: string[]; priceText?: string; bio?: string; status: ReviewStatus; version: number; createdAt: string; reviewReason?: string | null; serviceRadiusM?: number | null; district?: string | null; tierPricing?: unknown; missingRequirements?: string[]; healthReportIssuedAt?: string | null; healthReportExpiresAt?: string | null };
+type Document = { id: string; type: string; status: string; mediaId?: string; issuedAt?: string | null; expiresAt?: string | null; previewUrl?: string | null };
+type ReviewLog = { id: string; action: string; reason?: string | null; applicationVersion?: number; createdAt: string; admin?: { displayName?: string } | null };
+const statusLabels: Record<ReviewStatus, string> = { PENDING: "待审核", NEEDS_MORE_INFO: "待补充", APPROVED: "已通过", REJECTED: "未通过" };
+const checklist: { key: keyof Checklist; label: string }[] = [
+  { key: "profile", label: "资料完整，头像和昵称无不当内容" },
+  { key: "location", label: "出发点与服务半径合理" },
+  { key: "pricing", label: "阶梯报价合理且没有倒挂" },
+  { key: "health", label: "体检报告清晰且在有效期内" },
+  { key: "experience", label: "经验与服务范围相符" },
+  { key: "history", label: "停用历史已核对" },
+];
+type Checklist = { profile: boolean; location: boolean; pricing: boolean; health: boolean; experience: boolean; history: boolean };
+const blankChecklist: Checklist = { profile: false, location: false, pricing: false, health: false, experience: false, history: false };
+function statusBadge(status: ReviewStatus) { return <span className={`admin-badge ${status === "APPROVED" ? "trust" : status === "REJECTED" ? "danger" : "brand"}`}>{statusLabels[status] ?? status}</span>; }
+function tiers(value: unknown): Array<{ maxDistanceM: number; priceCents: number }> {
+  if (!Array.isArray(value)) return [];
+  return value.filter((item): item is { maxDistanceM: number; priceCents: number } =>
+    typeof item === "object" && item !== null && typeof item.maxDistanceM === "number" && typeof item.priceCents === "number");
+}
+
+export function ReviewsList() {
+  const [status, setStatus] = useState<ReviewStatus>("PENDING");
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
+  const [items, setItems] = useState<Application[]>([]);
+  const [total, setTotal] = useState(0);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const p = new URLSearchParams({ status, q: query, page: String(page) });
+      const data = await adminRequest<{ items: Application[]; total: number }>(`/api/admin/reviews?${p}`);
+      setItems(data.items); setTotal(data.total);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "审核列表加载失败"); }
+    finally { setLoading(false); }
+  }, [status, query, page]);
+  useEffect(() => { void load(); }, [load]);
+  return <><div className="admin-page-heading"><div><p className="admin-eyebrow">PROVIDER REVIEW</p><h1>注册审核</h1><p className="admin-muted">逐项核对申请，再由人工决定。</p></div>{statusBadge(status)}</div>
+    <section className="admin-panel"><div className="admin-panel-heading"><h2>申请队列</h2><span className="admin-muted">当前筛选 {total} 项</span></div>
+      <div className="admin-tabs" role="tablist" aria-label="审核状态">{(Object.keys(statusLabels) as ReviewStatus[]).map((value) => <button key={value} type="button" role="tab" aria-selected={status === value} className={`admin-tab${status === value ? " active" : ""}`} onClick={() => { setStatus(value); setPage(1); }}>{statusLabels[value]}</button>)}</div>
+      <form className="admin-toolbar" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); setPage(1); }}><input aria-label="搜索昵称或申请号" placeholder="搜索昵称或申请号" value={search} onChange={(event) => setSearch(event.target.value)} /><button className="admin-button" type="submit">搜索</button><button className="admin-button" type="button" onClick={() => void load()}>刷新</button></form>
+      {error && <p className="admin-alert error" role="alert">{error}</p>}{loading ? <p className="admin-empty">正在加载申请…</p> : items.length ? <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>申请人</th><th>服务区域</th><th>服务宠物</th><th>版本</th><th>提交时间</th><th>状态</th></tr></thead><tbody>{items.map((item) => <tr key={item.id}><td><Link href={`/admin/reviews/${encodeURIComponent(item.id)}`}>{item.applicantName || shortId(item.id)}</Link></td><td>{item.districts?.join("、") || item.district || "—"}</td><td>{item.species?.join("、") || "—"}</td><td>v{item.version}</td><td>{displayDate(item.createdAt)}</td><td>{statusBadge(item.status)}</td></tr>)}</tbody></table></div> : <p className="admin-empty">当前筛选下没有申请。</p>}
+      <div className="admin-actions" style={{ justifyContent: "flex-end", marginTop: 14 }}><button className="admin-button" type="button" disabled={page <= 1 || loading} onClick={() => setPage((current) => current - 1)}>上一页</button><span>第 {page} 页</span><button className="admin-button" type="button" disabled={loading || items.length === 0 || page * 20 >= total} onClick={() => setPage((current) => current + 1)}>下一页</button></div>
+    </section></>;
+}
+
+export function ReviewDetail({ id }: { id: string }) {
+  const router = useRouter();
+  const pendingKey = useRef<{ signature: string; key: string } | null>(null);
+  const [application, setApplication] = useState<Application | null>(null);
+  const [documents, setDocuments] = useState<Document[]>([]);
+  const [logs, setLogs] = useState<ReviewLog[]>([]);
+  const [checks, setChecks] = useState<Checklist>(blankChecklist);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      const data = await adminRequest<{ application: Application; documents: Document[]; reviewLogs: ReviewLog[] }>(`/api/admin/reviews/${encodeURIComponent(id)}`);
+      setApplication(data.application); setDocuments(data.documents); setLogs(data.reviewLogs);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "申请详情加载失败"); }
+    finally { setLoading(false); }
+  }, [id]);
+  useEffect(() => { void load(); }, [load]);
+
+  async function decide(action: "APPROVE" | "REQUEST_MORE" | "REJECT") {
+    if (!application || busy) return;
+    if (action === "APPROVE" && !Object.values(checks).every(Boolean)) { setError("通过前请逐项核对并勾选全部清单"); return; }
+    if (action !== "APPROVE" && !reason.trim()) { setError("退回补充或不通过时必须填写原因"); return; }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const payload = { action, version: application.version, checklist: checks, reason: reason.trim() || undefined };
+      const signature = JSON.stringify(payload);
+      if (pendingKey.current?.signature !== signature) pendingKey.current = { signature, key: crypto.randomUUID() };
+      const key = pendingKey.current.key;
+      await adminRequest(`/api/admin/reviews/${encodeURIComponent(id)}/decision`, { ...writeRequest(payload), headers: { "content-type": "application/json", "Idempotency-Key": key } });
+      pendingKey.current = null;
+      setNotice(action === "APPROVE" ? "审核已通过" : action === "REQUEST_MORE" ? "已退回补充，原因已保存" : "已记录不通过原因");
+      setReason(""); setChecks(blankChecklist); await load(); router.refresh();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "审核没有完成"); }
+    finally { setBusy(false); }
+  }
+
+  return <><div className="admin-page-heading"><div><Link className="admin-link-button" href="/admin/reviews">← 返回申请队列</Link><p className="admin-eyebrow">PROVIDER REVIEW</p><h1>注册审核详情</h1><p className="admin-muted">申请 {shortId(id)}；查看资料后逐项决定。</p></div>{application && statusBadge(application.status)}</div>
+    {error && <p className="admin-alert error" role="alert">{error}</p>}{notice && <p className="admin-alert" role="status">{notice}</p>}
+    {loading && !application ? <p className="admin-empty">正在加载申请…</p> : !application ? <button className="admin-button" onClick={() => void load()}>重试</button> : <div className="admin-workspace-grid"><div>
+      <section className="admin-panel"><div className="admin-panel-heading"><h2>{application.applicantName || "申请资料"}</h2><span className="admin-badge">v{application.version}</span></div>{Boolean(application.missingRequirements?.length) && <p className="admin-alert error" role="status">待补齐：{application.missingRequirements?.join("、")}</p>}<div className="admin-section"><h3>服务资料</h3><dl className="admin-kv"><dt>服务区域</dt><dd>{application.districts?.join("、") || application.district || "未填写"}</dd><dt>服务半径</dt><dd>{application.serviceRadiusM != null ? `${application.serviceRadiusM / 1000} 公里` : "未提供"}</dd><dt>服务宠物</dt><dd>{application.species?.join("、") || "未填写"}</dd><dt>服务类型</dt><dd>{application.serviceTypes?.join("、") || "未填写"}</dd><dt>经验说明</dt><dd>{application.bio || "未填写"}</dd></dl></div><div className="admin-section"><h3>阶梯报价</h3><p>{application.priceText || "申请尚未提供报价说明"}</p>{tiers(application.tierPricing).length ? <dl className="admin-kv" style={{ marginTop: 10 }}>{tiers(application.tierPricing).map((tier, index) => <div key={`${tier.maxDistanceM}-${index}`} style={{ display: "contents" }}><dt>{index === 0 ? "至" : "超过前一档，至"} {(tier.maxDistanceM / 1000).toFixed(1)} 公里</dt><dd>¥{(tier.priceCents / 100).toFixed(2)}</dd></div>)}</dl> : <p className="admin-muted">尚未提供阶梯报价。</p>}</div><div className="admin-section"><h3>私有材料</h3>{documents.length ? <div className="admin-list">{documents.map((doc) => <div className="admin-list-item" key={doc.id}><strong>{doc.type === "HEALTH_REPORT" ? "体检报告" : doc.type === "EXPERIENCE_PROOF" ? "经验材料" : "其他材料"} · {doc.status}</strong><small>出具：{displayDate(doc.issuedAt)}；到期：{displayDate(doc.expiresAt)}</small><div>{doc.previewUrl ? <a className="admin-link-button" href={doc.previewUrl} target="_blank" rel="noreferrer">授权查看文件</a> : <small>暂无可查看的文件预览</small>}</div></div>)}</div> : <p className="admin-muted">尚未提交可查看材料。</p>}</div>{application.reviewReason && <div className="admin-section"><h3>最近审核原因</h3><p>{application.reviewReason}</p></div>}</section>
+      <section className="admin-panel"><h3>审核记录</h3>{logs.length ? <div className="admin-timeline" style={{ marginTop: 14 }}>{logs.map((log) => <div className="admin-timeline-item" key={log.id}><strong>{log.action} · v{log.applicationVersion ?? "?"}</strong><small>{displayDate(log.createdAt)} · {log.admin?.displayName || "管理员"}</small>{log.reason && <p>{log.reason}</p>}</div>)}</div> : <p className="admin-empty">暂无审核记录。</p>}</section>
+    </div><section className="admin-panel"><h2>人工审核决定</h2><p className="admin-muted" style={{ marginBottom: 15 }}>通过前须核对全部清单；退回和不通过须填写原因。</p><div className="admin-checks">{checklist.map((item) => <label key={item.key}><input type="checkbox" checked={checks[item.key]} disabled={busy || application.status !== "PENDING"} onChange={(event) => setChecks((current) => ({ ...current, [item.key]: event.target.checked }))} />{item.label}</label>)}</div><label className="admin-field" style={{ margin: "18px 0" }}>处理原因<textarea value={reason} disabled={busy || application.status !== "PENDING"} onChange={(event) => setReason(event.target.value)} placeholder="退回补充时写明缺什么；不通过时写明原因" /></label><div className="admin-actions"><button className="admin-button trust" disabled={busy || application.status !== "PENDING" || Boolean(application.missingRequirements?.length) || !Object.values(checks).every(Boolean)} onClick={() => void decide("APPROVE")}>通过</button><button className="admin-button" disabled={busy || application.status !== "PENDING" || !reason.trim()} onClick={() => void decide("REQUEST_MORE")}>退回补充</button><button className="admin-button danger" disabled={busy || application.status !== "PENDING" || !reason.trim()} onClick={() => void decide("REJECT")}>不通过</button></div>{application.status !== "PENDING" && <p className="admin-muted" style={{ marginTop: 12 }}>当前申请版本不是待审核状态，不能重复决定。</p>}</section></div>}
+  </>;
+}

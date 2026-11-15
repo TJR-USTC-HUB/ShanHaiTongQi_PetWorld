@@ -1,0 +1,36 @@
+{
+  "provider": "deepseek",
+  "model": "deepseek-flash",
+  "results": [
+    {
+      "case": "greeting",
+      "mode": "real",
+      "fallbackReason": null,
+      "text": "你好，我在这儿帮您整理猫咪上门照护的信息。请先告诉我其中一只猫的名字？"
+    },
+    {
+      "case": "follow-up",
+      "mode": "real",
+      "fallbackReason": null,
+      "text": "奶糖怕生这点我记下了，白色猫咪的档案草案也还在整理中。奶糖平时吃什么、每次吃多少？"
+    }
+  ],
+  "flow": [
+    {
+      "replyMode": "real",
+      "extractMode": "real",
+      "replyFallbackReason": null,
+      "extractionFallbackReason": null,
+      "cardCount": 0,
+      "text": "你好，我是小栖，可以帮你整理猫咪上门照护的基础信息。先告诉我其中一只猫的名字吧？"
+    },
+    {
+      "replyMode": "real",
+      "extractMode": "fake",
+      "replyFallbackReason": null,
+      "extractionFallbackReason": "MODEL_UNGROUNDED_OUTPUT",
+      "cardCount": 1,
+      "text": "收到，奶糖是白色猫咪，有点怕生。奶糖大约几岁？"
+    }
+  ]
+}

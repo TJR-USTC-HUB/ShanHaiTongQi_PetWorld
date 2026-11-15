@@ -1,16 +1,25 @@
 import { handleError, jsonOk } from "@/app/api/_utils";
-import { requireCurrentUser } from "@/server/auth/session";
+import { requireAdmin } from "@/server/admin/auth";
+import { getAdminOrderTimeline } from "@/server/admin/issues";
 import { prisma } from "@/server/db";
-import { OrderError } from "@/server/orders/state-machine";
+
+function redactedFields(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { fields: [] as string[] };
+  return { fields: Object.keys(value).filter((key) => !/address|phone|location|door|secret|raw|text|content|password|token/i.test(key)).slice(0, 12) };
+}
 
 export async function GET(_request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireCurrentUser();
-    if (user.role !== "ADMIN") throw new OrderError("FORBIDDEN", "只有管理员可以查看订单时间线");
+    await requireAdmin(["SUPPORT", "SUPER"]);
     const { id } = await context.params;
-    const order = await prisma.order.findUnique({ where: { id }, select: { id: true, status: true, eventsV13: { orderBy: { createdAt: "asc" } }, issuesV13: { orderBy: { createdAt: "asc" }, select: { id: true, type: true, status: true, reason: true, severity: true, resubmissionCount: true, createdAt: true, updatedAt: true } }, notificationsV13: { orderBy: { createdAt: "asc" }, select: { id: true, userId: true, issueId: true, type: true, priority: true, message: true, traceId: true, createdAt: true } }, agentRuns: { orderBy: { createdAt: "asc" }, select: { id: true, stage: true, trigger: true, modelMode: true, status: true, degraded: true, steps: true, memoryVersion: true, traceId: true, createdAt: true } }, agentToolCalls: { orderBy: { createdAt: "asc" }, select: { id: true, runId: true, stage: true, toolName: true, durationMs: true, isError: true, degraded: true, traceId: true, createdAt: true, inputRedacted: true, outputRedacted: true } } } });
-    if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
-    return jsonOk({ timeline: order });
+    const timeline = await getAdminOrderTimeline(id);
+    const agent = await prisma.order.findUniqueOrThrow({ where: { id }, select: {
+      agentRuns: { orderBy: { createdAt: "asc" }, select: { id: true, stage: true, trigger: true, modelMode: true, status: true, degraded: true, steps: true, memoryVersion: true, traceId: true, createdAt: true } },
+      agentToolCalls: { orderBy: { createdAt: "asc" }, select: { id: true, runId: true, stage: true, toolName: true, durationMs: true, isError: true, degraded: true, traceId: true, createdAt: true, inputRedacted: true, outputRedacted: true } },
+    } });
+    return jsonOk({ timeline: { ...timeline, agentRuns: agent.agentRuns,
+      agentToolCalls: agent.agentToolCalls.map((call) => ({ ...call, inputRedacted: redactedFields(call.inputRedacted), outputRedacted: redactedFields(call.outputRedacted) })),
+    } });
   } catch (error) {
     return handleError(error);
   }

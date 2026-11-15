@@ -1,4 +1,5 @@
-import { ProviderStatus, ProviderType } from "@prisma/client";
+import { Prisma, ProviderStatus, ProviderType, type ProviderApplication } from "@prisma/client";
+import { isDeepStrictEqual } from "node:util";
 import { prisma } from "@/server/db";
 import { getPublicPetsByIds, listOwnedPublicPets, type PublicPetView } from "@/server/pets/world";
 
@@ -66,14 +67,129 @@ export async function assertBookableProvider(id: string) {
   return profile;
 }
 
-export async function createProviderApplication(input: { applicantId: string; serviceTypes: string[]; species: string[]; districts: string[]; priceText: string; bio: string; linkedPublicPetIds: string[] }) {
+export type ProviderApplicationInput = {
+  applicantId: string; serviceTypes: string[]; species: string[]; districts: string[];
+  priceText: string; bio: string; linkedPublicPetIds: string[];
+  originLatitude?: number; originLongitude?: number; serviceRadiusM?: number;
+  tierPricing?: { maxDistanceM: number; priceCents: number }[];
+  healthReportMediaId?: string; healthReportIssuedAt?: string; healthReportExpiresAt?: string;
+};
+
+function sameSubmission(row: Awaited<ReturnType<typeof prisma.providerApplication.findFirst>>, input: ProviderApplicationInput, linkedPublicPetIds: string[]) {
+  if (!row) return false;
+  const same = (left: unknown, right: unknown) => isDeepStrictEqual(left, right);
+  return same(normalizeServiceTypes(row.serviceTypes), ["CAT_HOME_VISIT"]) && same(row.species, input.species) &&
+    same(row.districts, input.districts) && same(linkedPublicPetIds, input.linkedPublicPetIds) &&
+    row.priceText === input.priceText && row.bio === input.bio &&
+    (input.originLatitude == null || row.originLatitude === input.originLatitude) &&
+    (input.originLongitude == null || row.originLongitude === input.originLongitude) &&
+    (input.serviceRadiusM == null || row.serviceRadiusM === input.serviceRadiusM) &&
+    (!input.tierPricing || same(row.tierPricing, input.tierPricing)) &&
+    (!input.healthReportMediaId || row.healthReportMediaId === input.healthReportMediaId) &&
+    (!input.healthReportIssuedAt || row.healthReportIssuedAt?.getTime() === new Date(input.healthReportIssuedAt).getTime()) &&
+    (!input.healthReportExpiresAt || row.healthReportExpiresAt?.getTime() === new Date(input.healthReportExpiresAt).getTime());
+}
+
+export async function createProviderApplication(input: ProviderApplicationInput) {
   const ownedPublicPets = await getPublicPetsByIds(input.linkedPublicPetIds, input.applicantId);
   if (ownedPublicPets.length !== input.linkedPublicPetIds.length) throw new ProviderError("FORBIDDEN", "只能关联自己已公开的宠物主页");
-  const existing = await prisma.providerApplication.findFirst({ where: { applicantId: input.applicantId, status: ProviderStatus.pending } });
-  if (existing) throw new ProviderError("CONFLICT", "已有一份待审核资料");
   const serviceTypes = ["CAT_HOME_VISIT"];
-  const profile = await prisma.providerProfile.upsert({ where: { userId_type: { userId: input.applicantId, type: ProviderType.individual } }, update: { serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds, status: ProviderStatus.pending, isListed: false }, create: { userId: input.applicantId, type: ProviderType.individual, serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds, status: ProviderStatus.pending, isListed: false } });
-  return prisma.providerApplication.create({ data: { applicantId: input.applicantId, profileId: profile.id, serviceTypes, species: input.species, districts: input.districts, priceText: input.priceText, bio: input.bio } });
+  if ((input.originLatitude == null) !== (input.originLongitude == null)) throw new ProviderError("CONFLICT", "出发点经纬度需要一并填写");
+  if (input.originLatitude != null && (input.originLatitude < -90 || input.originLatitude > 90 ||
+    input.originLongitude! < -180 || input.originLongitude! > 180)) throw new ProviderError("CONFLICT", "出发点坐标不合法");
+  if (input.serviceRadiusM != null && (!Number.isInteger(input.serviceRadiusM) || input.serviceRadiusM < 500 || input.serviceRadiusM > 20000)) {
+    throw new ProviderError("CONFLICT", "服务半径不合法");
+  }
+  if (input.tierPricing && input.tierPricing.some((tier) =>
+    !Number.isInteger(tier.maxDistanceM) || tier.maxDistanceM < 1 || tier.maxDistanceM > 20000 ||
+    !Number.isInteger(tier.priceCents) || tier.priceCents < 0 || tier.priceCents > 1000000)) {
+    throw new ProviderError("CONFLICT", "阶梯报价不合法");
+  }
+  if (input.tierPricing && input.tierPricing.some((tier, index) =>
+    index > 0 && (tier.maxDistanceM <= input.tierPricing![index - 1].maxDistanceM || tier.priceCents < input.tierPricing![index - 1].priceCents))) {
+    throw new ProviderError("CONFLICT", "阶梯报价距离应递增，价格不能倒挂");
+  }
+  const latest = await prisma.providerApplication.findFirst({ where: { applicantId: input.applicantId }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }] });
+  if (latest?.status === ProviderStatus.pending) {
+    const profile = latest.profileId ? await prisma.providerProfile.findUnique({ where: { id: latest.profileId } }) : null;
+    if (sameSubmission(latest, input, profile?.linkedPublicPetIds ?? [])) return latest;
+    throw new ProviderError("CONFLICT", "已有一份待审核资料");
+  }
+  const document = input.healthReportMediaId ? await prisma.providerDocument.findUnique({ where: { id: input.healthReportMediaId } }) : null;
+  if (input.healthReportMediaId && (!document || document.applicantId !== input.applicantId || document.type !== "HEALTH_REPORT")) {
+    throw new ProviderError("FORBIDDEN", "只能提交自己上传的体检报告");
+  }
+  try {
+  return await prisma.$transaction(async (tx) => {
+    const profile = await tx.providerProfile.upsert({
+      where: { userId_type: { userId: input.applicantId, type: ProviderType.individual } },
+      update: {
+        serviceTypes, species: input.species, districts: input.districts,
+        priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds,
+        status: ProviderStatus.pending, isListed: false,
+        ...(input.originLatitude != null ? { latitude: input.originLatitude, longitude: input.originLongitude } : {}),
+        ...(input.serviceRadiusM != null ? { serviceRadiusM: input.serviceRadiusM } : {}),
+      },
+      create: {
+        userId: input.applicantId, type: ProviderType.individual,
+        serviceTypes, species: input.species, districts: input.districts,
+        priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds,
+        status: ProviderStatus.pending, isListed: false,
+        latitude: input.originLatitude ?? null, longitude: input.originLongitude ?? null,
+        serviceRadiusM: input.serviceRadiusM ?? null,
+      },
+    });
+    const data = {
+      profileId: profile.id, serviceTypes, species: input.species,
+      districts: input.districts, priceText: input.priceText, bio: input.bio,
+      ...(input.originLatitude != null ? { originLatitude: input.originLatitude, originLongitude: input.originLongitude } : {}),
+      ...(input.serviceRadiusM != null ? { serviceRadiusM: input.serviceRadiusM } : {}),
+      ...(input.tierPricing ? { tierPricing: input.tierPricing as Prisma.InputJsonValue } : {}),
+      ...(input.healthReportMediaId ? { healthReportMediaId: input.healthReportMediaId } : {}),
+      ...(input.healthReportIssuedAt ? { healthReportIssuedAt: new Date(input.healthReportIssuedAt) } : {}),
+      ...(input.healthReportExpiresAt ? { healthReportExpiresAt: new Date(input.healthReportExpiresAt) } : {}),
+    };
+    let row: ProviderApplication;
+    if (latest) {
+      const claimed = await tx.providerApplication.updateMany({
+        where: { id: latest.id, version: latest.version, status: latest.status },
+        data: { ...data, version: { increment: 1 }, status: ProviderStatus.pending,
+          reviewReason: null, reviewedBy: null, reviewedAt: null },
+      });
+      if (claimed.count !== 1) throw new ProviderError("CONFLICT", "申请已变更，请刷新后重试");
+      row = await tx.providerApplication.findUniqueOrThrow({ where: { id: latest.id } });
+    } else {
+      row = await tx.providerApplication.create({ data: { applicantId: input.applicantId, ...data } });
+    }
+    if (document) await tx.providerDocument.update({ where: { id: document.id }, data: {
+      applicationId: row.id, providerId: profile.id, status: "SUBMITTED",
+      issuedAt: input.healthReportIssuedAt ? new Date(input.healthReportIssuedAt) : document.issuedAt,
+      expiresAt: input.healthReportExpiresAt ? new Date(input.healthReportExpiresAt) : document.expiresAt,
+    } });
+    return row;
+  });
+  } catch (error) {
+    if (error instanceof ProviderError && error.code !== "CONFLICT" ||
+      error instanceof Prisma.PrismaClientKnownRequestError && error.code !== "P2002") throw error;
+    const current = await prisma.providerApplication.findFirst({ where: { applicantId: input.applicantId, status: ProviderStatus.pending }, orderBy: { updatedAt: "desc" } });
+    const profile = current?.profileId ? await prisma.providerProfile.findUnique({ where: { id: current.profileId } }) : null;
+    if (sameSubmission(current, input, profile?.linkedPublicPetIds ?? [])) return current!;
+    throw error;
+  }
+}
+
+export async function getLatestProviderApplication(applicantId: string) {
+  const row = await prisma.providerApplication.findFirst({ where: { applicantId }, orderBy: [{ updatedAt: "desc" }, { id: "desc" }] });
+  if (!row) return null;
+  return {
+    id: row.id, status: row.status, version: row.version, reviewReason: row.reviewReason,
+    serviceTypes: row.serviceTypes, species: row.species, districts: row.districts,
+    priceText: row.priceText, bio: row.bio, originLatitude: row.originLatitude,
+    originLongitude: row.originLongitude, serviceRadiusM: row.serviceRadiusM,
+    tierPricing: row.tierPricing, healthReportMediaId: row.healthReportMediaId,
+    healthReportIssuedAt: row.healthReportIssuedAt, healthReportExpiresAt: row.healthReportExpiresAt,
+    createdAt: row.createdAt, updatedAt: row.updatedAt,
+  };
 }
 
 export async function listAdminProviders() {

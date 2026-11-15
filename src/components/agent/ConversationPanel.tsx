@@ -2,17 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Button, Card, ErrorState, LoadingState } from "@/components/ui";
+import { ContractReview, type ContractReviewData } from "./ContractReview";
+import { Button, Card, ErrorState, LoadingState, StatusCard } from "@/components/ui";
 import { orderStatusLabels } from "@/lib/status-labels";
 
-type CardData = { id: string; kind: string; mode: "fake" | "real"; requiresConfirmation: boolean; data: Record<string, unknown> };
+type CardData = { id: string; kind: string; mode?: "fake" | "real"; requiresConfirmation: boolean; data: Record<string, unknown> };
 type StreamEvent =
   | { type: "status"; message: string }
   | { type: "text"; delta: string }
   | { type: "card"; card: CardData }
-  | { type: "done"; response: { text: string; cards: CardData[] } }
+  | { type: "done"; response: { text: string; cards: CardData[]; mode?: "fake" | "real"; replyMode?: "fake" | "real" } }
   | { type: "error"; code: string };
-type Message = { id: string; role: string; text: string; card?: unknown | null; createdAt: string };
+type Message = { id: string; role: string; text: string; card?: unknown | null; createdAt: string; mode?: "fake" | "real"; replyMode?: "fake" | "real" };
 type OrderView = {
   id: string;
   status: string;
@@ -20,53 +21,43 @@ type OrderView = {
   viewerRole: "owner" | "provider";
   priceCents: number | null;
   providerId: string | null;
-  contracts: Array<{ id: string; version: number; approvalStatus: string; content: { tasks?: Array<{ code: string; title: string; instruction?: string; sources?: Array<{ kind?: string; field?: string; text?: string }>; checks?: Array<{ capability?: string; explanation?: string }> }> } }>;
+  serviceAddress?: { label: string; city: string; district: string; detail: string } | null;
+  contractReview?: ContractReviewData;
+  contracts: Array<{ id: string; version: number; approvalStatus: string; content: { tasks?: Array<{ code: string; title: string; instruction?: string; evidenceRequirements?: string[]; sources?: Source[]; checks?: Array<{ capability?: string; explanation?: string }> }>; specialInstructions?: Array<{ id: string; text: string; sources: Source[] }>; prohibitions?: Array<{ id: string; text: string; sources: Source[] }>; omittedTasks?: Array<{ code: string; sources: Source[] }>; conflicts?: Array<{ code: string; question: string; sources: Source[] }> } }>;
   visitsV13: Array<{ id: string; tasks: Array<{ id: string; title: string; status: string }> }>;
   eventsV13: Array<{ id: string; eventType: string; createdAt: string }>;
   reportsV13: Array<{ id: string; status: string }>;
   agentSessions: Array<{ id: string }>;
 };
-type PendingInteraction = { id: string; toolName: string; stage: string; input: Record<string, unknown>; expiresAt: string; result?: Record<string, unknown> };
-const requestFieldLabels: Record<string, string> = { serviceType: "服务类型", petId: "宠物", preferredStart: "开始时间", preferredEnd: "结束时间", district: "服务区域", serviceAddressRef: "服务地点", foodLocationRef: "猫粮位置", durationMinutes: "服务时长", budgetCents: "预算", feedingAmountG: "喂食量", specialRequirements: "特别要求" };
-const missingFieldLabels: Record<string, string> = { serviceAddressRef: "服务地点", preferredStart: "服务时间", budgetCents: "预算", petId: "照护宠物", durationMinutes: "服务时长", foodLocationRef: "猫粮位置", serviceType: "服务类型" };
-const petFieldLabels: Record<string, string> = { name: "名字", species: "物种", color: "花色", birthApprox: "年龄", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康情况", careNotes: "照护备注" };
+type Source = { field?: string; text?: string; source?: string; kind?: string; displayLabel?: string };
+type ConversationState = { conversationId: string; orderId?: string; petDrafts: Array<{ draftId: string; confirmedPetId?: string } & Record<string, unknown>>; requestDraft?: { draftId: string } & Record<string, unknown> };
+type PendingInteraction = { id: string; toolName: string; stage: string; input: Record<string, unknown>; expiresAt: string };
+const labels: Record<string, string> = { name: "名字", species: "种类", color: "毛色", birthApprox: "年龄", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康备注", careNotes: "照护备注", serviceType: "服务类型", petId: "服务宠物", preferredStart: "开始时间", preferredEnd: "结束时间", district: "服务区域", serviceAddressRef: "服务地点", durationMinutes: "时长（分钟）", budgetCents: "预算", feedingAmountG: "喂食量（克）", specialRequirements: "特殊要求", LOCATION_EVENT: "位置记录", IN_APP_IMAGE: "现场照片", FEED_AMOUNT_TEXT: "喂食量文字", BEFORE_IMAGE: "服务前照片", AFTER_IMAGE: "服务后照片", OBSERVATION_TEXT: "观察记录", CHECKOUT_EVENT: "签退记录", FINAL_CHECKLIST: "终检清单", CAT_HOME_VISIT: "猫咪上门基础照护", owner_message: "主人原话", USER_MESSAGE: "主人原话", pet_profile: "宠物档案", provider_offer: "服务方报价", request: "照护需求", service_history: "服务历史", general_guidance: "通用指引" };
 function missingFields(data: Record<string, unknown>): string[] {
   return Array.isArray(data.missingRequired) ? data.missingRequired.filter((value): value is string => typeof value === "string") : [];
 }
-function nextQuestion(data: Record<string, unknown>): string | undefined {
-  return Array.isArray(data.ownerQuestions) && typeof data.ownerQuestions[0] === "string" ? data.ownerQuestions[0] : undefined;
+function display(value: unknown, key = ""): string {
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map((item) => display(item)).filter(Boolean).join("、");
+  if (typeof value === "object") return Object.entries(value).map(([name, item]) => `${labels[name] ?? name}：${display(item, name)}`).join("；");
+  if (key === "budgetCents" && typeof value === "number") return `¥${(value / 100).toFixed(2)}`;
+  return labels[String(value)] ?? String(value);
 }
-function fields(data: Record<string, unknown>) {
-  const format = (key: string, value: unknown) => {
-    if (key === "serviceType" && value === "CAT_HOME_VISIT") return "猫咪上门基础照护";
-    if (key === "petId") return "已选择一只宠物";
-    if (key === "budgetCents" && typeof value === "number") return `¥${(value / 100).toFixed(2)}`;
-    if (key === "durationMinutes" && typeof value === "number") return `${value} 分钟`;
-    if (key === "fields" && value && typeof value === "object" && !Array.isArray(value)) return Object.entries(value as Record<string, unknown>).map(([field, fieldValue]) => `${petFieldLabels[field] ?? field}：${String(fieldValue)}`).join("；");
-    return Array.isArray(value) ? value.join("、") : String(value);
-  };
-  const known = data.known && typeof data.known === "object" && !Array.isArray(data.known) ? data.known as Record<string, unknown> : {};
-  const knownLines = Object.entries(known).filter(([, value]) => value !== undefined && value !== null).map(([key, value]) => `${requestFieldLabels[key] ?? key}：${format(key, value)}`);
-  const otherLines = Object.entries(data).filter(([key, value]) => !["known", "sourceSpans", "missingFields", "missingRequired", "ownerQuestions", "draftId", "revision", "requestId", "mode", "requiresConfirmation", "kind", "unsupportedService"].includes(key) && value !== undefined && value !== null).map(([key, value]) => `${key}：${format(key, value)}`);
-  return [...knownLines, ...otherLines];
+function sourceLines(sources: Source[] | undefined) { return (sources ?? []).map((source) => `${labels[source.source ?? source.kind ?? ""] ?? source.displayLabel ?? "来源"}${source.field ? ` · ${labels[source.field] ?? source.field}` : ""}：${source.text ?? ""}`); }
+function draftCards(state: ConversationState, history: Message[]): CardData[] {
+  const modes = new Map<string, "fake" | "real">();
+  for (const message of history) if (Array.isArray(message.card)) for (const card of message.card as CardData[]) if (card && typeof card.id === "string" && (card.mode === "fake" || card.mode === "real")) modes.set(card.id, card.mode);
+  const pets: CardData[] = (state.petDrafts ?? []).filter((draft) => !draft.confirmedPetId).map((draft) => ({ id: draft.draftId, kind: "PET_PROFILE_CONFIRM", mode: modes.get(draft.draftId), requiresConfirmation: true, data: draft }));
+  if (state.requestDraft) pets.push({ id: state.requestDraft.draftId, kind: "REQUEST_CONFIRM", mode: modes.get(state.requestDraft.draftId), requiresConfirmation: true, data: state.requestDraft });
+  return pets;
 }
-function historyCards(history: Message[], petDrafts: Array<{ draftId: string; confirmedPetId?: string }>, orderId?: string | null): CardData[] {
-  const confirmed = new Set(petDrafts.filter((draft) => draft.confirmedPetId).map((draft) => draft.draftId));
-  const seen = new Set<string>();
-  const result: CardData[] = [];
-  for (const message of history) {
-    if (!Array.isArray(message.card)) continue;
-    for (const candidate of message.card) {
-      if (!candidate || typeof candidate !== "object") continue;
-      const card = candidate as CardData;
-      if (typeof card.id !== "string" || typeof card.kind !== "string" || seen.has(card.id)) continue;
-      if (card.kind === "PET_PROFILE_CONFIRM" && confirmed.has(String(card.data?.draftId))) continue;
-      if (card.kind === "REQUEST_CONFIRM" && orderId) continue;
-      seen.add(card.id);
-      result.push(card);
-    }
-  }
-  return result;
+function draftDetails(card: CardData) {
+  const data = card.data;
+  const values = (card.kind === "PET_PROFILE_CONFIRM" ? data.fields : data.known) as Record<string, unknown> | undefined;
+  const missing = (card.kind === "PET_PROFILE_CONFIRM" ? data.missingFields : data.missingRequired) as string[] | undefined;
+  const questions = data.ownerQuestions as string[] | undefined;
+  const sources = data.sourceSpans as Source[] | undefined;
+  return <div className="stack" style={{ marginTop: 12 }}>{Object.entries(values ?? {}).filter(([, value]) => value !== undefined && value !== null).map(([key, value]) => <p className="muted" key={key}>{labels[key] ?? key}：{key === "serviceAddressRef" ? "已选择保存的地址" : display(value, key)}</p>)}{Boolean(missing?.length) && <p className="muted">待补充：{missing?.map((item) => labels[item] ?? item).join("、")}</p>}{questions?.map((question) => <p key={question}>{question}</p>)}{sourceLines(sources?.filter((source) => source.field !== "serviceAddressRef")).map((line, index) => <p className="muted" key={index}>来源：{line}</p>)}</div>;
 }
 
 function streamEvents(buffer: string): { events: StreamEvent[]; remainder: string } {
@@ -80,32 +71,7 @@ function streamEvents(buffer: string): { events: StreamEvent[]; remainder: strin
   return { events, remainder };
 }
 
-const districtPresets = [{ district: "海淀区", latitude: 39.983, longitude: 116.307 }, { district: "朝阳区", latitude: 39.93, longitude: 116.45 }];
-function nearestDistrict(latitude: number, longitude: number) {
-  return districtPresets.reduce((nearest, candidate) => {
-    const distance = (candidate.latitude - latitude) ** 2 + (candidate.longitude - longitude) ** 2;
-    return distance < nearest.distance ? { district: candidate.district, distance } : nearest;
-  }, { district: districtPresets[0].district, distance: Number.POSITIVE_INFINITY }).district;
-}
-
-function LocationInteractionCard({ interaction, busy, onSave, onBrowser, onRespond }: { interaction: PendingInteraction; busy: boolean; onSave: (interaction: PendingInteraction, district: string, method: "saved" | "preset" | "browser" | "manual") => Promise<void>; onBrowser: (interaction: PendingInteraction) => void; onRespond: (interaction: PendingInteraction, action: "accept" | "decline" | "cancel", result?: Record<string, unknown>) => Promise<void> }) {
-  const [manual, setManual] = useState(false);
-  const [district, setDistrict] = useState("海淀区");
-  return <div className="conversation-message assistant conversation-action-message"><div className="conversation-message-content"><strong>确认服务地点</strong><p className="muted">只记录区级地点用于匹配，原始坐标不会显示或写入日志。</p><div className="location-options"><Button variant="secondary" onClick={() => void onSave(interaction, district, "saved")} disabled={busy}>使用已保存地址 · {district}</Button><Button variant="secondary" onClick={() => void onBrowser(interaction)} disabled={busy}>使用浏览器定位</Button><Button variant="ghost" onClick={() => setManual(true)} disabled={busy}>拒绝定位，手动确认</Button></div>{manual && <div className="location-manual"><label className="form-label">选择区级预置区域<select className="ui-input" value={district} onChange={(event) => setDistrict(event.target.value)}><option value="海淀区">海淀区</option><option value="朝阳区">朝阳区</option></select></label><Button onClick={() => void onSave(interaction, district, "manual")} disabled={busy}>确认这个区域</Button></div>}<Button variant="ghost" onClick={() => void onRespond(interaction, "decline", { source: "location-card", reason: "暂不确认地点" })} disabled={busy}>暂不确认</Button></div></div>;
-}
-
-function ConversationLocationPicker({ busy, onSave, onBrowser }: { busy: boolean; onSave: (district: string, method: "saved" | "browser" | "manual") => Promise<void>; onBrowser: () => void }) {
-  const [manual, setManual] = useState(false);
-  const [district, setDistrict] = useState("海淀区");
-  return <div className="location-options" data-testid="conversation-location-picker">
-    <Button variant="secondary" onClick={() => void onSave(district, "saved")} disabled={busy}>使用已保存地址 · {district}</Button>
-    <Button variant="secondary" onClick={onBrowser} disabled={busy}>使用浏览器定位</Button>
-    <Button variant="ghost" onClick={() => setManual(true)} disabled={busy}>拒绝定位，手动确认</Button>
-    {manual && <div className="location-manual"><label className="form-label">选择区级预置区域<select className="ui-input" value={district} onChange={(event) => setDistrict(event.target.value)}><option value="海淀区">海淀区</option><option value="朝阳区">朝阳区</option></select></label><Button onClick={() => void onSave(district, "manual")} disabled={busy}>确认这个区域</Button></div>}
-  </div>;
-}
-
-export function ConversationPanel() {
+export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
   const [conversationId, setConversationId] = useState<string>();
   const [orderId, setOrderId] = useState<string>();
   const [order, setOrder] = useState<OrderView>();
@@ -116,10 +82,14 @@ export function ConversationPanel() {
   const [busy, setBusy] = useState(false);
   const [progressSteps, setProgressSteps] = useState<string[]>([]);
   const [progressActive, setProgressActive] = useState(false);
+  const messageEndRef = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<{ id: string; message: string }>();
+  const textRef = useRef(text);
+  textRef.current = text;
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [orderError, setOrderError] = useState("");
-  const openingRef = useRef<Promise<{ conversation: { conversationId: string; orderId?: string | null; petDrafts?: Array<{ draftId: string; confirmedPetId?: string }> }; history: Array<{ id: string; role: string; text: string; card?: unknown | null; createdAt: string | Date }> }> | null>(null);
+  const openingRef = useRef<Promise<{ conversation: ConversationState; history: Message[] }> | null>(null);
   const loadOrder = async (id: string) => {
     const response = await fetch(`/api/orders/${encodeURIComponent(id)}`, { cache: "no-store" });
     const body = await response.json();
@@ -134,19 +104,19 @@ export function ConversationPanel() {
   };
   useEffect(() => {
     let cancelled = false;
-    const openConversation = () => openingRef.current ?? (openingRef.current = (async () => {
-      const query = typeof window === "undefined" ? null : new URLSearchParams(window.location.search);
-      const historicalId = query?.get("conversationId");
-      const orderIdFromQuery = query?.get("orderId");
-      const response = historicalId
-        ? await fetch(`/api/conversations/${encodeURIComponent(historicalId)}`, { cache: "no-store" })
-        : await fetch("/api/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true, ...(orderIdFromQuery ? { orderId: orderIdFromQuery } : {}) }) });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error?.message ?? "对话暂时打不开");
-      return { conversation: body.data.conversation, history: body.data.messages ?? [] };
-    })());
     const load = async () => {
-      const { conversation, history } = await openConversation();
+      const opened = openingRef.current ?? (openingRef.current = (async () => {
+        const query = new URLSearchParams(window.location.search);
+        const requestedId = query.get("conversationId");
+        const orderIdFromQuery = query.get("orderId");
+        const response = requestedId
+          ? await fetch(`/api/conversations/${encodeURIComponent(requestedId)}`, { cache: "no-store" })
+          : await fetch("/api/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true, ...(orderIdFromQuery ? { orderId: orderIdFromQuery } : {}) }) });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.error?.message ?? "对话暂时打不开");
+        return { conversation: body.data.conversation as ConversationState, history: (body.data.messages ?? []) as Message[] };
+      })());
+      const { conversation, history } = await opened;
       if (cancelled) return;
       const normalizedHistory: Message[] = history.map((message: { id: string; role: string; text: string; card?: unknown | null; createdAt: string | Date }) => ({ ...message, createdAt: String(message.createdAt) }));
       setConversationId(conversation.conversationId);
@@ -155,22 +125,23 @@ export function ConversationPanel() {
         try { await Promise.all([loadOrder(conversation.orderId), loadInteractions(conversation.orderId)]); } catch (reason) { if (!cancelled) setOrderError(reason instanceof Error ? reason.message : "订单状态暂时打不开"); }
       }
       setMessages(normalizedHistory);
-      setCards(historyCards(normalizedHistory, conversation.petDrafts ?? [], conversation.orderId));
+      setCards(draftCards(conversation as ConversationState, normalizedHistory));
       setStatus("ready");
     };
     load().catch((reason: unknown) => { if (cancelled) return; setError(reason instanceof Error ? reason.message : "对话暂时打不开"); setStatus("error"); });
     return () => { cancelled = true; };
   }, []);
-  const send = async () => {
-    if (!conversationId || !text.trim() || busy) return;
-    const message = text.trim();
-    const messageId = crypto.randomUUID();
-    setText(""); setBusy(true); setError(""); setProgressSteps([]); setProgressActive(true);
-    setMessages((current) => [...current, { id: messageId, role: "user", text: message, createdAt: new Date().toISOString() }]);
+  const send = async (retry?: { id: string; message: string }) => {
+    if (!conversationId || busy || (!retry && pending && pending.message !== text.trim())) return;
+    const message = retry?.message ?? text.trim();
+    if (!message) return;
+    const attempt = retry ?? (pending?.message === message ? pending : { id: crypto.randomUUID(), message });
+    setBusy(true); setError(""); setProgressSteps([]); setProgressActive(true);
+    setMessages((current) => current.some((item) => item.id === attempt.id) ? current : [...current, { id: attempt.id, role: "user", text: message, createdAt: new Date().toISOString() }]);
     try {
-      const response = await fetch(`/api/conversations/${conversationId}/messages/stream`, {
+      const response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/messages/stream`, {
         method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" },
-        body: JSON.stringify({ messageId, message }),
+        body: JSON.stringify({ messageId: attempt.id, message }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
@@ -180,19 +151,15 @@ export function ConversationPanel() {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let finalResponse: { text: string; cards: CardData[] } | undefined;
+      let finalResponse: { text: string; cards: CardData[]; mode?: "fake" | "real"; replyMode?: "fake" | "real" } | undefined;
       const consume = (chunk: string) => {
         buffer += chunk;
         const parsed = streamEvents(buffer);
         buffer = parsed.remainder;
         for (const event of parsed.events) {
-          if (event.type === "status") {
-            setProgressSteps((current) => current.includes(event.message) ? current : [...current, event.message]);
-          } else if (event.type === "done") {
-            finalResponse = event.response;
-          } else if (event.type === "error") {
-            throw new Error("对话处理没有完成");
-          }
+          if (event.type === "status") setProgressSteps((current) => current.includes(event.message) ? current : [...current, event.message]);
+          else if (event.type === "done") finalResponse = event.response;
+          else if (event.type === "error") throw new Error("对话处理没有完成");
         }
       };
       while (true) {
@@ -200,28 +167,36 @@ export function ConversationPanel() {
         if (next.done) break;
         consume(decoder.decode(next.value, { stream: true }));
       }
-      consume(decoder.decode());
+      consume(decoder.decode() + "\n\n");
       if (!finalResponse) throw new Error("对话没有返回最终结果");
-      setMessages((current) => [...current, { id: `assistant:${messageId}`, role: "assistant", text: finalResponse?.text ?? "", card: finalResponse?.cards, createdAt: new Date().toISOString() }]);
-      setCards((current) => [...current, ...(finalResponse?.cards ?? [])]);
+      const result = finalResponse;
+      setMessages((current) => [...current.filter((item) => item.id !== `assistant:${attempt.id}`), { id: `assistant:${attempt.id}`, role: "assistant", text: result.text, card: result.cards, mode: result.mode, replyMode: result.replyMode, createdAt: new Date().toISOString() }]);
+      setCards((current) => [...current.filter((item) => !result.cards.some((card) => card.id === item.id || (card.kind === "REQUEST_CONFIRM" && item.kind === "REQUEST_CONFIRM"))), ...result.cards]);
+      if (textRef.current.trim() === message) setText("");
+      setPending(undefined);
       setProgressSteps((current) => current.includes("已完成") ? current : [...current, "已完成"]);
-      setProgressActive(false);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "消息没有送达");
+      setPending(attempt); setError(reason instanceof Error ? reason.message : "消息没有送达");
       setProgressSteps((current) => current.includes("处理未完成") ? current : [...current, "处理未完成"]);
-      setProgressActive(false);
-    } finally { setBusy(false); }
+    } finally { setProgressActive(false); setBusy(false); }
   };
   const confirmPet = async (card: CardData) => { if (!conversationId || card.kind !== "PET_PROFILE_CONFIRM") return; const data = card.data; setBusy(true); try { const response = await fetch(`/api/conversations/${conversationId}/confirm-pet`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ draftId: data.draftId, draftRevision: data.revision }) }); const body = await response.json(); if (!response.ok) throw new Error(body.error?.message ?? "宠物档案没有保存"); setCards((current) => current.filter((item) => item.id !== card.id)); } catch (reason) { setError(reason instanceof Error ? reason.message : "宠物档案没有保存"); } finally { setBusy(false); } };
   const refreshOrder = async (id: string) => {
     try { setOrderError(""); await Promise.all([loadOrder(id), loadInteractions(id)]); }
     catch (reason) { setOrderError(reason instanceof Error ? reason.message : "订单状态暂时打不开"); }
   };
-  const respondInteraction = async (interaction: PendingInteraction, action: "accept" | "decline" | "cancel", result: Record<string, unknown> = { source: "owner-card" }) => {
+  const respondInteraction = async (interaction: PendingInteraction, action: "accept" | "decline") => {
     if (busy) return;
     setBusy(true); setError("");
     try {
-      const response = await fetch(`/api/agent/interactions/${encodeURIComponent(interaction.id)}/respond`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, result, idempotencyKey: `${interaction.id}:${action}` }) });
+      if (interaction.toolName === "request_location" && action === "accept") {
+        if (!conversationId) throw new Error("请先选择已保存的服务地址");
+        const locationResponse = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}`, { cache: "no-store" });
+        const locationBody = await locationResponse.json();
+        if (!locationResponse.ok) throw new Error(locationBody.error?.message ?? "服务地址读取失败");
+        if (!locationBody.data.conversation?.context?.serviceAddressRef) throw new Error("请先选择已保存的服务地址");
+      }
+      const response = await fetch(`/api/agent/interactions/${encodeURIComponent(interaction.id)}/respond`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, result: { source: interaction.toolName === "request_location" ? "address-book" : "owner-card" }, idempotencyKey: `${interaction.id}:${action}` }) });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error?.message ?? "交互响应没有保存");
       setInteractions((current) => current.filter((item) => item.id !== interaction.id));
@@ -229,56 +204,15 @@ export function ConversationPanel() {
     } catch (reason) { setError(reason instanceof Error ? reason.message : "交互响应没有保存"); }
     finally { setBusy(false); }
   };
-  const saveLocation = async (interaction: PendingInteraction, district: string, method: "saved" | "preset" | "browser" | "manual") => {
-    if (!conversationId || busy) return;
-    setBusy(true); setError("");
-    try {
-      const locationResponse = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/location`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ serviceAddressRef: `${method}:${district}`, district }) });
-      const locationBody = await locationResponse.json();
-      if (!locationResponse.ok) throw new Error(locationBody.error?.message ?? "服务地点没有保存");
-      const response = await fetch(`/api/agent/interactions/${encodeURIComponent(interaction.id)}/respond`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "accept", result: { method, district, source: "location-card" }, idempotencyKey: `${interaction.id}:location:${method}:${district}` }) });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error?.message ?? "地点确认没有保存");
-      setInteractions((current) => current.filter((item) => item.id !== interaction.id));
-      if (orderId) await refreshOrder(orderId);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "地点确认没有保存"); }
-    finally { setBusy(false); }
-  };
-  const saveConversationLocation = async (district: string, method: "saved" | "browser" | "manual") => {
-    if (!conversationId || busy) return;
-    setBusy(true); setError("");
-    try {
-      const response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/location`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ serviceAddressRef: `${method}:${district}`, district }) });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error?.message ?? "服务地点没有保存");
-      setCards((current) => current.map((card) => {
-        if (card.kind !== "REQUEST_CONFIRM") return card;
-        const data = card.data;
-        const known = data.known && typeof data.known === "object" && !Array.isArray(data.known) ? data.known as Record<string, unknown> : {};
-        const missingRequired = Array.isArray(data.missingRequired) ? data.missingRequired.filter((field): field is string => typeof field === "string" && field !== "serviceAddressRef") : [];
-        return { ...card, data: { ...data, known: { ...known, district, serviceAddressRef: `${method}:${district}` }, missingRequired, ownerQuestions: [] } };
-      }));
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "服务地点没有保存"); }
-    finally { setBusy(false); }
-  };
-  const useConversationBrowserLocation = () => {
-    if (!navigator.geolocation) { setError("当前浏览器不支持定位，请使用区级预置区域"); return; }
-    setBusy(true); setError("");
-    navigator.geolocation.getCurrentPosition(
-      (position) => { const district = nearestDistrict(position.coords.latitude, position.coords.longitude); setBusy(false); void saveConversationLocation(district, "browser"); },
-      () => { setBusy(false); setError("没有取得浏览器定位，请改用手动确认"); },
-      { enableHighAccuracy: false, timeout: 8_000, maximumAge: 60_000 },
-    );
-  };
-  const useBrowserLocation = (interaction: PendingInteraction) => {
-    if (!navigator.geolocation) { setError("当前浏览器不支持定位，请使用区级预置区域"); return; }
-    setBusy(true); setError("");
-    navigator.geolocation.getCurrentPosition(
-      (position) => { const district = nearestDistrict(position.coords.latitude, position.coords.longitude); setBusy(false); void saveLocation(interaction, district, "browser"); },
-      () => { setBusy(false); setError("没有取得浏览器定位，请改用手动确认"); },
-      { enableHighAccuracy: false, timeout: 8_000, maximumAge: 60_000 },
-    );
-  };
+  useEffect(() => {
+    if (!orderId) return;
+    const refresh = () => { if (document.visibilityState === "visible") void refreshOrder(orderId); };
+    const timer = window.setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  // The order ID determines the subscription lifetime.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orderId]);
   const confirmRequest = async (card: CardData) => {
     if (!conversationId || busy) return;
     setBusy(true); setError("");
@@ -293,6 +227,7 @@ export function ConversationPanel() {
       if (!response.ok) throw new Error(body.error?.message ?? "需求还不能建单");
       const created = body.data.order as { id: string; status: string };
       setOrderId(created.id);
+      await refreshOrder(created.id);
       if (created.status !== "PLAN_REVIEW") throw new Error("需求信息还不完整，请继续在对话中补充后再生成方案");
       const draftResponse = await fetch(`/api/orders/${encodeURIComponent(created.id)}/contract`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "draft" }) });
       const draftBody = await draftResponse.json();
@@ -322,41 +257,53 @@ export function ConversationPanel() {
     await orderAction(`/api/orders/${encodeURIComponent(orderId ?? "")}/contract`, { action: "draft", ...(edit.trim() ? { ownerEdits: edit.trim() } : {}) });
   };
   const rendered = useMemo(() => messages.filter((item) => item.role !== "system"), [messages]);
+  useEffect(() => { messageEndRef.current?.scrollIntoView({ block: "nearest" }); }, [messages, progressSteps]);
   if (status === "loading") return <LoadingState title="正在打开和小栖的对话" />;
   if (status === "error") return <ErrorState title={error || "对话暂时打不开"} />;
   const activeContract = order?.contracts[0];
   const ratedPlan = Boolean(order?.eventsV13.some((event) => event.eventType === "PLAN_RATED"));
   const ratedService = Boolean(order?.eventsV13.some((event) => event.eventType === "SERVICE_RATED"));
   const stars = (kind: "plan" | "service", rated: boolean) => <div className="rating-row" aria-label={kind === "plan" ? "规划评分" : "服务评分"}>{[1, 2, 3, 4, 5].map((score) => <button className="rating-star" key={score} disabled={busy || rated} onClick={() => void rateOrder(kind, score)} aria-label={`${score} 分`}>{rated ? "★" : "☆"}</button>)}</div>;
-  const planCard = order && order.status !== "NEEDS_INFO" && activeContract ? (() => {
-    const tasks = activeContract.content.tasks ?? [];
-    const previous = order.contracts.find((contract) => contract.version === activeContract.version - 1);
-    const previousCodes = new Set((previous?.content.tasks ?? []).map((task) => task.code));
-    return <Card><div className="section-heading"><h2>照护方案 v{activeContract.version}</h2><span className="tag tag-soft">{activeContract.approvalStatus === "ACTIVE" ? "协议已生效" : "AI 草案 · 待主人确认"}</span></div><p className="muted">{activeContract.approvalStatus === "ACTIVE" ? "方案已锁定，接下来匹配合适的宠托师。" : "这是待主人确认的规则/模型草案，确认前不会用于执行。"}</p><div className="stack" style={{ marginTop: 12 }}>{tasks.map((task) => { const personalized = (task.sources ?? []).some((source) => source.kind && source.kind !== "general_guidance"); const added = !previousCodes.has(task.code) && activeContract.version > 1; return <div className={`action-card${personalized || added ? " contract-highlight" : ""}`} key={task.code}><strong>{task.title}{added ? " · 本次新增" : personalized ? " · 个性化" : ""}</strong><span>{task.instruction ?? "按主人确认的安排执行"}</span>{personalized && <small className="muted">来源：{(task.sources ?? []).filter((source) => source.kind !== "general_guidance").slice(0, 2).map((source) => `${source.kind === "pet_profile" ? "档案" : "本次要求"}${source.field ? `·${source.field}` : ""}`).join("、")}</small>}{task.checks?.length ? <small className="muted">核验：{task.checks.map((check) => check.explanation ?? check.capability ?? "客观记录").join("；")}</small> : null}</div>; })}</div>{previous && <details><summary>查看与 v{previous.version} 的差异</summary><p className="muted">高亮项目为本次新增或来自档案/本次要求的个性化条目。</p></details>}<p className="muted">报价：{order.priceCents === null ? "待匹配服务方后计算" : `¥${(order.priceCents / 100).toFixed(2)}`}（后端按距离阶梯计算）</p>{activeContract.approvalStatus !== "ACTIVE" && <div className="quick-actions"><Button onClick={() => void orderAction(`/api/orders/${order.id}/contract`, { action: "approve", contractId: activeContract.id })} disabled={busy}>满意，继续</Button><Button variant="secondary" onClick={() => void replan()} disabled={busy}>重新规划</Button></div>}{activeContract.approvalStatus === "ACTIVE" && order.status === "PLAN_REVIEW" && <Button variant="secondary" onClick={() => void replan()} disabled={busy}>重新规划</Button>}{activeContract.approvalStatus === "ACTIVE" && <><p className="muted">给这次规划打分（每个方案版本一次）</p>{stars("plan", ratedPlan)}</>}</Card>;
-  })() : null;
-  const progressCard = order && ["PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) ? <div className="conversation-message assistant conversation-action-message"><div className="conversation-message-content"><strong>当前进度 · {orderStatusLabels[order.status as keyof typeof orderStatusLabels] ?? order.status}</strong><p className="muted">{order.providerId ? "已进入服务方任务列表" : "正在匹配服务方"}。{order.status === "CONFIRMED" ? "宠托师已接单，等待开始履约。" : ""}</p>{order.status === "PROVIDER_PENDING" && <Link className="text-link" href={`/service?orderId=${encodeURIComponent(order.id)}`}>查看候选服务方</Link>}{order.visitsV13.length > 0 && <Link className="text-link" href={`/sitter/orders/${encodeURIComponent(order.id)}`}>查看任务线</Link>}</div></div> : null;
-  const summaryCard = order && order.status === "COMPLETED" ? <div className="conversation-message assistant conversation-action-message"><div className="conversation-message-content"><strong>服务已完成</strong><p className="muted">报告依据已提交的任务结果、备注和照片生成；宠托师确认后才对主人开放。</p><div className="quick-actions"><Link className="ui-button ui-button-secondary" href={`/orders/${encodeURIComponent(order.id)}#service-report`}>查看完整报告</Link><Button onClick={() => void orderAction(`/api/orders/${encodeURIComponent(order.id)}/rating`, { kind: "service", score: 5 })} disabled={busy || ratedService}>确认验收并评分</Button></div>{stars("service", ratedService)}</div></div> : null;
-  const interactionCards = interactions.map((interaction) => {
-    if (interaction.toolName === "request_location") {
-      return <LocationInteractionCard key={interaction.id} interaction={interaction} busy={busy} onSave={saveLocation} onBrowser={useBrowserLocation} onRespond={respondInteraction} />;
-    }
-    return <div className="conversation-message assistant conversation-action-message" key={interaction.id}><div className="conversation-message-content"><strong>{interaction.toolName === "request_photo" ? "需要补拍证据" : "请确认这一步"}</strong>{Array.isArray(interaction.input.questions) && <div className="stack" style={{ marginTop: 12 }}>{interaction.input.questions.map((question, index) => <p className="muted" key={`${interaction.id}-question-${index}`}>{typeof question === "object" && question && "question" in question ? String((question as { question: unknown }).question) : String(question)}</p>)}</div>}{interaction.toolName === "request_photo" && <p className="muted">请按协议使用站内相机完成采集；无法使用时可选择转人工。</p>}<div className="quick-actions"><Button onClick={() => void respondInteraction(interaction, "accept")} disabled={busy}>同意</Button><Button variant="secondary" onClick={() => void respondInteraction(interaction, "decline")} disabled={busy}>暂不同意</Button></div></div></div>;
-  });
-  const cardMessages = cards.map((card) => {
-    const missing = missingFields(card.data);
-    const isPetDraft = card.kind === "PET_PROFILE_CONFIRM";
-    const isRequestDraft = card.kind === "REQUEST_CONFIRM";
-    const title = isPetDraft ? "我整理了一只宠物档案" : isRequestDraft ? "我整理了这次照护需求" : card.kind;
-    return <div className="conversation-message assistant conversation-action-message" key={card.id}>
-      <div className="conversation-message-content">
-        <strong>{title}</strong>
-        {fields(card.data).map((line) => <p className="muted" key={line}>{line}</p>)}
-        {isRequestDraft && missing.includes("serviceAddressRef") && <div className="conversation-clarification"><strong>还需要确认服务地点</strong><p className="muted">只记录区级地点用于匹配，原始坐标不会显示或写入日志。</p><ConversationLocationPicker busy={busy} onSave={saveConversationLocation} onBrowser={useConversationBrowserLocation} /></div>}
-        {isRequestDraft && missing.length > 0 && <div className="conversation-clarification"><strong>还需要确认</strong><p className="muted">{nextQuestion(card.data) ?? "请在输入框补充标记的信息后再生成方案。"}</p><small>缺少：{missing.map((field) => missingFieldLabels[field] ?? field).join("、")}</small><p className="muted">补充完整后，这里会出现生成规划的按钮。</p></div>}
-        {isPetDraft && <Button variant="secondary" onClick={() => void confirmPet(card)} disabled={busy}>确认这只宠物</Button>}
-        {isRequestDraft && missing.length === 0 && <Button onClick={() => void confirmRequest(card)} disabled={busy}>确认需求并生成规划</Button>}
-      </div>
-    </div>;
-  });
-  return <div className="stack conversation-page"><section className="conversation-shell"><p className="muted">小栖会用对话整理需求，完整后生成一张照护方案。</p><div className="conversation-list" aria-live="polite">{rendered.length ? rendered.map((message) => <div className={`conversation-message ${message.role}`} key={message.id}><span>{message.text}</span></div>) : <p className="muted">例如：我有两只猫，小雪怕生，需要下周一上门喂食。</p>}{progressSteps.length > 0 && <div className={`conversation-message assistant conversation-progress${progressActive ? " is-active" : ""}`} role="status" aria-live="polite"><span>{progressActive ? `小栖正在处理：${progressSteps[progressSteps.length - 1]}` : `本次处理进度：${progressSteps.join("、")}`}</span></div>}</div><div className="conversation-composer"><textarea className="ui-input" rows={1} value={text} onChange={(event) => setText(event.target.value)} placeholder="说说宠物和这次照护需求" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} /><Button onClick={() => void send()} disabled={busy || !text.trim()}>{busy ? "正在整理" : "发送"}</Button></div></section>{error && <div className="conversation-message assistant conversation-error"><span>{error}</span></div>}{orderError && <div className="conversation-message assistant conversation-error"><span>{orderError}</span></div>}{interactionCards}{cardMessages}{order?.status === "NEEDS_INFO" && <div className="conversation-message assistant conversation-error"><span>需求还不完整，请继续在对话中补充服务时间、地点、宠物和预算。</span></div>}{planCard}{progressCard}{summaryCard}</div>;
+  const previousContract = activeContract && order?.contracts.find((contract) => contract.version === activeContract.version - 1);
+  const previousCodes = new Set((previousContract?.content.tasks ?? []).map((task) => task.code));
+  const planCard = order && order.status !== "NEEDS_INFO" && activeContract ? <Card>
+    <div className="section-heading"><h2>照护方案 v{activeContract.version}</h2><span className="tag tag-soft">{activeContract.approvalStatus === "ACTIVE" ? "双方已确认" : activeContract.approvalStatus === "OWNER_CONFIRMED" ? "等待服务方确认" : "草案"}</span></div>
+    <p className="muted">{activeContract.approvalStatus === "ACTIVE" ? "双方已确认，方案已生效。" : "以下内容由 AI 整理，双方确认前不会用于执行。"}</p>
+    <div className="stack" style={{ marginTop: 12 }}>{(activeContract.content.tasks ?? []).map((task) => {
+      const personalized = (task.sources ?? []).some((source) => source.kind && source.kind !== "general_guidance");
+      const added = Boolean(previousContract && !previousCodes.has(task.code));
+      return <div className={`action-card${personalized || added ? " contract-highlight" : ""}`} key={task.code}>
+        <strong>{task.title}{added ? " · 本次新增" : personalized ? " · 个性化" : ""}</strong>
+        <span>{task.instruction ?? "按主人确认的安排执行"}</span>
+        {Boolean(task.evidenceRequirements?.length) && <span>必需证据：{display(task.evidenceRequirements)}</span>}
+        {sourceLines(task.sources).map((line, index) => <span key={index}>来源：{line}</span>)}
+        {Boolean(task.checks?.length) && <small className="muted">核验：{task.checks?.map((check) => check.explanation ?? check.capability ?? "客观记录").join("；")}</small>}
+      </div>;
+    })}</div>
+    {previousContract && <details><summary>查看与 v{previousContract.version} 的差异</summary><p className="muted">高亮项目为本次新增或来自档案、主人要求的个性化条目。</p></details>}
+    {activeContract.content.specialInstructions?.map((item) => <p className="muted" key={item.id}>特殊要求：{item.text}；{sourceLines(item.sources).join("；")}</p>)}
+    {activeContract.content.prohibitions?.map((item) => <p className="muted" key={item.id}>禁忌：{item.text}；{sourceLines(item.sources).join("；")}</p>)}
+    {activeContract.content.omittedTasks?.map((item) => <p className="muted" key={item.code}>已省略任务：{item.code}；{sourceLines(item.sources).join("；")}</p>)}
+    {activeContract.content.conflicts?.map((item) => {
+      const resolved = Boolean(order.contractReview?.conflicts?.find((conflict) => conflict.code === item.code)?.resolved && (order.contractReview.resolutionEventIds?.length ?? 0) >= 2);
+      return <p key={item.code}>{resolved ? "双方已确认" : "待双方确认"}：{resolved ? item.question.replace(/^待双方确认[：:]\s*/, "") : item.question}；{sourceLines(item.sources).join("；")}</p>;
+    })}
+    <p className="muted">报价：{order.priceCents === null ? "待匹配服务方后计算" : `¥${(order.priceCents / 100).toFixed(2)}`}（后端按距离阶梯计算）</p>
+    {order.status === "PLAN_REVIEW" && !order.contractReview?.ownerConfirmed && <Button variant="secondary" onClick={() => void replan()} disabled={busy}>重新规划</Button>}
+    {activeContract.approvalStatus === "ACTIVE" && <><p className="muted">给这次规划打分（每个方案版本一次）</p>{stars("plan", ratedPlan)}</>}
+  </Card> : null;
+  const progressCard = order && ["PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) ? <Card><div className="section-heading"><h2>当前进度</h2><span className="tag tag-soft">{orderStatusLabels[order.status as keyof typeof orderStatusLabels] ?? order.status}</span></div><ol className="steps">{["匹配宠托师", "宠托师已接单", "已出发", "任务进行中", "任务完成"].map((label, index) => { const done = index === 0 ? Boolean(order.providerId) : index === 1 ? ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : index === 2 ? order.eventsV13.some((event) => event.eventType === "PROVIDER_DEPARTED") : index === 3 ? ["IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED"].includes(order.status) : order.status === "COMPLETED"; return <li key={label}><span className={`dot ${done ? "done" : ""}`}>{done ? "✓" : ""}</span><span>{label}{index === 0 && order.providerId ? " · 已进入服务方任务列表" : ""}</span></li>; })}</ol>{order.status === "PROVIDER_PENDING" && <a className="text-link" href="#contract-review">查看报价与服务方</a>}{order.status === "CONFIRMED" && <p className="muted">宠托师已接单，等待开始履约。</p>}{order.visitsV13.length > 0 && <Link className="text-link" href={`/orders/${encodeURIComponent(order.id)}`}>查看任务线</Link>}</Card> : null;
+  const summaryCard = order && order.status === "COMPLETED" ? <Card><div className="section-heading"><h2>服务完成摘要</h2><span className="tag tag-soft">已完成</span></div><p className="muted">报告依据已提交的任务结果、备注和照片生成；宠托师确认后才对主人开放。</p><div className="quick-actions"><Link className="ui-button ui-button-secondary" href={`/orders/${encodeURIComponent(order.id)}#service-report`}>查看完整报告</Link></div>{stars("service", ratedService)}</Card> : null;
+  const interactionCards = interactions.map((interaction) => <Card key={interaction.id}><div className="section-heading"><h2>{interaction.toolName === "request_location" ? "确认服务地点" : interaction.toolName === "request_photo" ? "需要补拍证据" : "请确认这一步"}</h2><span className="tag tag-soft">待你回应</span></div>
+    {interaction.toolName === "request_location" ? <><p className="muted">请从地址簿选用已保存的地址；详细地址不会进入模型上下文。</p>{conversationId && <Link className="ui-button ui-button-secondary" href={`/addresses?conversationId=${encodeURIComponent(conversationId)}`}>选择服务地址 →</Link>}</> : <p className="muted">{typeof interaction.input.instruction === "string" ? interaction.input.instruction : "请核对本次请求。"}</p>}
+    <div className="quick-actions"><Button disabled={busy} onClick={() => void respondInteraction(interaction, "accept")}>{interaction.toolName === "request_location" ? "已选地址，继续" : "同意"}</Button><Button variant="secondary" disabled={busy} onClick={() => void respondInteraction(interaction, "decline")}>暂不同意</Button></div>
+  </Card>);
+  return <section className="conversation-shell" aria-label="对话">
+    <div className="conversation-list" aria-live="polite">
+      <p className="muted">{modelStatus}；小栖只整理草稿，不会替你确认。</p>
+      {rendered.length ? rendered.map((message) => <div className={`conversation-message ${message.role}`} key={message.id}><span>{message.text}{(message.replyMode || message.mode) && <small className="conversation-mode">{message.replyMode === "real" ? `本次：模型生成回复${message.mode === "fake" ? "；资料提取：规则回退" : ""}` : message.replyMode === "fake" && message.mode === "real" ? "本次：规则回复，模型参与解析" : message.mode === "real" ? "本次：模型参与解析" : "本次：fake/规则"}</small>}</span></div>) : <p className="muted">例如：我有两只猫，小雪怕生，需要下周一上门喂食。</p>}{progressSteps.length > 0 && <div className={`conversation-progress${progressActive ? " is-active" : ""}`} role="status" aria-live="polite"><strong>{progressActive ? "小栖正在处理" : "本次处理进度"}</strong><ol>{progressSteps.map((step, index) => <li key={`${step}-${index}`}><span>{progressActive && index === progressSteps.length - 1 ? "…" : "✓"}</span>{step}</li>)}</ol></div>}<div ref={messageEndRef} />
+      {error && <StatusCard type="error" title="这一步没有完成" description={error} />}{pending && <p className="muted">请先重试未送达的消息；你新输入的文字会保留。</p>}{pending && <Button variant="secondary" disabled={busy} onClick={() => void send(pending)}>重试未送达的消息</Button>}{orderError && <><StatusCard type="error" title="订单状态暂时打不开" description={orderError} />{orderId && <Button variant="secondary" onClick={() => void refreshOrder(orderId)}>重新加载订单</Button>}</>}{interactionCards}{cards.filter((card) => card.kind !== "REQUEST_CONFIRM" || !orderId || order?.status === "NEEDS_INFO").map((card) => <Card key={card.id}><div className="section-heading"><h2>{card.kind === "PET_PROFILE_CONFIRM" ? "宠物档案草稿" : card.kind === "REQUEST_CONFIRM" ? "照护方案" : card.kind}</h2><span className="tag tag-soft">{card.kind === "REQUEST_CONFIRM" ? (Array.isArray(card.data.missingRequired) && card.data.missingRequired.length ? "待补充" : "待确认") : card.mode === "fake" ? "规则草稿" : card.mode === "real" ? "模型草稿" : "草稿"}</span></div><div className="stack" style={{ marginTop: 12 }}>{draftDetails(card)}</div>{card.kind === "PET_PROFILE_CONFIRM" && <Button variant="secondary" onClick={() => void confirmPet(card)} disabled={busy}>确认这只宠物</Button>}{card.kind === "REQUEST_CONFIRM" && <><p className="muted">信息整理：{card.mode === "real" ? "模型" : "规则"}；价格与协议仍需双方确认。</p>{conversationId && <Link className="ui-button ui-button-secondary" href={`/addresses?conversationId=${encodeURIComponent(conversationId)}`}>选择或更换服务地址 →</Link>}{missingFields(card.data).length > 0 ? <div className="conversation-clarification"><strong>还需要确认</strong><p className="muted">{Array.isArray(card.data.ownerQuestions) && card.data.ownerQuestions.length ? String(card.data.ownerQuestions[0]) : "请在对话中补充缺少的信息。"}</p><small>缺少：{missingFields(card.data).map((field) => labels[field] ?? field).join("、")}</small></div> : <Button onClick={() => void confirmRequest(card)} disabled={busy}>确认需求并建单</Button>}</>}</Card>)}{order?.status === "NEEDS_INFO" && <Card><StatusCard type="loading" title="还需要补充需求" description="请回到对话补充服务时间、地点、宠物和预算，确认后才能生成方案。" /></Card>}{order?.status === "PLAN_REVIEW" && !activeContract && <Card><p>照护方案尚未生成。</p><Button disabled={busy} onClick={() => void orderAction(`/api/orders/${encodeURIComponent(order.id)}/contract`, { action: "draft" })}>重试生成方案</Button></Card>}{planCard}{order?.contractReview && ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status) && <div id="contract-review">{order.status === "PLAN_REVIEW" && conversationId && !order.contractReview.ownerConfirmed && <Card><h2>本次服务地址</h2><p className="muted">{order.serviceAddress ? `${order.serviceAddress.label} · ${order.serviceAddress.city}${order.serviceAddress.district}${order.serviceAddress.detail}` : "尚未选择保存的详细地址；候选距离目前按区中心估算。"}</p><Link className="text-link" href={`/addresses?conversationId=${encodeURIComponent(conversationId)}`}>选择或更换服务地址 →</Link></Card>}<ContractReview key={order.id} id={order.id} status={order.status} role="owner" review={order.contractReview} refresh={() => refreshOrder(order.id)} /></div>}{progressCard}{summaryCard}
+    </div>
+    <div className="conversation-composer"><textarea className="ui-input" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="说说宠物和这次照护需求" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} /><Button onClick={() => void send()} disabled={busy || !text.trim() || Boolean(pending && pending.message !== text.trim())}>{busy ? "正在整理" : "发送"}</Button></div>
+  </section>;
 }

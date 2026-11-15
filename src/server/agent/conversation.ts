@@ -6,6 +6,7 @@ import {
   type ConversationStreamEvent, type PetConversationDraft, type RequestConversationDraft,
 } from "@/lib/contracts";
 import { extractConversation } from "@/server/ai/conversation-extractor";
+import { generateConversationReply } from "@/server/ai/conversation-reply";
 import type { LlmAdapter } from "@/server/ai/llm";
 import type { AgentExecutionStore } from "./execution-store";
 import { redactAgentText, type AgentToolHandler } from "./coordinator";
@@ -56,6 +57,29 @@ function createStreamQueue<T>() {
 function missingPetFields(draft: PetConversationDraft): string[] {
   return Object.keys(petQuestions).filter((key) => !draft.fields[key as keyof typeof petQuestions]);
 }
+function replyForTurn(input: {
+  message: string;
+  petDraftCount: number;
+  hasRequest: boolean;
+  existingPetCount: number;
+  question?: string;
+  hasHealthNote: boolean;
+  unsupportedService: boolean;
+}): string {
+  if (input.unsupportedService) return "目前只支持猫咪上门基础照护，暂不支持遛狗等其他服务。";
+  const greeting = /^(?:你好|您好|嗨|hello|hi)[！!。,.，\s]*$/i.test(input.message.trim());
+  let opening: string;
+  if (greeting && input.petDraftCount === 0) opening = "你好，我可以帮你整理猫咪档案和上门照护需求。";
+  else if (input.petDraftCount > 0 && input.hasRequest) opening = `我把你提到的 ${input.petDraftCount} 只宠物分别整理成待确认草稿，也整理了这次上门照护需求。确认宠物卡片前不会新增档案。`;
+  else if (input.petDraftCount > 0) opening = `我把你提到的 ${input.petDraftCount} 只宠物分别整理成待确认草稿。确认卡片后才会保存档案。`;
+  else if (input.hasRequest) opening = "这次上门照护需求已整理为待确认草稿；价格和协议还需要确认，请与服务方明确约定。";
+  else opening = input.existingPetCount > 0 ? "我可以继续帮你整理这些猫咪的上门照护需求。" : "我可以先帮你建立猫咪档案，再整理上门照护需求。";
+  const healthNote = input.hasHealthNote ? "健康信息只记录你的原话，不提供诊断或用药建议。" : "";
+  const next = input.question ?? (input.petDraftCount || input.hasRequest
+    ? "请核对并逐张确认已提供的信息。"
+    : input.existingPetCount ? "请告诉我这次要照护哪只猫、希望何时上门。" : "请先告诉我猫咪的名字。");
+  return `${opening}${healthNote}${next}`;
+}
 export function requestMissingFields(known: RequestConversationDraft["known"]): string[] {
   const missing = Object.keys(requestQuestions).filter((key) => key !== "durationMinutes" && (key !== "foodLocationRef" || known.feedingAmountG !== undefined) && known[key as keyof typeof known] === undefined);
   if (known.durationMinutes === undefined && known.preferredEnd === undefined) missing.push("durationMinutes");
@@ -91,7 +115,8 @@ export function createConversationService(options: {
       reportProgress?.("正在理解你这次描述");
       const state = await readOwned(input.conversationId, actorId);
       reportProgress?.("正在提取照护需求和宠物信息");
-      const active = state.petDrafts.find((draft) => draft.draftId === state.activePetDraftId && !draft.confirmedPetId);
+      const active = state.petDrafts.find((draft) => draft.draftId === state.activePetDraftId && !draft.confirmedPetId)
+        ?? state.petDrafts.find((draft) => !draft.confirmedPetId && draft.missingFields.length > 0);
       const result = extractionResultSchema.parse(await extractConversation({
         message: input.message,
         userId: actorId,
@@ -137,20 +162,33 @@ export function createConversationService(options: {
         if (hasRequest && requestDraft) cards.push({ id: requestDraft.draftId, kind: "REQUEST_CONFIRM", mode: result.mode, requiresConfirmation: true, data: requestDraft });
       }
       let question: string | undefined;
+      let questionTarget: string | undefined;
       let activePetDraftId = state.activePetDraftId;
       if (!result.unsupportedService) {
-        if (hasRequest) question = requestDraft?.ownerQuestions[0];
+        if (hasRequest) {
+          question = requestDraft?.ownerQuestions[0];
+          questionTarget = requestDraft?.missingRequired[0];
+        }
         else {
           const incomplete = changed.find((draft) => draft.missingFields.length) ?? drafts.find((draft) => !draft.confirmedPetId && draft.missingFields.length);
           if (incomplete) {
             activePetDraftId = incomplete.draftId;
+            questionTarget = incomplete.missingFields[0];
             question = `${incomplete.fields.name ? `${incomplete.fields.name}：` : ""}${petQuestions[incomplete.missingFields[0] as keyof typeof petQuestions]}`;
-          } else if (!drafts.length && !state.context.pets.length) question = "你有几只宠物？请先告诉我其中一只的名字。";
+          } else if (!drafts.length && !state.context.pets.length) {
+            question = "请先告诉我其中一只猫的名字。";
+            questionTarget = "name";
+          }
         }
       }
-      const text = result.unsupportedService ? "目前只支持猫咪上门基础照护，暂不支持遛狗等其他服务。"
-        : `${cards.length ? "已整理为待确认草稿，确认卡片前不会保存宠物档案。" : "我会根据你明确提供的信息继续整理。"}${changed.some((draft) => draft.fields.healthNotes) ? "健康信息只记录你的原话，不提供诊断或用药建议。" : ""}${question ? `还需要确认：${question}` : "信息已齐全，请核对并确认这张需求卡，之后我会生成照护方案。"}`;
+      const fallbackText = replyForTurn({ message: input.message, petDraftCount: changed.length, hasRequest,
+        existingPetCount: state.context.pets.length, question,
+        hasHealthNote: changed.some((draft) => Boolean(draft.fields.healthNotes)), unsupportedService: result.unsupportedService });
       const next: ConversationState = { ...state, revision: state.revision + 1, petDrafts: drafts, ...(requestDraft ? { requestDraft } : {}), ...(activePetDraftId ? { activePetDraftId } : {}) };
+      reportProgress?.("正在生成最终回复");
+      const history = await services.readConversationHistory(input.conversationId, actorId, 8).catch(() => []);
+      const reply = await generateConversationReply({ message: input.message, history, state: next,
+        question, questionTarget, unsupportedService: result.unsupportedService, fallbackText, adapter: options.adapter });
       // A saves the conversation and its pre-authorized request draft in one transaction.
       try {
         const parsed = hasRequest && state.requestId && requestDraft
@@ -172,9 +210,9 @@ export function createConversationService(options: {
           // an explicit stage trigger can retry the AI run.
         }
       }
-      reportProgress?.("正在生成最终回复");
       return conversationResponseSchema.parse({ conversationId: input.conversationId, revision: next.revision, mode: result.mode,
-        text: redactAgentText(text), cards, ...(question ? { question } : {}), unsupportedService: result.unsupportedService,
+        replyMode: reply.mode, ...(reply.fallbackReason ? { replyFallbackReason: reply.fallbackReason } : {}),
+        text: redactAgentText(reply.text), cards, ...(reply.question ? { question: reply.question } : {}), unsupportedService: result.unsupportedService,
         ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
       });
     }));

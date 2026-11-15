@@ -1,9 +1,5 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode } from "react";
-
-export function Button({ variant = "primary", className = "", ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "trust" }) {
-  return <button className={`ui-button ui-button-${variant} ${className}`} {...props} />;
-}
-export function Input(props: InputHTMLAttributes<HTMLInputElement>) { return <input className="ui-input" {...props} />; }
+import type { HTMLAttributes, ReactNode } from "react";
+export { Button, Input } from "./controls";
 export function Card({ children, className = "", ...props }: { children: ReactNode; className?: string } & HTMLAttributes<HTMLElement>) { return <section className={`ui-card ${className}`} {...props}>{children}</section>; }
 export function BottomSheet({ children, className = "" }: { children: ReactNode; className?: string }) { return <section className={`ui-sheet ${className}`}>{children}</section>; }
 export function StatusCard({ type, title, description, action }: { type: "loading" | "empty" | "error" | "success"; title: string; description?: string; action?: ReactNode }) { return <div className={`status-card status-${type}`} role={type === "error" ? "alert" : undefined}><strong>{title}</strong>{description && <p>{description}</p>}{action}</div>; }

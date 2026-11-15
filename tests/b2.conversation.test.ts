@@ -3,7 +3,7 @@ import { conversationStateSchema, type ConversationState, type ConversationStrea
 import { createConversationService, createParseRequestTool } from "@/server/agent/conversation";
 import { MemoryConversationDomainServices } from "@/server/agent/conversation-memory";
 import { MemoryAgentExecutionStore } from "@/server/agent/execution-store";
-import { createLlmAdapter } from "@/server/ai/llm";
+import { createLlmAdapter, type LlmAdapter, type LlmRequest } from "@/server/ai/llm";
 
 const twoCats = "我有两只猫：小雪是白色猫，2岁，怕生，每天吃猫粮，不能吃鱼；小墨是黑色猫，3岁，温顺，每天吃鸡肉，不能吃牛奶。";
 function fixture(overrides: Partial<ConversationState> = {}) {
@@ -17,10 +17,44 @@ function fixture(overrides: Partial<ConversationState> = {}) {
 }
 const turn = (message: string, messageId = "message-1") => ({ conversationId: "conversation-1", messageId, message });
 describe("B2 conversation and explicit draft confirmation through domain ports", () => {
+  it("uses a model reply with recent context while keeping pet creation behind the card click", async () => {
+    const f = fixture();
+    f.services.setConversationHistory("conversation-1", "owner-1", [{ role: "user", text: "我想先给小雨建档。" }]);
+    const requests: LlmRequest[] = [];
+    const adapter: LlmAdapter = { mode: "real", provider: "deepseek", model: "synthetic", supportsImages: false,
+      async complete(request) {
+        requests.push(request);
+        if (String(request.messages[0]?.content).includes("只做猫咪建档")) throw new Error("synthetic extraction failure");
+        return { mode: "real", provider: "deepseek", model: "synthetic", supportsImages: false,
+          content: JSON.stringify({ reply: "我记得你想先给小雨建档，这次先整理成草稿。", followUp: "小雨是什么毛色？", target: "color" }), toolCalls: [], finishReason: "stop" };
+      },
+      async *stream() { throw new Error("not used"); },
+    };
+    const service = createConversationService({ services: f.services, store: new MemoryAgentExecutionStore(), adapter });
+    const response = await service.respond(turn("我有一只猫叫小雨。"), "owner-1");
+    expect(response).toMatchObject({ mode: "fake", replyMode: "real", question: "小雨是什么毛色？" });
+    expect(response.text).toContain("我记得你想先给小雨建档");
+    expect(JSON.stringify(requests.at(-1))).toContain("我想先给小雨建档");
+    expect(response.cards).toHaveLength(1);
+    expect(f.services.createdPets.size).toBe(0);
+    const card = response.cards[0];
+    if (card.kind !== "PET_PROFILE_CONFIRM") throw new Error("Expected pet confirmation card");
+    await service.confirmPet({ conversationId: "conversation-1", draftId: card.data.draftId, draftRevision: card.data.revision }, "owner-1");
+    expect(f.services.createdPets.size).toBe(1);
+  });
+  it("answers a greeting with a concrete next step instead of repeating a generic confirmation", async () => {
+    const f = fixture();
+    const response = await f.service.respond(turn("你好"), "owner-1");
+    expect(response.text).toContain("你好，我可以帮你整理猫咪档案和上门照护需求");
+    expect(response.text).toContain("其中一只猫的名字");
+    expect(response.cards).toEqual([]);
+    expect(response.mode).toBe("fake");
+  });
   it("returns two separate pet cards without writing pets, then confirms only one", async () => {
     const f = fixture(); const response = await f.service.respond(turn(twoCats), "owner-1");
     const pets = response.cards.filter((card) => card.kind === "PET_PROFILE_CONFIRM");
     expect(pets).toHaveLength(2); expect(pets.map((card) => card.data.fields.name)).toEqual(["小雪", "小墨"]);
+    expect(response.text).toContain("2 只宠物分别整理成待确认草稿");
     expect(f.services.createdPets.size).toBe(0);
     const input = { conversationId: "conversation-1", draftId: pets[0].data.draftId, draftRevision: pets[0].data.revision };
     await f.service.confirmPet(input, "owner-1");

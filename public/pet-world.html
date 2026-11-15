@@ -1,0 +1,2269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>山海同栖 · 宠物可信照护手账小程序</title>
+  <!-- 引入 Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- 引入温馨手写感与圆润中文字体 -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+
+  <style>
+    /* ================= 设计令牌与全局质感 ================= */
+    :root {
+      /* 纸面与墨色 */
+      --bg-paper: #FFF9F3;
+      --bg-cream: #FFFDF9;
+      --text-cocoa: #3E2C21;
+      --text-warm: #5A4638;
+      --text-light: #A08B7E;
+      --line-soft: #E7D8C6;
+
+      /* 主色：珊瑚橙（一点点更暖、更通透） */
+      --primary-coral: #F0714F;
+      --primary-coral-dark: #D25638;
+      --primary-coral-light: #FFA07E;
+
+      /* 辅色：暖杏 / 奶油 */
+      --secondary-apricot: #FFEBD6;
+      --secondary-apricot-deep: #FFDCC0;
+
+      /* 点缀色：雾蓝 / 薄荷 / 薰衣草 / 玫瑰 / 抹茶 / 蜂蜜 */
+      --accent-mist: #8FBEDF;
+      --accent-mist-dark: #5C8CAE;
+      --accent-mint: #9FD8C6;
+      --accent-lilac: #C9BAEC;
+      --accent-rose: #F9A9BA;
+      --success-matcha: #ACD4A5;
+      --warn-honey: #FFC46E;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", sans-serif;
+      color: var(--text-cocoa);
+      /* 外层手账桌面：四色柔光 + 牛皮纸网格 */
+      background-color: #F6EDE1;
+      background-image:
+        radial-gradient(circle at 10% 14%, rgba(255, 186, 140, 0.42), transparent 44%),
+        radial-gradient(circle at 90% 8%, rgba(150, 202, 236, 0.40), transparent 46%),
+        radial-gradient(circle at 82% 90%, rgba(168, 224, 196, 0.36), transparent 46%),
+        radial-gradient(circle at 14% 88%, rgba(250, 178, 200, 0.32), transparent 46%),
+        radial-gradient(#DCC9B4 1px, transparent 1px),
+        linear-gradient(to right, rgba(186, 164, 140, 0.09) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(186, 164, 140, 0.09) 1px, transparent 1px);
+      background-size: auto, auto, auto, auto, 22px 22px, 44px 44px, 44px 44px;
+      background-attachment: fixed;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* 手写感标题字体 */
+    .font-hand {
+      font-family: 'ZCOOL KuaiLe', 'Ma Shan Zheng', cursive, sans-serif;
+      letter-spacing: 0.03em;
+    }
+
+    .font-note {
+      font-family: 'Ma Shan Zheng', 'ZCOOL KuaiLe', cursive, sans-serif;
+    }
+
+    /* 375x812 移动端视口容器 —— 更像一本被灯光打亮的手账本 */
+    .phone-frame {
+      width: 375px;
+      height: 812px;
+      max-width: 100vw;
+      max-height: 100vh;
+      background-color: var(--bg-paper);
+      background-image:
+        radial-gradient(120% 60% at 50% -10%, #FFFFFF 0%, rgba(255, 249, 243, 0) 60%);
+      position: relative;
+      overflow: hidden;
+      border-radius: 42px;
+      border: 6px solid #4A382C;
+      box-shadow:
+        0 32px 70px -18px rgba(59, 43, 33, 0.34),
+        0 10px 26px -10px rgba(59, 43, 33, 0.18),
+        inset 0 0 0 2px #FFFDFB,
+        inset 0 0 26px rgba(190, 160, 132, 0.16);
+      display: flex;
+      flex-direction: column;
+      isolation: isolate;
+    }
+
+    /* 顶部一条七彩纸胶带细线 */
+    .phone-frame::before {
+      content: "";
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 3.5px;
+      z-index: 45;
+      opacity: 0.9;
+      background: linear-gradient(90deg,
+        #F0714F 0%, #FFA06A 16%, #FFC46E 32%, #ACD4A5 50%,
+        #9FD8C6 62%, #8FBEDF 78%, #C9BAEC 90%, #F9A9BA 100%);
+    }
+
+    /* 页面内柔和多彩环境光（营造温度） */
+    #app-frame::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      background:
+        radial-gradient(130px 130px at 92% 9%, rgba(255, 198, 158, 0.46), transparent 72%),
+        radial-gradient(150px 150px at 3% 26%, rgba(168, 208, 240, 0.34), transparent 74%),
+        radial-gradient(170px 170px at 96% 62%, rgba(186, 232, 208, 0.32), transparent 74%),
+        radial-gradient(150px 150px at 4% 94%, rgba(250, 186, 205, 0.30), transparent 74%);
+    }
+
+    @media (max-width: 420px) {
+      .phone-frame {
+        width: 100vw;
+        height: 100vh;
+        border-radius: 0;
+        border: none;
+      }
+      .desktop-hint {
+        display: none !important;
+      }
+    }
+
+    /* 奶油纸肌理滤镜叠层 */
+    .paper-grain {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      z-index: 40;
+      opacity: 0.30;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)' opacity='0.14'/%3E%3C/svg%3E");
+    }
+
+    /* ================= 手账便签纸卡片 ================= */
+    .scrap-card {
+      background-color: #FFFDFA;
+      background-image: linear-gradient(158deg, #FFFFFF 0%, #FFFAF4 46%, #FFF4E9 100%);
+      border: 1px solid rgba(199, 172, 146, 0.42);
+      border-radius: 16px 18px 15px 17px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        2px 3px 0 rgba(196, 165, 136, 0.13),
+        0 10px 22px -12px rgba(122, 88, 66, 0.26);
+      position: relative;
+      transition: transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
+                  box-shadow 0.25s ease;
+    }
+
+    .scrap-card:hover {
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        2px 4px 0 rgba(196, 165, 136, 0.15),
+        0 16px 30px -14px rgba(122, 88, 66, 0.32);
+    }
+
+    .scrap-card:active {
+      transform: scale(0.985);
+    }
+
+    /* 暖杏便签底 */
+    .scrap-card-apricot {
+      background-color: var(--secondary-apricot);
+      background-image:
+        radial-gradient(circle at 12% 18%, rgba(255, 255, 255, 0.75), transparent 46%),
+        linear-gradient(162deg, #FFF1E0 0%, #FFE8D2 52%, #FFDDC4 100%);
+      border: 1px solid rgba(199, 172, 146, 0.42);
+      border-radius: 17px 14px 18px 15px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.8),
+        2px 3px 0 rgba(196, 165, 136, 0.14),
+        0 10px 20px -12px rgba(210, 150, 100, 0.32);
+    }
+
+    /* 牛皮纸档案底 */
+    .scrap-card-kraft {
+      background-color: #F5E5D0;
+      background-image:
+        repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.28) 0 1px, transparent 1px 5px),
+        linear-gradient(164deg, #F8EADA 0%, #F2DFC6 55%, #ECD6B8 100%);
+      border: 1px solid rgba(160, 126, 96, 0.42);
+      border-radius: 14px 18px 16px 14px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.65),
+        3px 4px 0 rgba(170, 134, 100, 0.16),
+        0 12px 24px -14px rgba(140, 100, 70, 0.34);
+    }
+
+    /* 缝纫机虚线分隔 */
+    .stitch-divider {
+      border: none;
+      border-top: 1.5px dashed rgba(168, 142, 122, 0.5);
+      margin: 12px 0;
+    }
+
+    /* 半透明和纸胶带 */
+    .washi-tape-blue {
+      position: absolute;
+      width: 68px;
+      height: 18px;
+      background:
+        repeating-linear-gradient(45deg,
+          rgba(143, 190, 223, 0.72), rgba(143, 190, 223, 0.72) 6px,
+          rgba(190, 222, 246, 0.72) 6px, rgba(190, 222, 246, 0.72) 12px),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.45), rgba(255, 255, 255, 0));
+      border-left: 1px dashed rgba(255, 255, 255, 0.7);
+      border-right: 1px dashed rgba(255, 255, 255, 0.7);
+      box-shadow: 0 1px 3px rgba(59, 43, 33, 0.12);
+      z-index: 10;
+    }
+
+    .washi-tape-apricot {
+      position: absolute;
+      width: 56px;
+      height: 16px;
+      background:
+        repeating-linear-gradient(45deg,
+          rgba(255, 196, 110, 0.66), rgba(255, 196, 110, 0.66) 5px,
+          rgba(255, 224, 178, 0.66) 5px, rgba(255, 224, 178, 0.66) 10px);
+      border-left: 1px dashed rgba(255, 255, 255, 0.8);
+      border-right: 1px dashed rgba(255, 255, 255, 0.8);
+      box-shadow: 0 1px 3px rgba(59, 43, 33, 0.1);
+      z-index: 10;
+    }
+
+    /* 圆形邮戳 */
+    .postmark-stamp {
+      border: 1.6px solid rgba(240, 113, 79, 0.7);
+      color: rgba(226, 96, 66, 0.92);
+      background:
+        radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.6) 40%, transparent 70%);
+      border-radius: 9999px;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      transform: rotate(-8deg);
+      box-shadow:
+        inset 0 0 0 1.4px rgba(240, 113, 79, 0.28),
+        inset 0 0 0 4px rgba(255, 255, 255, 0.35);
+      user-select: none;
+      letter-spacing: 0.02em;
+    }
+
+    /* 拍立得照片相框 */
+    .polaroid-frame {
+      background: linear-gradient(180deg, #FFFFFF, #FFFCF7);
+      padding: 6px 6px 20px 6px;
+      border: 1px solid rgba(120, 92, 72, 0.18);
+      box-shadow:
+        0 1px 0 rgba(255, 255, 255, 0.9) inset,
+        2px 4px 10px -2px rgba(59, 43, 33, 0.18);
+      border-radius: 5px;
+    }
+
+    /* 锯齿收据小票边缘 */
+    .receipt-box {
+      background: #FFFDF9;
+      position: relative;
+      border-left: 1px dashed rgba(120, 95, 74, 0.25);
+      border-right: 1px dashed rgba(120, 95, 74, 0.25);
+    }
+    .receipt-box::before,
+    .receipt-box::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      height: 6px;
+      background-size: 12px 6px;
+    }
+    .receipt-box::before {
+      top: -6px;
+      background-image: radial-gradient(circle at 6px 0, transparent 5px, #FFFDF9 5.5px);
+    }
+    .receipt-box::after {
+      bottom: -6px;
+      background-image: radial-gradient(circle at 6px 6px, transparent 5px, #FFFDF9 5.5px);
+    }
+
+    /* 隐藏滚动条但保留滚动功能 */
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+
+    /* 珊瑚橙贴纸大按钮 —— 加一层糖果高光 */
+    .coral-sticker-btn {
+      background-color: var(--primary-coral);
+      background-image: linear-gradient(165deg, #FF936C 0%, #F0714F 48%, #E0613F 100%);
+      color: #FFFDF9;
+      border: 2px solid #FFFDF9;
+      text-shadow: 0 1px 0 rgba(160, 62, 34, 0.28);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        0 3px 0 var(--primary-coral-dark),
+        0 12px 22px -10px rgba(224, 97, 63, 0.62);
+      transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .coral-sticker-btn:active {
+      transform: translateY(2px);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.35),
+        0 1px 0 var(--primary-coral-dark);
+    }
+
+    /* 底部导航：暖白纸 + 顶部七彩细线 */
+    #app-frame > nav {
+      background-image: linear-gradient(180deg, #FFFDFA 0%, #FFF6EC 100%);
+      border-top: 1px dashed rgba(168, 142, 122, 0.55);
+      box-shadow: 0 -8px 20px -12px rgba(122, 88, 66, 0.22);
+    }
+    #app-frame > nav::after {
+      content: "";
+      position: absolute;
+      top: -1px; left: 0; right: 0;
+      height: 2.5px;
+      background: linear-gradient(90deg,
+        rgba(240, 113, 79, 0.55), rgba(255, 196, 110, 0.55),
+        rgba(172, 212, 165, 0.55), rgba(159, 216, 198, 0.55),
+        rgba(143, 190, 223, 0.55), rgba(201, 186, 236, 0.55),
+        rgba(249, 169, 186, 0.55));
+      pointer-events: none;
+    }
+
+    /* Tab 项：激活时上方亮一枚小彩条 */
+    .tab-btn {
+      position: relative;
+      transition: color 0.25s ease, transform 0.2s ease;
+    }
+    .tab-btn.text-\[\#E8674A\]::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 18px;
+      height: 3px;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #F0714F, #FFC46E);
+      box-shadow: 0 2px 6px rgba(240, 113, 79, 0.45);
+    }
+
+    /* ================= 对话流与宠托师推荐（新增） ================= */
+    @keyframes bubbleIn {
+      from { opacity: 0; transform: translateY(8px) scale(0.97); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .chat-msg {
+      animation: bubbleIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    /* 底部对话输入条 */
+    #chat-composer {
+      backdrop-filter: blur(2px);
+    }
+    #chat-composer .composer-shell {
+      background-image: linear-gradient(180deg, #FFFFFF 0%, #FFF8F2 100%);
+      border: 1px solid rgba(199, 172, 146, 0.62);
+      border-radius: 18px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        2px 3px 0 rgba(196, 165, 136, 0.14),
+        0 12px 24px -12px rgba(122, 88, 66, 0.34);
+    }
+    #chat-input::placeholder {
+      color: #B7A294;
+    }
+    .chat-send-btn {
+      background-image: linear-gradient(165deg, #FF936C 0%, #F0714F 55%, #E0613F 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.45),
+        0 2px 0 #D25638,
+        0 8px 14px -8px rgba(224, 97, 63, 0.6);
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+    .chat-send-btn:active {
+      transform: translateY(1.5px);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 1px 0 #D25638;
+    }
+
+    /* 快捷短语 & 筛选条 */
+    .h-scroll-strip::-webkit-scrollbar { display: none; }
+    .h-scroll-strip { -ms-overflow-style: none; scrollbar-width: none; }
+
+    /* 宠托师卡片选中态 */
+    .sitter-card {
+      transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+      cursor: pointer;
+    }
+    .sitter-card:hover { transform: translateY(-2px); }
+    .sitter-card.is-selected {
+      border-color: rgba(240, 113, 79, 0.78) !important;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.95),
+        2px 3px 0 rgba(240, 113, 79, 0.2),
+        0 16px 28px -14px rgba(224, 97, 63, 0.46) !important;
+    }
+
+    /* 小栖对话气泡 */
+    #pet-bubble {
+      background-image: linear-gradient(180deg, #FFFFFF 0%, #FFF7EE 100%);
+      border-color: rgba(107, 79, 58, 0.85) !important;
+      box-shadow:
+        2px 3px 0 rgba(196, 165, 136, 0.22),
+        0 10px 20px -12px rgba(122, 88, 66, 0.35) !important;
+    }
+
+    /* 内容切换的柔和淡入 */
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    #main-content > div {
+      animation: fadeSlideIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    /* 小栖动画 */
+    @keyframes petBreathe {
+      0%, 100% { transform: scaleY(1) translateY(0); }
+      50% { transform: scaleY(1.04) translateY(-1.5px); }
+    }
+    @keyframes tailWag {
+      0%, 100% { transform: rotate(-6deg); }
+      50% { transform: rotate(12deg); }
+    }
+    @keyframes popIn {
+      0% { transform: scale(0.7) translateY(6px); opacity: 0; }
+      100% { transform: scale(1) translateY(0); opacity: 1; }
+    }
+    @keyframes stampSlam {
+      0% { transform: scale(2.2) rotate(-18deg); opacity: 0; }
+      70% { transform: scale(0.92) rotate(-6deg); opacity: 1; }
+      100% { transform: scale(1) rotate(-8deg); opacity: 1; }
+    }
+    @keyframes floatHeart {
+      0% { transform: translateY(0) scale(0.6); opacity: 0; }
+      30% { opacity: 1; }
+      100% { transform: translateY(-28px) scale(1.1); opacity: 0; }
+    }
+
+    .pet-breathe {
+      transform-origin: bottom center;
+      animation: petBreathe 2.4s ease-in-out infinite;
+    }
+    .pet-tail {
+      transform-origin: 62px 58px;
+      animation: tailWag 2s ease-in-out infinite;
+    }
+    .bubble-pop {
+      animation: popIn 0.35s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+    }
+    .stamp-anim {
+      animation: stampSlam 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .heart-float {
+      animation: floatHeart 1.2s ease-out forwards;
+    }
+
+    /* ================= 双身份：身份切换 & 宠托师工作台 ================= */
+    .role-switch{
+      width:20px; height:20px; padding:0; border-radius:50%;
+      border:1.2px solid rgba(107,79,58,.5); background:#FFFDF9; color:#6B4F3A;
+      display:inline-flex; align-items:center; justify-content:center;
+      font-size:10px; font-weight:700; line-height:1; cursor:pointer;
+      box-shadow:1px 1px 0 rgba(196,165,136,.3);
+      transition:transform .18s cubic-bezier(.34,1.56,.64,1);
+    }
+    .role-switch:active{transform:scale(.9)}
+    .role-pill{
+      font-size:9px; font-weight:700; padding:1px 6px; border-radius:99px;
+      border:1px solid rgba(154,133,120,.4); background:#FDEBDA; color:#6B4F3A;
+    }
+
+    /* 宠托师模式：整体换成雾蓝工作台调 */
+    body[data-role="sitter"] #app-frame{
+      background-color:#F6FAFD;
+      background-image:radial-gradient(120% 60% at 50% -10%, #FFFFFF 0%, rgba(246,250,253,0) 60%);
+    }
+    body[data-role="sitter"] #app-frame::after{
+      background:
+        radial-gradient(140px 140px at 92% 8%, rgba(143,190,223,.38), transparent 72%),
+        radial-gradient(150px 150px at 3% 32%, rgba(159,216,198,.26), transparent 74%),
+        radial-gradient(150px 150px at 95% 82%, rgba(201,186,236,.26), transparent 74%);
+    }
+    body[data-role="sitter"] #app-nav{background-image:linear-gradient(180deg,#FFFDFA,#EFF7FC)}
+    body[data-role="sitter"] .tab-btn.text-\[\#E8674A\]{color:#5C87A8}
+    body[data-role="sitter"] .tab-btn.text-\[\#E8674A\]::before{
+      background:linear-gradient(90deg,#8FBEDF,#9FD8C6);
+      box-shadow:0 2px 6px rgba(92,135,168,.45);
+    }
+    body[data-role="sitter"] .postmark-stamp{
+      border-color:rgba(92,135,168,.62); color:rgba(74,116,146,.92);
+      box-shadow:inset 0 0 0 1.4px rgba(143,190,223,.32), inset 0 0 0 4px rgba(255,255,255,.35);
+    }
+
+    /* 宠托师身份卡（雾蓝纸） */
+    .role-card{
+      background-image:
+        radial-gradient(circle at 12% 16%, rgba(255,255,255,.85), transparent 46%),
+        linear-gradient(158deg,#F5FBFF 0%,#E9F4FC 55%,#DDEEF9 100%);
+      border:1px solid rgba(140,180,210,.5);
+      border-radius:17px 15px 18px 16px;
+      box-shadow:
+        inset 0 1px 0 rgba(255,255,255,.95),
+        2px 3px 0 rgba(150,185,210,.2),
+        0 12px 24px -14px rgba(92,135,168,.34);
+    }
+
+    /* 表单字段 */
+    .field{
+      width:100%; padding:9px 11px; font-size:12px; color:#3E2C21; font-family:inherit;
+      background:#FFFDF9; border:1.5px solid rgba(199,172,146,.62); border-radius:11px; outline:none;
+      box-shadow:inset 0 1px 0 #fff; transition:border-color .18s, box-shadow .18s;
+    }
+    .field::placeholder{color:#B7A294}
+    .field:focus{border-color:#8FBEDF; box-shadow:0 0 0 3px rgba(143,190,223,.2)}
+
+    /* 任务线步骤圆点 */
+    .step-dot{
+      width:22px; height:22px; flex:0 0 22px; border-radius:50%;
+      border:1.5px solid rgba(107,79,58,.45); background:#FFFDF9; color:#B7A294;
+      display:flex; align-items:center; justify-content:center;
+      font-size:10px; font-weight:800;
+    }
+    .step-dot.done{background-image:linear-gradient(160deg,#ACD4A5,#93C48C); border-color:#6E9466; color:#2F4A2A}
+    .step-dot.need{background-image:linear-gradient(160deg,#FFD79B,#FFC46E); border-color:#D89B3F; color:#5A4319}
+
+    /* 评分星 */
+    .score-star{
+      border:0; background:none; padding:0 2px; cursor:pointer;
+      font-size:23px; line-height:1; color:#E6D7C8; text-shadow:0 1px 0 #fff;
+      transition:transform .15s cubic-bezier(.34,1.56,.64,1), color .15s;
+    }
+    .score-star.on{color:#FFC46E; text-shadow:0 1px 0 #DE9A33, 0 3px 8px rgba(255,196,110,.55)}
+    .score-star:active{transform:scale(1.16)}
+
+    /* 无障碍：尊重系统减弱动效设置 */
+    @media (prefers-reduced-motion: reduce) {
+      * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- 桌面端外围提示栏 -->
+  <div class="desktop-hint mb-3 flex items-center gap-3 text-xs text-[#6B4F3A] bg-[#FFF8F1]/85 px-4 py-1.5 rounded-full border border-[#D8C7B4] shadow-sm">
+    <span class="font-hand text-sm text-[#E8674A]">🐾 山海同栖</span>
+    <span>·</span>
+    <span>可交互手账风小程序原型（点击底部「小栖」或卡片体验完整流程）</span>
+  </div>
+
+  <!-- 375×812 移动端主视口 -->
+  <div class="phone-frame" id="app-frame">
+    <!-- 纸张肌理叠层 -->
+    <div class="paper-grain"></div>
+
+    <!-- 顶部状态栏模拟 (iOS 风格) -->
+    <div class="h-7 px-5 pt-1.5 flex items-center justify-between text-[11px] font-semibold text-[#5A4638] z-20 shrink-0 select-none">
+      <div class="flex items-center gap-1.5">
+        <span>09:41</span>
+        <span id="role-pill" class="role-pill">主人</span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <span>5G</span>
+        <div class="w-5 h-2.5 border border-[#5A4638] rounded-[3px] p-[1px] flex items-center">
+          <div class="w-3.5 h-full bg-[#5A4638] rounded-[1px]"></div>
+        </div>
+        <button class="role-switch" onclick="toggleRole()" title="切换身份（主人 / 宠托师）" aria-label="切换身份">⇄</button>
+      </div>
+    </div>
+
+    <!-- 页面主内容滚动区 -->
+    <main id="main-content" class="flex-1 overflow-y-auto no-scrollbar px-4 pt-1 pb-28 relative z-10">
+      <!-- 动态渲染当前页面视图 -->
+    </main>
+
+    <!-- 底部悬浮：AI 宠物伙伴「小栖 / 阿浪」互动区 -->
+    <div id="pet-companion-dock" class="absolute bottom-[68px] left-3 right-3 z-30 pointer-events-none flex items-end justify-between px-1">
+      <!-- 左侧/中部对话气泡 -->
+      <div id="pet-bubble" onclick="handlePetTap()" class="pointer-events-auto cursor-pointer max-w-[235px] bg-[#FFFDF9] border-[1.5px] border-[#6B4F3A] rounded-2xl rounded-br-sm px-3 py-1.5 shadow-[2px_3px_0px_rgba(90,70,56,0.12)] mb-2 ml-2 bubble-pop transition-transform hover:scale-[1.02]">
+        <div class="flex items-center gap-1 mb-0.5">
+          <span id="pet-name-tag" class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#8FB8D8]/30 text-[#3B2B21]">小栖 · 照护管家</span>
+          <span class="text-[10px] text-[#9A8578]">点我互动</span>
+        </div>
+        <p id="pet-bubble-text" class="text-xs text-[#3B2B21] leading-snug font-medium">我盯着呢，你去忙~</p>
+      </div>
+
+      <!-- 右侧小栖/阿浪 SVG 角色 -->
+      <div id="pet-avatar-btn" onclick="handlePetTap()" class="pointer-events-auto cursor-pointer relative w-[76px] h-[72px] flex items-end justify-center select-none group" title="戳一戳小栖">
+        <!-- 爱心飘出容器 -->
+        <div id="pet-hearts-layer" class="absolute -top-4 left-2 right-2 h-8 pointer-events-none"></div>
+        <!-- 宠物 SVG 容器 -->
+        <div id="pet-svg-container" class="w-full h-full pet-breathe"></div>
+      </div>
+    </div>
+
+    <!-- 底部手账风 Tab 导航栏 -->
+    <nav id="app-nav" class="h-[72px] bg-[#FFFDF9] border-t border-dashed border-[#9A8578]/50 px-2 pb-2 pt-1 flex items-center justify-around relative z-20 shrink-0 shadow-[0_-4px_12px_rgba(59,43,33,0.04)]">
+      <!-- 1. 首页 -->
+      <button onclick="navigateTo('home')" data-tab="home" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#3B2B21] transition-transform active:scale-90">
+        <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="14" cy="18" rx="5.5" ry="4.5" fill="currentColor" fill-opacity="0.15"/>
+          <circle cx="7.5" cy="12" r="2.2"/>
+          <circle cx="11.8" cy="8.5" r="2.2"/>
+          <circle cx="16.5" cy="8.5" r="2.2"/>
+          <circle cx="20.5" cy="12" r="2.2"/>
+        </svg>
+        <span class="text-[11px] font-bold">首页</span>
+      </button>
+
+      <!-- 2. 服务（订单进度） -->
+      <button onclick="navigateTo('progress')" data-tab="progress" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90 relative">
+        <span id="service-dot" class="absolute top-1 right-3 w-2 h-2 rounded-full bg-[#E8674A]"></span>
+        <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="7" width="20" height="14" rx="3"/>
+          <path d="M5 9l9 6 9-6"/>
+        </svg>
+        <span class="text-[11px] font-medium">服务</span>
+      </button>
+
+      <!-- 3. 中央凸起大爪印发布键 -->
+      <div class="relative -top-3.5 flex flex-col items-center">
+        <button onclick="navigateTo('publish')" class="w-14 h-14 rounded-full bg-[#E8674A] text-[#FFFDF9] border-[3px] border-[#FFFDF9] shadow-[0_4px_0_#C94F35,0_8px_16px_rgba(232,103,74,0.38)] flex items-center justify-center transition-transform hover:scale-105 active:translate-y-1">
+          <!-- 肉垫爪印图标 -->
+          <svg class="w-8 h-8" viewBox="0 0 32 32" fill="currentColor">
+            <path d="M16 16.5c-3.8 0-6.8 2.6-6.8 5.4 0 2.1 1.7 3.3 3.6 3.3 1.2 0 2.1-.4 3.2-.4s2 .4 3.2.4c1.9 0 3.6-1.2 3.6-3.3 0-2.8-3-5.4-6.8-5.4z"/>
+            <ellipse cx="8.2" cy="13.5" rx="2.3" ry="3.1" transform="rotate(-18 8.2 13.5)"/>
+            <ellipse cx="13.2" cy="9.8" rx="2.3" ry="3.2" transform="rotate(-6 13.2 9.8)"/>
+            <ellipse cx="18.8" cy="9.8" rx="2.3" ry="3.2" transform="rotate(6 18.8 9.8)"/>
+            <ellipse cx="23.8" cy="13.5" rx="2.3" ry="3.1" transform="rotate(18 23.8 13.5)"/>
+          </svg>
+        </button>
+        <span class="text-[10px] font-bold text-[#E8674A] mt-0.5">发需求</span>
+      </div>
+
+      <!-- 4. 档案（小鱼干存折） -->
+      <button onclick="navigateTo('archive')" data-tab="archive" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90">
+        <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 14c-3.5-4.5-9.5-4.5-13 0 3.5 4.5 9.5 4.5 13 0z"/>
+          <path d="M20 14l4-3.5v7L20 14z"/>
+          <circle cx="10.5" cy="13.5" r="1" fill="currentColor"/>
+        </svg>
+        <span class="text-[11px] font-medium">档案</span>
+      </button>
+
+      <!-- 5. 我的 -->
+      <button onclick="navigateTo('profile')" data-tab="profile" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90">
+        <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M5 13l9-7 9 7"/>
+          <path d="M7 11.5V22h14V11.5"/>
+          <path d="M12 22v-5a2 2 0 0 1 4 0v5"/>
+        </svg>
+        <span class="text-[11px] font-medium">我的</span>
+      </button>
+    </nav>
+
+    <!-- 底部对话输入条（仅「发布需求」页显示） -->
+    <div id="chat-composer" class="hidden absolute left-0 right-0 bottom-[72px] z-30 px-3 pt-4 pb-2">
+      <div class="absolute inset-0 bg-gradient-to-t from-[#FFF9F3] via-[#FFF9F3]/92 to-transparent pointer-events-none"></div>
+      <div class="relative">
+        <!-- 快捷短语 -->
+        <div class="flex gap-1.5 overflow-x-auto h-scroll-strip mb-1.5 pl-0.5">
+          <button onclick="sendQuickPhrase('记得换凉白开哦')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">换凉白开</button>
+          <button onclick="sendQuickPhrase('猫砂盆也帮忙铲一下')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">铲猫砂</button>
+          <button onclick="sendQuickPhrase('别给它喂零食')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">别喂零食</button>
+          <button onclick="sendQuickPhrase('离开前拍个反锁视频')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">拍反锁视频</button>
+        </div>
+        <!-- 输入框 -->
+        <div class="composer-shell flex items-center gap-2 px-2.5 py-1.5">
+          <span class="text-[15px] shrink-0 select-none">🐾</span>
+          <input id="chat-input" type="text" autocomplete="off" placeholder="再跟小栖补一句细节…"
+                 class="flex-1 min-w-0 bg-transparent text-xs text-[#3B2B21] outline-none py-1.5"
+                 onkeydown="if(event.key==='Enter'){event.preventDefault();sendChatMessage();}">
+          <button onclick="sendChatMessage()" aria-label="发送" class="chat-send-btn shrink-0 w-8 h-8 rounded-xl flex items-center justify-center text-[#FFFDF9]">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4.5 12.5L20 5l-4.2 15-4.1-6.2L4.5 12.5z"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 拍立得照片大图预览弹窗 -->
+    <div id="photo-modal" onclick="closePhotoModal()" class="hidden absolute inset-0 bg-[#3B2B21]/65 z-50 flex items-center justify-center p-6 backdrop-blur-[1px]">
+      <div onclick="event.stopPropagation()" class="polaroid-frame w-full max-w-[290px] transform -rotate-1 relative">
+        <div class="washi-tape-blue -top-2.5 left-1/2 -translate-x-1/2 -rotate-2"></div>
+        <img id="modal-photo-img" src="" alt="照护实拍" class="w-full h-56 object-cover rounded-[2px] bg-[#FDEBDA]">
+        <div class="pt-3 px-1 flex items-center justify-between">
+          <div>
+            <p id="modal-photo-title" class="font-hand text-base text-[#3B2B21]">午后换水与添粮</p>
+            <p id="modal-photo-time" class="text-xs text-[#9A8578]">今日 14:20 · 宠托师林溪实拍</p>
+          </div>
+          <span class="postmark-stamp w-11 h-11 text-[9px] font-bold leading-tight">
+            <span>已存证</span>
+            <span>✓</span>
+          </span>
+        </div>
+        <button onclick="closePhotoModal()" class="mt-3 w-full py-1.5 rounded-lg bg-[#FDEBDA] text-xs font-bold text-[#5A4638] border border-[#9A8578]/30">合上照片</button>
+      </div>
+    </div>
+
+    <!-- 轻提示 Toast（替代 alert） -->
+    <div id="toast-msg" class="hidden absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-[#3B2B21] text-[#FFF8F1] text-xs px-4 py-2 rounded-full shadow-lg whitespace-nowrap">
+      提示信息
+    </div>
+  </div>
+
+  <script>
+    /* ================= 全局应用状态管理 ================= */
+    const appState = {
+      currentPage: 'home',
+      role: 'owner', // 'owner' = 主人手账 | 'sitter' = 宠托师工作台
+      // 宠托师工作台状态（迁自工作台版逻辑，行为保持一致）
+      sitterReady: false,
+      sitterInfo: { name: '周雨桐', area: '静安区 · 梧桐里 3km 内' },
+      sitterTask: {
+        accepted: false,
+        view: 'list', // list | detail
+        steps: { arrive: 0, feed: 0, water: 0, leave: 0 }
+      },
+      // 主人：报告页评分与验收
+      reportScore: 0,
+      reportAccepted: false,
+      companionType: 'cat', // 'cat' = 小栖(奶橘猫), 'dog' = 阿浪(奶白柴犬)
+      petMood: 'doze',      // doze | note | flag | roll | medal | happy
+      // 发布需求表单状态
+      draftNote: {
+        time: '周六下午 15:00 - 16:00',
+        address: '静安区·梧桐里 3号楼 402',
+        carePoints: '主食冻干25g + 换凉白开 + 清理豆腐砂',
+        remark: '' // 初始留空，展示手绘虚线框待补充
+      },
+      // 照护协议状态
+      agreementItems: [
+        { id: 1, text: '按勺定量喂冻干主食 25g，并清洗水碗换新凉白开', checked: true },
+        { id: 2, text: '彻底清理猫砂盆结团，带走垃圾袋并检查余量', checked: true },
+        { id: 3, text: '用逗猫棒陪玩 20 分钟，观察精神与排便状态', checked: true },
+        { id: 4, text: '离开前拍摄门窗反锁视频，确认玄关挡板归位', checked: true }
+      ],
+      ownerStamped: false,
+      // 宠托师推荐与筛选状态
+      selectedSitterId: 'linxi',
+      sitterFilter: 'recommend',
+      sitters: [
+        {
+          id: 'linxi',
+          name: '林溪',
+          title: '资深宠托师 · 猫科专精',
+          avatar: '👩',
+          avatarBg: '#FFEBD6',
+          rating: 4.98,
+          orders: 42,
+          distance: 0.8,
+          price: 48,
+          match: 98,
+          shortNote: '老朋友优先',
+          note: '已服务年糕 6 次，熟悉它的玻璃胃与躲藏习惯',
+          tags: ['实名核验', '宠物急救证', '猫科专精']
+        },
+        {
+          id: 'zhouzhou',
+          name: '周舟',
+          title: '新锐宠托师 · 双猫家庭',
+          avatar: '🧑',
+          avatarBg: '#E6EFF6',
+          rating: 4.95,
+          orders: 28,
+          distance: 0.4,
+          price: 42,
+          match: 95,
+          shortNote: '离家最近',
+          note: '步行 6 分钟可达，支持 30 分钟加急上门',
+          tags: ['实名核验', '多猫经验', '可加急']
+        }
+      ],
+      // 与小栖的对话（发布需求页）
+      chatMessages: [
+        { role: 'user', text: '周六下午三点麻烦上门喂一下年糕，换凉白开、铲下猫砂，它玻璃胃别喂零食啦~' },
+        { role: 'pet', text: '听懂啦！时间、地点、要点我都记下来了，你核对一下下面这张便签～' }
+      ],
+      // 订单进度与证据状态
+      missingPhotoUploaded: false,
+      // 选中的宠物档案
+      selectedPetIndex: 0,
+      pets: [
+        {
+          name: '年糕',
+          breed: '中华田园奶橘 · 2岁3个月',
+          weight: '5.2 kg',
+          birthday: '2024.08.12',
+          vaccine: '妙三多已齐（2026.08到期）',
+          dietNote: '玻璃胃，忌海鲜与冰水，爱吃冻干鸡肉粒',
+          avatarBg: '#FDEBDA',
+          emoji: '🐱',
+          photo: 'https://images.unsplash.com/photo-1574158622682-e40e69881006?auto=format&fit=crop&w=400&q=80',
+          stamps: ['11.13', '11.02', '10.18', '10.03', '09.21', '09.05']
+        },
+        {
+          name: '团子',
+          breed: '短腿英短银渐层 · 1岁半',
+          weight: '4.1 kg',
+          birthday: '2025.05.04',
+          vaccine: '狂犬+三联已齐',
+          dietNote: '慢食碗进食，胆小怕吹风机，喜欢躲衣柜',
+          avatarBg: '#E6EFF6',
+          emoji: '🐈',
+          photo: 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=400&q=80',
+          stamps: ['10.29', '10.12', '09.15']
+        }
+      ]
+    };
+
+    /* ================= 灵魂角色「小栖 / 阿浪」SVG 与动作引擎 ================= */
+    function renderPetSVG(type, mood) {
+      const isCat = type === 'cat';
+      // 奶橘猫配色 vs 奶白柴犬配色
+      const bodyColor = isCat ? '#F6B26B' : '#FFF4E2';
+      const earInner = isCat ? '#F28D77' : '#F4C29F';
+      const stripeColor = isCat ? '#E08A3C' : '#E6C39C';
+      const petName = isCat ? '小栖' : '阿浪';
+
+      // 根据状态决定眼神与道具
+      let eyesMarkup = '';
+      if (mood === 'doze') {
+        // 眯眼打盹
+        eyesMarkup = `
+          <path d="M27 38 Q31 41 35 38" stroke="#3B2B21" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+          <path d="M45 38 Q49 41 53 38" stroke="#3B2B21" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+          <text x="58" y="22" font-size="9" fill="#8FB8D8" font-weight="bold">zZ</text>
+        `;
+      } else if (mood === 'happy' || mood === 'roll') {
+        // 弯弯笑眼
+        eyesMarkup = `
+          <path d="M27 39 Q31 34 35 39" stroke="#3B2B21" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+          <path d="M45 39 Q49 34 53 39" stroke="#3B2B21" stroke-width="2.3" fill="none" stroke-linecap="round"/>
+        `;
+      } else {
+        // 琥珀大圆眼（竖耳专注）
+        eyesMarkup = `
+          <circle cx="31" cy="37" r="3.4" fill="#3B2B21"/>
+          <circle cx="30" cy="35.8" r="1.1" fill="#FFF"/>
+          <circle cx="49" cy="37" r="3.4" fill="#3B2B21"/>
+          <circle cx="48" cy="35.8" r="1.1" fill="#FFF"/>
+        `;
+      }
+
+      // 道具（小纸条 / 珊瑚橙小旗子 / 爪印奖章）
+      let propMarkup = '';
+      if (mood === 'note') {
+        propMarkup = `
+          <g transform="translate(10, 42) rotate(-10)">
+            <rect x="0" y="0" width="18" height="14" rx="2" fill="#FFFDF9" stroke="#6B4F3A" stroke-width="1.5"/>
+            <line x1="3" y1="4" x2="14" y2="4" stroke="#E8674A" stroke-width="1.5" stroke-linecap="round"/>
+            <line x1="3" y1="8" x2="11" y2="8" stroke="#8FB8D8" stroke-width="1.5" stroke-linecap="round"/>
+          </g>
+        `;
+      } else if (mood === 'flag') {
+        propMarkup = `
+          <g transform="translate(8, 22) rotate(-12)">
+            <line x1="8" y1="0" x2="8" y2="28" stroke="#6B4F3A" stroke-width="2" stroke-linecap="round"/>
+            <path d="M8 2 L24 7 L8 13 Z" fill="#E8674A" stroke="#6B4F3A" stroke-width="1.4" stroke-linejoin="round"/>
+          </g>
+        `;
+      } else if (mood === 'medal') {
+        propMarkup = `
+          <g transform="translate(11, 40)">
+            <circle cx="9" cy="9" r="8" fill="#F5B971" stroke="#6B4F3A" stroke-width="1.5"/>
+            <circle cx="9" cy="10" r="2.5" fill="#E8674A"/>
+            <circle cx="6.5" cy="6.8" r="1.1" fill="#E8674A"/>
+            <circle cx="9" cy="5.8" r="1.1" fill="#E8674A"/>
+            <circle cx="11.5" cy="6.8" r="1.1" fill="#E8674A"/>
+          </g>
+        `;
+      }
+
+      // 柴犬眉毛与吐舌头特征
+      const dogExtra = !isCat ? `
+        <ellipse cx="31" cy="31.5" rx="2.2" ry="1.2" fill="#FFFDF9"/>
+        <ellipse cx="49" cy="31.5" rx="2.2" ry="1.2" fill="#FFFDF9"/>
+        <path d="M38 45 Q40 50 42 45" fill="#F28D77" stroke="#3B2B21" stroke-width="1.2"/>
+      ` : `
+        <path d="M38 22 L40 26 L42 22" stroke="${stripeColor}" stroke-width="2" fill="none" stroke-linecap="round"/>
+      `;
+
+      return `
+        <svg viewBox="0 0 80 76" class="w-full h-full overflow-visible" aria-label="${petName}">
+          <!-- 蓬松摇摆尾巴 -->
+          <path class="pet-tail" d="M58 56 Q73 48 69 37 Q65 31 60 40" fill="${bodyColor}" stroke="#3B2B21" stroke-width="2" stroke-linecap="round"/>
+
+          <!-- 左耳与右耳 -->
+          <path d="M22 29 L19 14 L33 22 Z" fill="${bodyColor}" stroke="#3B2B21" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M23 26 L21.5 18 L29 22.5 Z" fill="${earInner}"/>
+          <path d="M58 29 L61 14 L47 22 Z" fill="${bodyColor}" stroke="#3B2B21" stroke-width="2" stroke-linejoin="round"/>
+          <path d="M57 26 L58.5 18 L51 22.5 Z" fill="${earInner}"/>
+
+          <!-- 圆滚滚 2.5 头身团子身体 -->
+          <path d="M21 56 C18 42, 22 21, 40 21 C58 21, 62 42, 59 56 C61 63, 53 68, 40 68 C27 68, 19 63, 21 56 Z" fill="${bodyColor}" stroke="#3B2B21" stroke-width="2.1"/>
+
+          <!-- 脸颊两团腮红 -->
+          <ellipse cx="25" cy="42" rx="4" ry="2.4" fill="#F28D77" opacity="0.55"/>
+          <ellipse cx="55" cy="42" rx="4" ry="2.4" fill="#F28D77" opacity="0.55"/>
+
+          <!-- 眼睛与表情 -->
+          ${eyesMarkup}
+          ${dogExtra}
+
+          <!-- 小鼻子与猫猫嘴 -->
+          <ellipse cx="40" cy="41.5" rx="2.3" ry="1.6" fill="#3B2B21"/>
+          <path d="M36.5 44.5 Q38.5 46.5 40 44.5 Q41.5 46.5 43.5 44.5" stroke="#3B2B21" stroke-width="1.7" fill="none" stroke-linecap="round"/>
+
+          <!-- 标志性雾蓝色小围巾 + 爪印徽章 -->
+          <path d="M24 49 Q40 55 56 49 L57 55 Q40 61 23 55 Z" fill="#8FB8D8" stroke="#3B2B21" stroke-width="1.8" stroke-linejoin="round"/>
+          <path d="M46 53 L49 63 L42 62 Z" fill="#8FB8D8" stroke="#3B2B21" stroke-width="1.7" stroke-linejoin="round"/>
+          <!-- 围巾上的小爪印工作牌 -->
+          <circle cx="35" cy="54" r="4.2" fill="#FFFDF9" stroke="#3B2B21" stroke-width="1.3"/>
+          <circle cx="35" cy="54.6" r="1.4" fill="#E8674A"/>
+
+          <!-- 两只小短爪 -->
+          <ellipse cx="31" cy="66" rx="4.5" ry="3" fill="#FFFDF9" stroke="#3B2B21" stroke-width="1.8"/>
+          <ellipse cx="49" cy="66" rx="4.5" ry="3" fill="#FFFDF9" stroke="#3B2B21" stroke-width="1.8"/>
+
+          <!-- 手持道具 -->
+          ${propMarkup}
+        </svg>
+      `;
+    }
+
+    function updateCompanionUI(mood, customText) {
+      appState.petMood = mood;
+      const isCat = appState.companionType === 'cat';
+      const name = isCat ? '小栖' : '阿浪';
+      document.getElementById('pet-name-tag').textContent = `${name} · 照护管家`;
+      document.getElementById('pet-svg-container').innerHTML = renderPetSVG(appState.companionType, mood);
+
+      const bubbleEl = document.getElementById('pet-bubble');
+      const textEl = document.getElementById('pet-bubble-text');
+      if (customText) {
+        textEl.textContent = customText;
+        bubbleEl.classList.remove('bubble-pop');
+        void bubbleEl.offsetWidth;
+        bubbleEl.classList.add('bubble-pop');
+      }
+    }
+
+    // 戳一戳小栖互动
+    function handlePetTap() {
+      const isCat = appState.companionType === 'cat';
+      const phrases = isCat
+        ? ['呼噜呼噜… 摸头好舒服~', '干嘛戳我，我有在认真看家！', '每张照片我都帮你贴好啦~', '要出门了吗？把约定交给我吧！']
+        : ['汪呜~ 尾巴摇成螺旋桨啦！', '放心去忙，门口动静我都盯着！', '今天年糕也很乖哦~', '戳我肚子会翻肚皮的！'];
+      const randomMsg = phrases[Math.floor(Math.random() * phrases.length)];
+      updateCompanionUI('happy', randomMsg);
+      spawnHearts();
+    }
+
+    function spawnHearts() {
+      const layer = document.getElementById('pet-hearts-layer');
+      layer.innerHTML = '';
+      for (let i = 0; i < 3; i++) {
+        const heart = document.createElement('span');
+        heart.textContent = '♥';
+        heart.className = 'absolute text-[#E8674A] text-sm font-bold heart-float';
+        heart.style.left = `${14 + i * 16}px`;
+        heart.style.animationDelay = `${i * 0.18}s`;
+        layer.appendChild(heart);
+      }
+    }
+
+    /* ================= 轻量提示与照片弹窗 ================= */
+    function showToast(msg) {
+      const toast = document.getElementById('toast-msg');
+      toast.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('hidden');
+      }, 2200);
+    }
+
+    function openPhotoModal(imgUrl, title, timeStr) {
+      document.getElementById('modal-photo-img').src = imgUrl;
+      document.getElementById('modal-photo-title').textContent = title;
+      document.getElementById('modal-photo-time').textContent = timeStr;
+      document.getElementById('photo-modal').classList.remove('hidden');
+    }
+
+    function closePhotoModal() {
+      document.getElementById('photo-modal').classList.add('hidden');
+    }
+
+    /* ================= 各页面视图模板渲染 ================= */
+
+    // 1. 首页「今天也要安心出门」
+    function renderHomePage() {
+      const pet = appState.pets[appState.selectedPetIndex];
+      return `
+        <div class="space-y-4 pt-1">
+          <!-- 顶部品牌与当日邮戳 -->
+          <header class="flex items-center justify-between px-1">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <span class="font-hand text-2xl text-[#3B2B21]">山海同栖</span>
+                <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#FDEBDA] text-[#6B4F3A] border border-[#9A8578]/30 font-medium">可信照护手账</span>
+              </div>
+              <p class="text-xs text-[#9A8578] mt-0.5">今天也要安心出门呀</p>
+            </div>
+            <!-- 圆形日期邮戳 -->
+            <div class="postmark-stamp w-14 h-14 text-[10px] font-bold leading-tight">
+              <span class="tracking-widest">NOV</span>
+              <span class="text-sm font-hand">11.13</span>
+              <span class="text-[8px] opacity-80">宜托付</span>
+            </div>
+          </header>
+
+          <!-- 中部 Hero 便签大卡：进行中的服务订单 -->
+          <section onclick="navigateTo('progress')" class="scrap-card p-4 pt-5 mt-2 cursor-pointer transform -rotate-[0.6deg] hover:rotate-0">
+            <!-- 顶部雾蓝和纸胶带 -->
+            <div class="washi-tape-blue -top-2.5 left-1/2 -translate-x-1/2 -rotate-1"></div>
+
+            <!-- 状态标题栏 -->
+            <div class="flex items-center justify-between mb-3">
+              <span class="inline-flex items-center gap-1.5 text-xs font-bold px-2.5 py-1 rounded-full bg-[#8FB8D8]/25 text-[#3B2B21]">
+                <span class="w-2 h-2 rounded-full bg-[#5C87A8] animate-pulse"></span>
+                上门照护进行中
+              </span>
+              <span class="text-xs text-[#9A8578] flex items-center gap-0.5">
+                查看时间线
+                <svg class="w-3.5 h-3.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 4l4 4-4 4"/></svg>
+              </span>
+            </div>
+
+            <!-- 毛孩子头像 + 服务者信息 -->
+            <div class="flex items-center gap-3">
+              <div class="relative shrink-0">
+                <img src="${pet.photo}" alt="${pet.name}" class="w-14 h-14 rounded-2xl object-cover border-2 border-[#FFFDF9] shadow-sm bg-[#FDEBDA]">
+                <span class="absolute -bottom-1 -right-1 text-sm bg-[#FFFDF9] rounded-full w-6 h-6 flex items-center justify-center border border-[#9A8578]/30 shadow-xs">${pet.emoji}</span>
+              </div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <h2 class="font-hand text-lg text-[#3B2B21] truncate">${pet.name}的午后照护</h2>
+                </div>
+                <p class="text-xs text-[#5A4638] mt-0.5">宠托师：<strong class="text-[#3B2B21]">林溪</strong> · 已服务 42 单全好评</p>
+                <p class="text-[11px] text-[#E8674A] mt-1 font-medium">正在添粮换水，已上传 2 张实拍照片</p>
+              </div>
+            </div>
+
+            <hr class="stitch-divider">
+
+            <!-- 手绘虚线串联前三步节点 -->
+            <div class="relative flex items-center justify-between px-2 pt-1 pb-2">
+              <!-- 背景虚线 -->
+              <div class="absolute left-8 right-8 top-4 border-t-2 border-dashed border-[#8FB8D8]"></div>
+
+              <!-- 节点 1 -->
+              <div class="relative z-10 flex flex-col items-center">
+                <div class="w-6 h-6 rounded-full bg-[#A8C6A1] text-[#3B2B21] border border-[#3B2B21]/40 flex items-center justify-center text-xs font-bold">✓</div>
+                <span class="text-[11px] font-bold text-[#3B2B21] mt-1">已出门</span>
+                <span class="text-[9px] text-[#9A8578]">13:50</span>
+              </div>
+
+              <!-- 节点 2 -->
+              <div class="relative z-10 flex flex-col items-center">
+                <div class="w-6 h-6 rounded-full bg-[#A8C6A1] text-[#3B2B21] border border-[#3B2B21]/40 flex items-center justify-center text-xs font-bold">✓</div>
+                <span class="text-[11px] font-bold text-[#3B2B21] mt-1">已到家签到</span>
+                <span class="text-[9px] text-[#9A8578]">14:12</span>
+              </div>
+
+              <!-- 节点 3 -->
+              <div class="relative z-10 flex flex-col items-center">
+                <div class="w-6 h-6 rounded-full bg-[#E8674A] text-white border-2 border-[#FFFDF9] shadow-sm flex items-center justify-center text-xs font-bold">●</div>
+                <span class="text-[11px] font-bold text-[#E8674A] mt-1">喂食铲屎中</span>
+                <span class="text-[9px] text-[#9A8578]">进行中</span>
+              </div>
+            </div>
+
+            <!-- 右下角爪印邮戳装饰 -->
+            <div class="absolute bottom-2 right-3 opacity-25 pointer-events-none">
+              <svg class="w-10 h-10 text-[#E8674A]" viewBox="0 0 32 32" fill="currentColor">
+                <circle cx="16" cy="16" r="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/>
+                <path d="M16 17c-2.5 0-4.5 1.8-4.5 3.6 0 1.4 1.1 2.2 2.4 2.2.8 0 1.4-.3 2.1-.3s1.3.3 2.1.3c1.3 0 2.4-.8 2.4-2.2 0-1.8-2-3.6-4.5-3.6z"/>
+                <circle cx="11" cy="14" r="1.5"/>
+                <circle cx="14.2" cy="11.5" r="1.5"/>
+                <circle cx="17.8" cy="11.5" r="1.5"/>
+                <circle cx="21" cy="14" r="1.5"/>
+              </svg>
+            </div>
+          </section>
+
+          <!-- 下方两张微倾斜便签卡并排 -->
+          <section class="grid grid-cols-2 gap-3 pt-1">
+            <!-- 左侧：毛孩子档案（暖杏纸黄底 + 小鱼干图标） -->
+            <div onclick="navigateTo('archive')" class="scrap-card-apricot p-3.5 cursor-pointer transform -rotate-[1.2deg] hover:rotate-0 transition-transform relative">
+              <div class="washi-tape-apricot -top-2 right-3 rotate-3"></div>
+              <div class="w-9 h-9 rounded-xl bg-[#FFFDF9] border border-[#9A8578]/30 flex items-center justify-center text-[#E8674A] mb-2">
+                <!-- 蜡笔小鱼干 SVG -->
+                <svg class="w-6 h-6" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M20 14c-3.5-4.5-9.5-4.5-13 0 3.5 4.5 9.5 4.5 13 0z" fill="#F5B971" fill-opacity="0.35"/>
+                  <path d="M20 14l4-3.5v7L20 14z"/>
+                  <circle cx="10.5" cy="13.5" r="1" fill="currentColor"/>
+                </svg>
+              </div>
+              <h3 class="font-hand text-base text-[#3B2B21]">毛孩子档案</h3>
+              <p class="text-[11px] text-[#5A4638] mt-1 leading-relaxed">记录它的每一顿、疫苗与小脾气</p>
+            </div>
+
+            <!-- 右侧：发个需求（奶油白底 + 信封图标） -->
+            <div onclick="navigateTo('publish')" class="scrap-card p-3.5 cursor-pointer transform rotate-[1.1deg] hover:rotate-0 transition-transform relative">
+              <div class="washi-tape-blue -top-2 left-3 -rotate-3 !w-12 !h-3.5"></div>
+              <div class="w-9 h-9 rounded-xl bg-[#FDEBDA] border border-[#9A8578]/30 flex items-center justify-center text-[#5C87A8] mb-2">
+                <!-- 蜡笔信封 SVG -->
+                <svg class="w-6 h-6" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="7" width="20" height="14" rx="3" fill="#8FB8D8" fill-opacity="0.25"/>
+                  <path d="M5 9l9 6 9-6"/>
+                </svg>
+              </div>
+              <h3 class="font-hand text-base text-[#3B2B21]">发个需求</h3>
+              <p class="text-[11px] text-[#5A4638] mt-1 leading-relaxed">跟小栖说一声，马上生成照护约定</p>
+            </div>
+          </section>
+
+          <!-- 快捷入口：待确认的一页约定 -->
+          <section onclick="navigateTo('agreement')" class="scrap-card px-3.5 py-2.5 flex items-center justify-between cursor-pointer bg-[#FFFDF9]">
+            <div class="flex items-center gap-2.5">
+              <span class="w-7 h-7 rounded-lg bg-[#E8674A]/15 text-[#E8674A] flex items-center justify-center font-hand text-sm">约</span>
+              <div>
+                <p class="text-xs font-bold text-[#3B2B21]">周六上门照护约定 · 待你盖章</p>
+                <p class="text-[10px] text-[#9A8578]">宠托师林溪已按爪印确认</p>
+              </div>
+            </div>
+            <span class="text-[11px] font-bold text-[#E8674A] bg-[#FDEBDA] px-2.5 py-1 rounded-full">去盖章 →</span>
+          </section>
+
+          <!-- 底部手写小注 -->
+          <footer class="pt-2 pb-4 text-center">
+            <p class="font-note text-base text-[#9A8578] tracking-wider">“ 每一次照顾，都贴在本子上。 ”</p>
+          </footer>
+        </div>
+      `;
+    }
+
+    /* ================= 对话与宠托师推荐（新增能力） ================= */
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    function getSelectedSitter() {
+      return appState.sitters.find(s => s.id === appState.selectedSitterId) || appState.sitters[0];
+    }
+
+    function getSortedSitters() {
+      const list = appState.sitters.slice();
+      switch (appState.sitterFilter) {
+        case 'distance': list.sort((a, b) => a.distance - b.distance); break;
+        case 'rating':   list.sort((a, b) => b.rating - a.rating); break;
+        case 'price':    list.sort((a, b) => a.price - b.price); break;
+        default:         list.sort((a, b) => b.match - a.match);
+      }
+      return list;
+    }
+
+    // 筛选（保留滚动位置，避免跳回顶部）
+    function setSitterFilter(key) {
+      appState.sitterFilter = key;
+      const c = document.getElementById('main-content');
+      const top = c ? c.scrollTop : 0;
+      renderCurrentPage();
+      if (c) c.scrollTop = top;
+    }
+
+    function selectSitter(id) {
+      appState.selectedSitterId = id;
+      const s = getSelectedSitter();
+      updateCompanionUI('happy', `好呀，那就约 ${s.name} ～`);
+      showToast(`已选择 ${s.name} · ¥${s.price}/次`);
+      const c = document.getElementById('main-content');
+      const top = c ? c.scrollTop : 0;
+      renderCurrentPage();
+      if (c) c.scrollTop = top;
+    }
+
+    // 对话气泡渲染
+    function renderChatMessages() {
+      return appState.chatMessages.map(m => {
+        if (m.role === 'user') {
+          return `
+            <div class="chat-msg flex justify-end">
+              <div class="max-w-[86%] bg-[#FFEBD6] bg-gradient-to-br from-[#FFF3E4] to-[#FFE2C7] border border-[#C7AC92]/55 rounded-2xl rounded-br-[7px] px-3 py-2 shadow-[2px_3px_0_rgba(196,165,136,0.12)]">
+                <p class="font-note text-[15px] leading-relaxed text-[#3B2B21]">${escapeHtml(m.text)}</p>
+              </div>
+            </div>`;
+        }
+        return `
+          <div class="chat-msg flex items-end gap-1.5">
+            <div class="w-6 h-6 rounded-full bg-[#FFEBD6] border border-[#C7AC92]/60 flex items-center justify-center text-[11px] shrink-0 mb-1">🐱</div>
+            <div class="max-w-[80%] bg-[#FFFDF9] bg-gradient-to-br from-[#FFFFFF] to-[#FFF8F0] border border-[#C7AC92]/50 rounded-2xl rounded-bl-[7px] px-3 py-2 shadow-[2px_3px_0_rgba(196,165,136,0.1)]">
+              <p class="text-[11.5px] leading-relaxed text-[#5A4638]">${escapeHtml(m.text)}</p>
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // 宠托师推荐卡片
+    function renderSitterRecommend() {
+      const filters = [
+        { key: 'recommend', label: '综合推荐' },
+        { key: 'distance',  label: '距离最近' },
+        { key: 'rating',    label: '好评优先' },
+        { key: 'price',     label: '价格最低' }
+      ];
+
+      const chips = filters.map(f => `
+        <button onclick="setSitterFilter('${f.key}')" class="shrink-0 px-2.5 py-1 rounded-full text-[10px] font-bold border transition-colors ${
+          appState.sitterFilter === f.key
+            ? 'bg-[#E8674A] text-white border-[#E8674A] shadow-[0_2px_0_#D25638]'
+            : 'bg-[#FFFDF9] text-[#5A4638] border-[#9A8578]/35'
+        }">${f.label}</button>
+      `).join('');
+
+      const cards = getSortedSitters().map(s => {
+        const selected = s.id === appState.selectedSitterId;
+        const tags = s.tags.map(t => `<span class="text-[9px] px-1.5 py-0.5 rounded bg-[#8FB8D8]/20 text-[#5C87A8] font-medium">${t}</span>`).join('');
+        return `
+          <div onclick="selectSitter('${s.id}')" class="sitter-card scrap-card p-3 ${selected ? 'is-selected' : ''}">
+            <div class="flex items-start gap-2.5">
+              <div class="w-10 h-10 rounded-2xl flex items-center justify-center text-lg border border-[#C7AC92]/50 shrink-0" style="background:${s.avatarBg}">${s.avatar}</div>
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <span class="font-hand text-sm text-[#3B2B21]">${s.name}</span>
+                  <span class="text-[9px] px-1.5 py-0.5 rounded-full bg-[#A8C6A1]/50 text-[#3B2B21] font-bold">${s.match}% 匹配</span>
+                </div>
+                <p class="text-[10px] text-[#9A8578] mt-0.5">${s.title}</p>
+                <div class="flex items-center gap-1.5 mt-1 text-[10px] text-[#5A4638]">
+                  <span class="font-bold text-[#E8674A]">★ ${s.rating}</span>
+                  <span class="text-[#9A8578]">·</span>
+                  <span>${s.orders} 单</span>
+                  <span class="text-[#9A8578]">·</span>
+                  <span>${s.distance} km</span>
+                </div>
+                <div class="flex flex-wrap gap-1 mt-1.5">${tags}</div>
+              </div>
+              <div class="shrink-0 flex flex-col items-end">
+                <p class="font-hand text-base text-[#E8674A] leading-none">¥${s.price}</p>
+                <span class="mt-1.5 text-[9px] font-bold px-2 py-0.5 rounded-full ${selected ? 'bg-[#E8674A] text-white' : 'bg-[#FFF8F1] text-[#9A8578] border border-[#9A8578]/35'}">${selected ? '已选' : '选择'}</span>
+              </div>
+            </div>
+            <p class="text-[10px] text-[#9A8578] mt-2 pt-2 border-t border-dashed border-[#9A8578]/30">${s.note}</p>
+          </div>`;
+      }).join('');
+
+      return `
+        <section class="pt-1">
+          <div class="flex items-center justify-between px-1 mb-2">
+            <h3 class="font-hand text-base text-[#3B2B21]">为你推荐 2 位宠托师</h3>
+            <span class="text-[10px] text-[#9A8578]">实名核验 · 可看历史档案</span>
+          </div>
+          <div class="flex gap-1.5 overflow-x-auto h-scroll-strip pb-2">${chips}</div>
+          <div class="space-y-2.5">${cards}</div>
+        </section>
+      `;
+    }
+
+    // 对话发送
+    function sendChatMessage() {
+      const input = document.getElementById('chat-input');
+      if (!input) return;
+      const val = input.value;
+      input.value = '';
+      submitChat(val);
+    }
+
+    function sendQuickPhrase(text) {
+      submitChat(text);
+    }
+
+    function submitChat(rawText) {
+      const text = String(rawText || '').trim();
+      if (!text) { showToast('先跟小栖说一句话吧~'); return; }
+
+      appState.chatMessages.push({ role: 'user', text });
+      updateCompanionUI('note', '嗯嗯，我记着呢…');
+      renderCurrentPage();
+      scrollChatToBottom();
+
+      clearTimeout(window._chatTimer);
+      window._chatTimer = setTimeout(() => {
+        if (appState.currentPage !== 'publish') return;
+        const reply = buildPetReply(text);
+        appState.chatMessages.push({ role: 'pet', text: reply });
+        updateCompanionUI('happy', '记好啦，都写进这张便签里了！');
+        renderCurrentPage();
+        scrollChatToBottom();
+      }, 650);
+    }
+
+    // 小栖的“理解”逻辑：识别关键词 → 回话 + 补全便签
+    function buildPetReply(userText) {
+      const t = userText;
+      const sitter = getSelectedSitter();
+
+      if (/水|喝|碗/.test(t)) {
+        appendCare('换凉白开');
+        return '水碗我标成「刷洗 + 换凉白开」，走之前拍给你看～';
+      }
+      if (/砂|屎|便|铲/.test(t)) {
+        appendCare('清理豆腐砂');
+        return '猫砂盆结团清理已经加进清单，垃圾袋也一并带走。';
+      }
+      if (/零食|冻干|喂|粮/.test(t)) {
+        appendCare('主食冻干25g');
+        return '主食按 25g 定量，零食这次先不给，玻璃胃要紧。';
+      }
+      if (/门|密码|钥匙|锁/.test(t)) {
+        appState.draftNote.remark = t;
+        return '门锁信息我写进备注里了，只有接单人能看到～';
+      }
+      if (/视频|拍照|照片|反锁/.test(t)) {
+        appendCare('离场拍反锁视频');
+        return '会拍一段门窗反锁视频，一起存在这一单的档案里。';
+      }
+      if (/便宜|贵|价格|预算/.test(t)) {
+        appState.sitterFilter = 'price';
+        return '那我把价格低的排在前面，你对比一下这两位的价位～';
+      }
+      if (/近|距离|快点|加急/.test(t)) {
+        appState.sitterFilter = 'distance';
+        return '按距离重新排好了，最近的那位走路 6 分钟就到。';
+      }
+      return `记下啦，我把这句补进便签备注，${sitter.name} 接单后也能看到。`;
+    }
+
+    function appendCare(point) {
+      const cur = appState.draftNote.carePoints || '';
+      if (cur.indexOf(point) === -1) {
+        appState.draftNote.carePoints = cur ? `${cur} + ${point}` : point;
+      }
+    }
+
+    function scrollChatToBottom() {
+      const c = document.getElementById('main-content');
+      const thread = document.getElementById('chat-thread');
+      if (!c || !thread) return;
+      requestAnimationFrame(() => {
+        const bottomPos = thread.offsetTop + thread.offsetHeight;
+        c.scrollTop = Math.max(0, bottomPos - c.clientHeight + 130);
+      });
+    }
+
+    // 2. 发布需求「跟小栖说一声」
+    function renderPublishPage() {
+      const d = appState.draftNote;
+      const hasRemark = d.remark && d.remark.trim().length > 0;
+      const sitter = getSelectedSitter();
+      const chatHtml = renderChatMessages();
+      const sitterHtml = renderSitterRecommend();
+      return `
+        <div class="space-y-3.5 pt-1">
+          <header class="flex items-center justify-between px-1">
+            <div>
+              <h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1>
+              <p class="text-xs text-[#9A8578]">像给老朋友留张便签一样自然</p>
+            </div>
+            <button onclick="navigateTo('home')" class="text-xs text-[#5A4638] bg-[#FDEBDA] px-2.5 py-1 rounded-full border border-[#9A8578]/30">先返回</button>
+          </header>
+
+          <!-- 与小栖的对话流 -->
+          <div id="chat-thread" class="space-y-2.5 pt-1">
+            ${chatHtml}
+          </div>
+
+          <!-- 小栖递出的结构化便签 -->
+          <div class="scrap-card p-4 pt-5 relative transform -rotate-[0.4deg]">
+            <div class="washi-tape-blue -top-2.5 left-6 -rotate-2"></div>
+            <div class="flex items-center gap-1.5 mb-2.5">
+              <span class="text-xs font-bold text-[#E8674A]">🐾 我听懂啦，你看对不对：</span>
+            </div>
+
+            <div class="space-y-2.5 text-xs">
+              <!-- 时间 -->
+              <div class="flex items-start gap-2 bg-[#FFF8F1] p-2 rounded-lg border border-[#9A8578]/20">
+                <span class="text-[#5C87A8] font-bold shrink-0">时间 ·</span>
+                <span class="text-[#3B2B21] font-medium">${d.time}</span>
+              </div>
+
+              <!-- 地点 -->
+              <div class="flex items-start gap-2 bg-[#FFF8F1] p-2 rounded-lg border border-[#9A8578]/20">
+                <span class="text-[#5C87A8] font-bold shrink-0">地点 ·</span>
+                <span class="text-[#3B2B21] font-medium">${d.address}</span>
+              </div>
+
+              <!-- 照顾要点 -->
+              <div class="flex items-start gap-2 bg-[#FFF8F1] p-2 rounded-lg border border-[#9A8578]/20">
+                <span class="text-[#5C87A8] font-bold shrink-0">要点 ·</span>
+                <span class="text-[#3B2B21] font-medium">${d.carePoints}</span>
+              </div>
+
+              <!-- 缺项手绘虚线框 -->
+              <div class="pt-1">
+                <label class="block text-[11px] text-[#9A8578] mb-1">门锁/特殊备注（可选）：</label>
+                ${hasRemark ? `
+                  <div onclick="fillDraftRemark()" class="p-2.5 rounded-xl bg-[#FDEBDA]/60 border border-[#6B4F3A]/40 text-[#3B2B21] flex items-center justify-between cursor-pointer">
+                    <span>${d.remark}</span>
+                    <span class="text-[10px] text-[#E8674A] underline">修改</span>
+                  </div>
+                ` : `
+                  <div onclick="fillDraftRemark()" class="p-2.5 rounded-xl border-2 border-dashed border-[#E8674A]/60 bg-[#FFF8F1] text-center cursor-pointer hover:bg-[#FDEBDA]/40 transition-colors">
+                    <p class="font-note text-sm text-[#E8674A]">✎ 这里还空着，点一下快速补充门锁/藏猫位置？</p>
+                  </div>
+                `}
+              </div>
+            </div>
+
+            <hr class="stitch-divider">
+
+            <div class="flex items-center justify-between text-[11px] text-[#5A4638]">
+              <span>预约宠托师：<strong>${sitter.name}</strong>（${sitter.shortNote}）</span>
+              <span class="font-hand text-sm text-[#E8674A]">预估 ¥${sitter.price}</span>
+            </div>
+          </div>
+
+          ${sitterHtml}
+
+          <!-- 底部珊瑚橙贴纸大按钮 -->
+          <div class="pt-2">
+            <button onclick="submitDemandToAgreement()" class="coral-sticker-btn w-full py-3 rounded-2xl font-hand text-lg tracking-wide flex items-center justify-center gap-2">
+              <span>确认生成这一页约定</span>
+              <span>→</span>
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function fillDraftRemark() {
+      const presets = [
+        '智能门锁临时密码 2580#，年糕胆小可能躲在卧室飘窗帘后面',
+        '鞋柜第二层有备用鞋套，喂完记得把阳台推拉门扣好'
+      ];
+      appState.draftNote.remark = appState.draftNote.remark === presets[0] ? presets[1] : presets[0];
+      updateCompanionUI('note', '记下来啦，会写进约定单里！');
+      renderCurrentPage();
+    }
+
+    function submitDemandToAgreement() {
+      showToast('已把便签整理成正式照护约定~');
+      navigateTo('agreement');
+    }
+
+    // 3. 照护协议确认「一页小小的约定」
+    function renderAgreementPage() {
+      const sitter = getSelectedSitter();
+      const itemsHtml = appState.agreementItems.map((item, idx) => `
+        <div onclick="toggleAgreementItem(${idx})" class="flex items-start gap-2.5 p-2 rounded-lg hover:bg-[#FDEBDA]/40 cursor-pointer transition-colors">
+          <!-- 蜡笔手绘小方框 -->
+          <div class="w-5 h-5 mt-0.5 rounded-[5px] border-2 border-[#6B4F3A] flex items-center justify-center shrink-0 ${item.checked ? 'bg-[#A8C6A1]' : 'bg-[#FFFDF9]'}">
+            ${item.checked ? '<span class="text-xs font-bold text-[#3B2B21]">✓</span>' : ''}
+          </div>
+          <p class="text-xs leading-relaxed ${item.checked ? 'text-[#3B2B21] font-medium' : 'text-[#9A8578] line-through'}">${item.text}</p>
+        </div>
+      `).join('');
+
+      return `
+        <div class="space-y-3 pt-1">
+          <header class="flex items-center justify-between px-1">
+            <div>
+              <h1 class="font-hand text-xl text-[#3B2B21]">一页小小的约定</h1>
+              <p class="text-xs text-[#9A8578]">双方按爪印后，每一条都会留痕核验</p>
+            </div>
+            <div class="postmark-stamp w-12 h-12 text-[9px] font-bold">
+              <span>契约</span>
+              <span>NO.09</span>
+            </div>
+          </header>
+
+          <!-- 手账信纸卡 -->
+          <div class="scrap-card p-4 pt-5 relative">
+            <div class="washi-tape-apricot -top-2.5 left-1/2 -translate-x-1/2 rotate-1"></div>
+
+            <!-- 双方头像头部 -->
+            <div class="flex items-center justify-between bg-[#FFF8F1] px-3 py-2 rounded-xl border border-dashed border-[#9A8578]/40 mb-3">
+              <div class="flex items-center gap-2">
+                <div class="w-8 h-8 rounded-full bg-[#FDEBDA] border border-[#6B4F3A] flex items-center justify-center text-sm">🧑</div>
+                <div>
+                  <p class="text-[11px] font-bold text-[#3B2B21]">宠主 · 陈默</p>
+                  <p class="text-[9px] text-[#9A8578]">托付毛孩子：年糕</p>
+                </div>
+              </div>
+              <span class="font-note text-base text-[#E8674A]">⇄</span>
+              <div class="flex items-center gap-2 text-right">
+                <div>
+                  <p class="text-[11px] font-bold text-[#3B2B21]">宠托师 · ${sitter.name}</p>
+                  <p class="text-[9px] text-[#5C87A8]">实名+技能已核验</p>
+                </div>
+                <div class="w-8 h-8 rounded-full bg-[#8FB8D8]/30 border border-[#6B4F3A] flex items-center justify-center text-sm">👩</div>
+              </div>
+            </div>
+
+            <!-- 打字机+手写混排条目 -->
+            <div class="mb-1 flex items-center justify-between">
+              <span class="text-[11px] font-bold text-[#6B4F3A]">照护清单（点击可勾选调整）：</span>
+              <span class="font-note text-xs text-[#9A8578]">2026年11月14日 15:00</span>
+            </div>
+            <div class="space-y-1">
+              ${itemsHtml}
+            </div>
+
+            ${appState.draftNote.remark ? `
+              <div class="mt-2 px-2.5 py-1.5 rounded-lg bg-[#FDEBDA]/70 text-[11px] text-[#5A4638]">
+                <strong>补充备注：</strong>${appState.draftNote.remark}
+              </div>
+            ` : ''}
+
+            <hr class="stitch-divider">
+
+            <!-- 底部两枚印章区 -->
+            <div class="grid grid-cols-2 gap-3 pt-1">
+              <!-- 主人盖章 -->
+              <div class="border border-dashed border-[#9A8578]/50 rounded-xl p-2.5 flex flex-col items-center justify-center min-h-[84px] relative bg-[#FFF8F1]/60">
+                <span class="text-[10px] text-[#9A8578] mb-1">宠主确认处</span>
+                ${appState.ownerStamped ? `
+                  <div class="stamp-anim w-14 h-14 rounded-full border-2 border-[#E8674A] text-[#E8674A] flex flex-col items-center justify-center bg-[#E8674A]/10">
+                    <span class="text-sm">🐾</span>
+                    <span class="text-[9px] font-bold">主人已按印</span>
+                  </div>
+                ` : `
+                  <button onclick="handleOwnerStamp()" class="px-3 py-1.5 rounded-xl bg-[#E8674A] text-white font-hand text-sm shadow-[0_2px_0_#C94F35] active:translate-y-0.5">
+                    按爪印盖章
+                  </button>
+                `}
+              </div>
+
+              <!-- 宠托师盖章（已盖好） -->
+              <div class="border border-dashed border-[#9A8578]/50 rounded-xl p-2.5 flex flex-col items-center justify-center min-h-[84px] relative bg-[#FFF8F1]/60">
+                <span class="text-[10px] text-[#9A8578] mb-1">宠托师确认处</span>
+                <div class="w-14 h-14 rounded-full border-2 border-[#5C87A8] text-[#5C87A8] flex flex-col items-center justify-center transform rotate-6 bg-[#8FB8D8]/15">
+                  <span class="text-sm">🐾</span>
+                  <span class="text-[9px] font-bold">${sitter.name}已接单</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          ${appState.ownerStamped ? `
+            <button onclick="navigateTo('progress')" class="coral-sticker-btn w-full py-2.5 rounded-2xl font-hand text-base">
+              约定生效！去看看今天的服务进度 →
+            </button>
+          ` : ''}
+        </div>
+      `;
+    }
+
+    function toggleAgreementItem(idx) {
+      appState.agreementItems[idx].checked = !appState.agreementItems[idx].checked;
+      renderCurrentPage();
+    }
+
+    function handleOwnerStamp() {
+      appState.ownerStamped = true;
+      updateCompanionUI('flag', '双方都按爪印啦，约定正式生效！');
+      spawnHearts();
+      showToast('啪嗒！你的爪印已盖在约定上~');
+      renderCurrentPage();
+    }
+
+    // 4. 服务 / 订单进度「它今天的一天」
+    function renderProgressPage() {
+      const catPhoto1 = 'https://images.unsplash.com/photo-1574158622682-e40e69881006?auto=format&fit=crop&w=300&q=80';
+      const catPhoto2 = 'https://images.unsplash.com/photo-1513360371669-4adf3dd7dff8?auto=format&fit=crop&w=300&q=80';
+      const catPhoto3 = 'https://images.unsplash.com/photo-1543852786-1cf6624b9987?auto=format&fit=crop&w=300&q=80';
+
+      return `
+        <div class="space-y-3.5 pt-1">
+          <header class="flex items-center justify-between px-1">
+            <div>
+              <h1 class="font-hand text-xl text-[#3B2B21]">它今天的一天</h1>
+              <p class="text-xs text-[#9A8578]">每一步都有照片与时间邮戳</p>
+            </div>
+            <button onclick="navigateTo('report')" class="text-xs font-bold text-[#3B2B21] bg-[#A8C6A1]/60 px-3 py-1.5 rounded-full border border-[#6B4F3A]/40 flex items-center gap-1">
+              <span>📋 本单存档</span>
+            </button>
+          </header>
+
+          <!-- 小栖牵引绳纵向时间线 -->
+          <div class="relative pl-6 pr-1 pt-2 space-y-4">
+            <!-- 牵引绳主线（手绘虚线+实线） -->
+            <div class="absolute left-[15px] top-3 bottom-4 w-[3px] border-l-[2.5px] border-dashed border-[#E8674A]/70"></div>
+
+            <!-- 节点 1：出门 -->
+            <div class="relative">
+              <span class="absolute -left-[22px] top-1 w-4 h-4 rounded-full bg-[#A8C6A1] border-2 border-[#3B2B21] flex items-center justify-center text-[9px] font-bold">✓</span>
+              <div class="scrap-card p-3">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-[#3B2B21]">1. 宠托师准时出发</span>
+                  <span class="font-note text-xs text-[#9A8578]">13:50</span>
+                </div>
+                <p class="text-[11px] text-[#5A4638] mt-1">林溪已携带一次性鞋套、消毒喷雾与逗猫棒出发。</p>
+              </div>
+            </div>
+
+            <!-- 节点 2：签到（贴纸邮票样式小地图） -->
+            <div class="relative">
+              <span class="absolute -left-[22px] top-1 w-4 h-4 rounded-full bg-[#A8C6A1] border-2 border-[#3B2B21] flex items-center justify-center text-[9px] font-bold">✓</span>
+              <div class="scrap-card p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-bold text-[#3B2B21]">2. 到家门口签到</span>
+                  <span class="font-note text-xs text-[#9A8578]">14:12</span>
+                </div>
+                <!-- 贴纸邮票样式地图卡 -->
+                <div class="bg-[#E6EFF6] border-2 border-dashed border-[#5C87A8]/60 rounded-xl p-2.5 flex items-center justify-between">
+                  <div class="flex items-center gap-2">
+                    <div class="w-9 h-9 rounded-lg bg-[#FFFDF9] border border-[#5C87A8]/40 flex items-center justify-center text-base">📍</div>
+                    <div>
+                      <p class="text-[11px] font-bold text-[#3B2B21]">静安区 · 梧桐里 3号楼</p>
+                      <p class="text-[10px] text-[#5C87A8]">距离约定地址 12m · 准点抵达</p>
+                    </div>
+                  </div>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-[#FFFDF9] text-[#5C87A8] border border-[#5C87A8]/30">邮票签到</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 节点 3：喂食（拍立得白框照片 + 胶带） -->
+            <div class="relative">
+              <span class="absolute -left-[22px] top-1 w-4 h-4 rounded-full bg-[#A8C6A1] border-2 border-[#3B2B21] flex items-center justify-center text-[9px] font-bold">✓</span>
+              <div class="scrap-card p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-bold text-[#3B2B21]">3. 添粮换水 · 干饭时间</span>
+                  <span class="font-note text-xs text-[#9A8578]">14:20</span>
+                </div>
+                <div class="flex gap-3 items-center">
+                  <!-- 拍立得小照片 -->
+                  <div onclick="openPhotoModal('${catPhoto1}', '午后换水与冻干添粮', '今日 14:20 · 宠托师林溪实拍')" class="polaroid-frame w-24 shrink-0 cursor-pointer transform -rotate-2 hover:rotate-0 transition-transform relative">
+                    <div class="washi-tape-blue -top-2 left-1/2 -translate-x-1/2 !w-10 !h-2.5"></div>
+                    <img src="${catPhoto1}" alt="喂食实拍" class="w-full h-16 object-cover">
+                    <p class="font-note text-[10px] text-center text-[#5A4638] mt-1">14:20 干饭中</p>
+                  </div>
+                  <div class="text-[11px] text-[#5A4638] space-y-1">
+                    <p>“水碗已刷洗并换上凉白开，冻干 25g 刚倒进碗里年糕就跑过来蹭腿啦~”</p>
+                    <span class="inline-block text-[10px] text-[#E8674A] underline cursor-pointer" onclick="openPhotoModal('${catPhoto1}', '午后换水与冻干添粮', '今日 14:20 · 宠托师林溪实拍')">点击放大拍立得</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- 节点 4：铲屎（包含可交互的“补证中”雾蓝便签节点） -->
+            <div class="relative">
+              <span class="absolute -left-[22px] top-1 w-4 h-4 rounded-full ${appState.missingPhotoUploaded ? 'bg-[#A8C6A1]' : 'bg-[#8FB8D8]'} border-2 border-[#3B2B21] flex items-center justify-center text-[9px] font-bold">
+                ${appState.missingPhotoUploaded ? '✓' : '!'}
+              </span>
+              <div class="scrap-card p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-xs font-bold text-[#3B2B21]">4. 清理猫砂盆与排便记录</span>
+                  <span class="font-note text-xs text-[#9A8578]">14:32</span>
+                </div>
+
+                ${appState.missingPhotoUploaded ? `
+                  <div class="flex gap-3 items-center">
+                    <div onclick="openPhotoModal('${catPhoto2}', '猫砂盆清理后状态确认', '今日 14:35 · 补传凭证已存证')" class="polaroid-frame w-24 shrink-0 cursor-pointer transform rotate-1">
+                      <div class="washi-tape-apricot -top-2 left-1/2 -translate-x-1/2 !w-10 !h-2.5"></div>
+                      <img src="${catPhoto2}" alt="清理后实拍" class="w-full h-16 object-cover">
+                      <p class="font-note text-[10px] text-center text-[#5A4638] mt-1">14:35 已补证</p>
+                    </div>
+                    <div class="text-[11px] text-[#5A4638]">
+                      <p class="text-[#3B2B21] font-bold">✓ 补证照片已贴入小本本</p>
+                      <p class="mt-0.5">便便成型健康，砂盆周围已用吸尘器清理干净。</p>
+                    </div>
+                  </div>
+                ` : `
+                  <!-- 雾蓝小便签：补证中 -->
+                  <div class="bg-[#8FB8D8]/20 border border-dashed border-[#5C87A8] rounded-xl p-2.5 flex items-center justify-between">
+                    <div>
+                      <span class="text-[11px] font-bold text-[#3B2B21]">🏷️ 少一张清理后的猫砂盆照片</span>
+                      <p class="text-[10px] text-[#5A4638] mt-0.5">小栖已提醒林溪补拍上传</p>
+                    </div>
+                    <button onclick="simulateUploadMissingPhoto()" class="px-2.5 py-1 rounded-lg bg-[#5C87A8] text-white text-[10px] font-bold shadow-xs active:scale-95">
+                      模拟已补传
+                    </button>
+                  </div>
+                `}
+              </div>
+            </div>
+
+            <!-- 节点 5：陪玩与关窗 -->
+            <div class="relative">
+              <span class="absolute -left-[22px] top-1 w-4 h-4 rounded-full bg-[#A8C6A1] border-2 border-[#3B2B21] flex items-center justify-center text-[9px] font-bold">✓</span>
+              <div class="scrap-card p-3">
+                <div class="flex items-center justify-between mb-1.5">
+                  <span class="text-xs font-bold text-[#3B2B21]">5. 逗猫陪玩 20 分钟 & 关窗离场</span>
+                  <span class="font-note text-xs text-[#9A8578]">14:55</span>
+                </div>
+                <div class="flex items-center justify-between">
+                  <p class="text-[11px] text-[#5A4638]">门窗已检查反锁，玄关挡板复位。</p>
+                  <button onclick="openPhotoModal('${catPhoto3}', '陪玩互动与门窗确认', '今日 14:55 · 服务圆满完成')" class="text-[11px] font-bold text-[#E8674A] shrink-0 ml-2">看照片 →</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function simulateUploadMissingPhoto() {
+      appState.missingPhotoUploaded = true;
+      updateCompanionUI('roll', '拍了照存进小本本咯，全部齐活！');
+      spawnHearts();
+      showToast('收到补传照片！已自动盖上存证章');
+      renderCurrentPage();
+    }
+
+    // 5. 服务报告「本单存档」
+    function renderReportPage() {
+      const p1 = 'https://images.unsplash.com/photo-1574158622682-e40e69881006?auto=format&fit=crop&w=300&q=80';
+      const p2 = 'https://images.unsplash.com/photo-1513360371669-4adf3dd7dff8?auto=format&fit=crop&w=300&q=80';
+      const p3 = 'https://images.unsplash.com/photo-1543852786-1cf6624b9987?auto=format&fit=crop&w=300&q=80';
+
+      return `
+        <div class="space-y-3.5 pt-1">
+          <header class="flex items-center justify-between px-1">
+            <div>
+              <h1 class="font-hand text-xl text-[#3B2B21]">本单存档报告</h1>
+              <p class="text-xs text-[#9A8578]">档案编号 #SH-20261113</p>
+            </div>
+            <button onclick="navigateTo('progress')" class="text-xs text-[#5A4638] bg-[#FDEBDA] px-2.5 py-1 rounded-full border border-[#9A8578]/30">← 时间线</button>
+          </header>
+
+          <!-- 牛皮纸文件夹主卡 -->
+          <div class="scrap-card-kraft p-4 pt-5 relative">
+            <!-- 文件夹顶部标签耳 -->
+            <div class="absolute -top-2.5 left-4 bg-[#F3E3CE] border-t border-l border-r border-[#5A4638]/30 px-3 py-0.5 rounded-t-lg text-[10px] font-bold text-[#6B4F3A]">
+              年糕的照护档案袋
+            </div>
+
+            <!-- 左上角“已核验”大爪印邮戳 -->
+            <div class="flex items-center justify-between mb-3">
+              <div class="postmark-stamp w-16 h-16 text-[10px] font-bold leading-tight bg-[#FFFDF9]/40">
+                <span>🐾</span>
+                <span>已核验</span>
+                <span class="text-[8px]">11.13</span>
+              </div>
+              <div class="text-right">
+                <p class="font-hand text-lg text-[#3B2B21]">服务圆满完成</p>
+                <p class="text-xs text-[#5A4638]">照护时长：60 分钟 · 宠托师林溪</p>
+                <span class="inline-block mt-1 text-[10px] px-2 py-0.5 rounded bg-[#A8C6A1]/60 text-[#3B2B21] font-bold">约定 4/4 条全部达成</span>
+              </div>
+            </div>
+
+            <!-- 栏目一：做了什么（清单打勾） -->
+            <div class="bg-[#FFFDF9] rounded-xl p-3 border border-[#9A8578]/25 mb-3">
+              <h3 class="font-hand text-sm text-[#3B2B21] mb-1.5">① 今天做了这些事：</h3>
+              <ul class="space-y-1 text-xs text-[#5A4638]">
+                <li class="flex items-center gap-1.5"><span class="text-[#5C87A8] font-bold">☑</span> 冻干主食 25g 添粮 + 凉白开换新</li>
+                <li class="flex items-center gap-1.5"><span class="text-[#5C87A8] font-bold">☑</span> 猫砂盆清理（排便正常，精神活泼）</li>
+                <li class="flex items-center gap-1.5"><span class="text-[#5C87A8] font-bold">☑</span> 逗猫棒互动陪玩 20 分钟</li>
+                <li class="flex items-center gap-1.5"><span class="text-[#5C87A8] font-bold">☑</span> 离场门窗反锁安全复核</li>
+              </ul>
+            </div>
+
+            <!-- 栏目二：证据贴纸墙（可点击放大） -->
+            <div class="mb-4">
+              <h3 class="font-hand text-sm text-[#3B2B21] mb-2">② 证据贴纸墙（点照片可放大）：</h3>
+              <div class="grid grid-cols-3 gap-2">
+                <div onclick="openPhotoModal('${p1}', '换水与冻干添粮', '14:20 实拍存证')" class="polaroid-frame cursor-pointer transform -rotate-2 hover:rotate-0 transition-transform">
+                  <img src="${p1}" alt="证据1" class="w-full h-14 object-cover">
+                  <p class="font-note text-[9px] text-center text-[#5A4638] mt-1">添粮换水</p>
+                </div>
+                <div onclick="openPhotoModal('${p2}', '猫砂盆清理记录', '14:35 实拍存证')" class="polaroid-frame cursor-pointer transform rotate-1 hover:rotate-0 transition-transform">
+                  <img src="${p2}" alt="证据2" class="w-full h-14 object-cover">
+                  <p class="font-note text-[9px] text-center text-[#5A4638] mt-1">砂盆清洁</p>
+                </div>
+                <div onclick="openPhotoModal('${p3}', '陪玩与门窗安全确认', '14:55 实拍存证')" class="polaroid-frame cursor-pointer transform -rotate-1 hover:rotate-0 transition-transform">
+                  <img src="${p3}" alt="证据3" class="w-full h-14 object-cover">
+                  <p class="font-note text-[9px] text-center text-[#5A4638] mt-1">安全关门</p>
+                </div>
+              </div>
+            </div>
+
+            <!-- 栏目三：锯齿边收据小票账单 -->
+            <div class="receipt-box px-3.5 py-2.5 text-xs text-[#5A4638]">
+              <div class="flex items-center justify-between border-b border-dashed border-[#9A8578]/40 pb-1.5 mb-1.5">
+                <span class="font-bold text-[#3B2B21]">③ 费用小票明细</span>
+                <span class="text-[10px] text-[#9A8578]">已支付</span>
+              </div>
+              <div class="flex justify-between py-0.5">
+                <span>单次上门照护（60分钟）</span>
+                <span>¥45.00</span>
+              </div>
+              <div class="flex justify-between py-0.5">
+                <span>平台安心保障与留痕存证</span>
+                <span>¥3.00</span>
+              </div>
+              <div class="flex justify-between pt-1.5 mt-1 border-t border-dashed border-[#9A8578]/40 font-bold text-[#3B2B21]">
+                <span>合计实付</span>
+                <span class="font-hand text-base text-[#E8674A]">¥48.00</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 验收与评分（迁自工作台的主人收尾逻辑） -->
+          <div class="scrap-card p-3.5 mt-1">
+            <div class="flex items-center justify-between mb-1">
+              <h3 class="font-hand text-sm text-[#3B2B21]">给这次照护打个分</h3>
+              <span class="text-[10px] text-[#9A8578]">${appState.reportScore > 0 ? appState.reportScore + '.0 分' : '还没打分'}</span>
+            </div>
+            <div class="flex items-center gap-0.5">
+              ${[1,2,3,4,5].map(n => `<button class="score-star ${appState.reportScore >= n ? 'on' : ''}" onclick="setReportScore(${n})" aria-label="${n} 分">★</button>`).join('')}
+            </div>
+            ${appState.reportAccepted
+              ? `<div class="mt-2.5 flex items-center gap-2 bg-[#ACD4A5]/20 border border-dashed border-[#ACD4A5] rounded-xl px-3 py-2">
+                   <span class="text-base">🐾</span>
+                   <p class="text-[11px] text-[#3F6B37] font-bold">已确认验收，记录已写进年糕的档案</p>
+                 </div>`
+              : `<button onclick="acceptReport()" class="coral-sticker-btn w-full mt-2.5 py-2 rounded-xl font-hand text-sm">确认验收这一单</button>`}
+          </div>
+
+          <!-- 底部存档手写小字 -->
+          <p class="font-note text-sm text-center text-[#6B4F3A] px-2">
+            “ 本页已存入毛孩子的服务历史，随时可以翻回来看 ”
+          </p>
+        </div>
+      `;
+    }
+
+    function setReportScore(n) {
+      appState.reportScore = n;
+      if (n >= 5) updateCompanionUI('medal', '五星好评！林溪看到会开心的~');
+      renderCurrentPage();
+    }
+
+    function acceptReport() {
+      appState.reportAccepted = true;
+      updateCompanionUI('medal', '验收完成，这一页正式存进档案袋啦！');
+      spawnHearts();
+      showToast('已验收，记录已写进年糕的档案 ✓');
+      renderCurrentPage();
+    }
+
+    // 6. 毛孩子档案「小鱼干存折」
+    function renderArchivePage() {
+      const pet = appState.pets[appState.selectedPetIndex];
+      // 生成 12 格手账日历，带服务日期小邮戳
+      const days = ['11.01', '11.02', '11.04', '11.06', '11.08', '11.10', '11.11', '11.13'];
+      const calendarHtml = days.map(day => {
+        const hasService = pet.stamps.includes(day);
+        return `
+          <div onclick="${hasService ? "navigateTo('report')" : "showToast('这一天毛孩子在家里睡大觉~')"}" class="aspect-square rounded-xl border ${hasService ? 'border-[#E8674A] bg-[#FDEBDA]/70 cursor-pointer' : 'border-dashed border-[#9A8578]/35 bg-[#FFFDF9]'} flex flex-col items-center justify-center p-1 relative">
+            <span class="text-[10px] text-[#9A8578]">${day}</span>
+            ${hasService ? `
+              <span class="mt-0.5 w-6 h-6 rounded-full border border-[#E8674A] text-[#E8674A] flex items-center justify-center text-[10px] font-bold transform -rotate-12">🐾</span>
+            ` : `
+              <span class="mt-1 text-[9px] text-[#9A8578]/40">·</span>
+            `}
+          </div>
+        `;
+      }).join('');
+
+      return `
+        <div class="space-y-3.5 pt-1">
+          <header class="flex items-center justify-between px-1">
+            <div>
+              <h1 class="font-hand text-xl text-[#3B2B21]">小鱼干存折</h1>
+              <p class="text-xs text-[#9A8578]">每一页都是它的成长与被照顾记录</p>
+            </div>
+            <!-- 切换宠物标签 -->
+            <div class="flex gap-1 bg-[#FDEBDA] p-1 rounded-full border border-[#9A8578]/30">
+              ${appState.pets.map((p, idx) => `
+                <button onclick="switchPetArchive(${idx})" class="px-2.5 py-0.5 rounded-full text-xs font-bold transition-colors ${appState.selectedPetIndex === idx ? 'bg-[#E8674A] text-white' : 'text-[#5A4638]'}">
+                  ${p.name}
+                </button>
+              `).join('')}
+            </div>
+          </header>
+
+          <!-- 宠物存折封面质感卡 -->
+          <div class="scrap-card-apricot p-4 relative">
+            <div class="washi-tape-blue -top-2.5 right-6 rotate-2"></div>
+            <div class="flex items-center gap-3.5">
+              <img src="${pet.photo}" alt="${pet.name}" class="w-16 h-16 rounded-2xl object-cover border-2 border-[#FFFDF9] shadow-sm">
+              <div>
+                <div class="flex items-center gap-2">
+                  <h2 class="font-hand text-xl text-[#3B2B21]">${pet.name}</h2>
+                  <span class="text-[10px] px-2 py-0.5 rounded-full bg-[#FFFDF9] text-[#6B4F3A] border border-[#9A8578]/30">${pet.weight}</span>
+                </div>
+                <p class="text-xs text-[#5A4638] mt-0.5">${pet.breed}</p>
+                <p class="text-[11px] text-[#9A8578] mt-1">🎂 生日：${pet.birthday}</p>
+              </div>
+            </div>
+
+            <hr class="stitch-divider">
+
+            <!-- 小贴纸标注（疫苗与忌口） -->
+            <div class="space-y-2 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-[#A8C6A1]/60 text-[#3B2B21] font-bold text-[10px] shrink-0">疫苗贴纸</span>
+                <span class="text-[#3B2B21]">${pet.vaccine}</span>
+              </div>
+              <div class="flex items-start gap-2">
+                <span class="px-2 py-0.5 rounded bg-[#E8674A]/20 text-[#C94F35] font-bold text-[10px] shrink-0">忌口提醒</span>
+                <span class="text-[#5A4638]">${pet.dietNote}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- 服务历史日历格 -->
+          <div class="scrap-card p-3.5">
+            <div class="flex items-center justify-between mb-2.5">
+              <h3 class="font-hand text-base text-[#3B2B21]">十一月照护邮戳页</h3>
+              <span class="text-[10px] text-[#E8674A]">点击爪印可翻看存档报告</span>
+            </div>
+            <div class="grid grid-cols-4 gap-2">
+              ${calendarHtml}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function switchPetArchive(idx) {
+      appState.selectedPetIndex = idx;
+      const petName = appState.pets[idx].name;
+      updateCompanionUI('happy', `翻到${petName}的小鱼干存折啦~`);
+      renderCurrentPage();
+    }
+
+    // 7. 我的页面（切换底部伙伴 + 常用地址与约定模板）
+    function renderProfilePage() {
+      const isCat = appState.companionType === 'cat';
+      return `
+        <div class="space-y-3.5 pt-1">
+          <header class="px-1">
+            <h1 class="font-hand text-xl text-[#3B2B21]">我的手账屋</h1>
+            <p class="text-xs text-[#9A8578]">管理你的毛孩子、伙伴与常用约定</p>
+          </header>
+
+          <!-- 身份切换：进入宠托师工作台 -->
+          <div class="role-card p-3.5 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <span class="w-9 h-9 rounded-xl bg-[#FFFDF9] border border-[#8FBEDF]/55 flex items-center justify-center text-base">🔁</span>
+              <div>
+                <p class="text-xs font-bold text-[#3B2B21]">切换到宠托师身份</p>
+                <p class="text-[10px] text-[#5C87A8] mt-0.5">接单、任务线、证据补拍</p>
+              </div>
+            </div>
+            <button onclick="toggleRole()" class="text-[11px] font-bold text-white bg-[#5C87A8] px-3 py-1.5 rounded-full shadow-[0_2px_0_#4A728F] active:translate-y-0.5">去接单 →</button>
+          </div>
+
+          <!-- 宠主名片卡 -->
+          <div class="scrap-card p-4 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+              <div class="w-12 h-12 rounded-2xl bg-[#FDEBDA] border border-[#6B4F3A] flex items-center justify-center text-2xl">🧑</div>
+              <div>
+                <h2 class="font-hand text-lg text-[#3B2B21]">陈默 · 两只猫的铲屎官</h2>
+                <p class="text-xs text-[#9A8578]">已累计托付 9 次 · 100% 安心存证</p>
+              </div>
+            </div>
+            <span class="postmark-stamp w-11 h-11 text-[9px] font-bold">
+              <span>老朋友</span>
+              <span>认证</span>
+            </span>
+          </div>
+
+          <!-- 切换底部陪伴伙伴：小栖 vs 阿浪 -->
+          <div class="scrap-card-apricot p-4">
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="font-hand text-base text-[#3B2B21]">选择你的手账陪伴伙伴</h3>
+              <span class="text-[10px] text-[#6B4F3A]">实时陪伴在底部导航上方</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+              <button onclick="switchCompanion('cat')" class="p-2.5 rounded-xl border-2 text-left transition-all ${isCat ? 'border-[#E8674A] bg-[#FFFDF9] shadow-xs' : 'border-transparent bg-[#FFFDF9]/60'}">
+                <div class="flex items-center justify-between">
+                  <span class="text-lg">🐱</span>
+                  ${isCat ? '<span class="text-[10px] font-bold text-[#E8674A]">当前陪伴</span>' : ''}
+                </div>
+                <p class="font-hand text-sm text-[#3B2B21] mt-1">奶橘团子「小栖」</p>
+                <p class="text-[10px] text-[#9A8578]">软糯爱打盹，细心盯紧每张照片</p>
+              </button>
+
+              <button onclick="switchCompanion('dog')" class="p-2.5 rounded-xl border-2 text-left transition-all ${!isCat ? 'border-[#E8674A] bg-[#FFFDF9] shadow-xs' : 'border-transparent bg-[#FFFDF9]/60'}">
+                <div class="flex items-center justify-between">
+                  <span class="text-lg">🐶</span>
+                  ${!isCat ? '<span class="text-[10px] font-bold text-[#E8674A]">当前陪伴</span>' : ''}
+                </div>
+                <p class="font-hand text-sm text-[#3B2B21] mt-1">奶白柴犬「阿浪」</p>
+                <p class="text-[10px] text-[#9A8578]">憨厚小卫士，摇尾巴守护每一单</p>
+              </button>
+            </div>
+          </div>
+
+          <!-- 常用地址与约定模板 -->
+          <div class="scrap-card p-3.5 space-y-2.5 text-xs">
+            <div class="flex items-center justify-between py-1 border-b border-dashed border-[#9A8578]/35">
+              <span class="text-[#5A4638]">📍 常用上门地址</span>
+              <span class="font-bold text-[#3B2B21]">静安区·梧桐里 3号楼 402</span>
+            </div>
+            <div class="flex items-center justify-between py-1 border-b border-dashed border-[#9A8578]/35">
+              <span class="text-[#5A4638]">📝 常用照护约定模板</span>
+              <span class="text-[#E8674A] font-bold">双猫标准喂养模板 ›</span>
+            </div>
+            <div class="flex items-center justify-between py-1">
+              <span class="text-[#5A4638]">🛡️ 门锁安全与保险保障</span>
+              <span class="text-[#5C87A8] font-bold">已开启全程留痕</span>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function switchCompanion(type) {
+      appState.companionType = type;
+      const msg = type === 'cat' ? '喵呜~ 小栖回来继续帮你看家啦！' : '汪！阿浪上线，尾巴已就位！';
+      updateCompanionUI('happy', msg);
+      spawnHearts();
+      renderCurrentPage();
+    }
+
+    /* ================= 双身份：导航渲染 / 身份切换 ================= */
+    function renderNav() {
+      const nav = document.getElementById('app-nav');
+      if (!nav) return;
+
+      if (appState.role === 'sitter') {
+        nav.innerHTML = `
+          <button onclick="navigateTo('tasks')" data-tab="tasks" class="tab-btn flex flex-col items-center justify-center w-16 py-1 text-[#9A8578] transition-transform active:scale-90">
+            <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="5" y="5.5" width="18" height="17" rx="4"/>
+              <path d="M10 11.5h8M10 16h5"/>
+            </svg>
+            <span class="text-[11px] font-medium">任务</span>
+          </button>
+
+          <button onclick="navigateTo('line')" data-tab="line" class="tab-btn flex flex-col items-center justify-center w-16 py-1 text-[#9A8578] transition-transform active:scale-90">
+            <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="9" cy="8" r="2.4"/>
+              <circle cx="9" cy="20" r="2.4"/>
+              <path d="M9 10.5v7"/>
+              <path d="M14.5 8h7M14.5 20h5"/>
+            </svg>
+            <span class="text-[11px] font-medium">任务线</span>
+          </button>
+
+          <button onclick="navigateTo('sitterProfile')" data-tab="sitterProfile" class="tab-btn flex flex-col items-center justify-center w-16 py-1 text-[#9A8578] transition-transform active:scale-90">
+            <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="14" cy="10.5" r="4"/>
+              <path d="M6 23c1.4-4 4.4-6 8-6s6.6 2 8 6"/>
+            </svg>
+            <span class="text-[11px] font-medium">我的</span>
+          </button>`;
+        return;
+      }
+
+      nav.innerHTML = `
+        <button onclick="navigateTo('home')" data-tab="home" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#3B2B21] transition-transform active:scale-90">
+          <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="14" cy="18" rx="5.5" ry="4.5" fill="currentColor" fill-opacity="0.15"/>
+            <circle cx="7.5" cy="12" r="2.2"/>
+            <circle cx="11.8" cy="8.5" r="2.2"/>
+            <circle cx="16.5" cy="8.5" r="2.2"/>
+            <circle cx="20.5" cy="12" r="2.2"/>
+          </svg>
+          <span class="text-[11px] font-bold">首页</span>
+        </button>
+
+        <button onclick="navigateTo('progress')" data-tab="progress" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90 relative">
+          <span id="service-dot" class="absolute top-1 right-3 w-2 h-2 rounded-full bg-[#E8674A]"></span>
+          <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="7" width="20" height="14" rx="3"/>
+            <path d="M5 9l9 6 9-6"/>
+          </svg>
+          <span class="text-[11px] font-medium">服务</span>
+        </button>
+
+        <div class="relative -top-3.5 flex flex-col items-center">
+          <button onclick="navigateTo('publish')" class="w-14 h-14 rounded-full bg-[#E8674A] text-[#FFFDF9] border-[3px] border-[#FFFDF9] shadow-[0_4px_0_#C94F35,0_8px_16px_rgba(232,103,74,0.38)] flex items-center justify-center transition-transform hover:scale-105 active:translate-y-1">
+            <svg class="w-8 h-8" viewBox="0 0 32 32" fill="currentColor">
+              <path d="M16 16.5c-3.8 0-6.8 2.6-6.8 5.4 0 2.1 1.7 3.3 3.6 3.3 1.2 0 2.1-.4 3.2-.4s2 .4 3.2.4c1.9 0 3.6-1.2 3.6-3.3 0-2.8-3-5.4-6.8-5.4z"/>
+              <ellipse cx="8.2" cy="13.5" rx="2.3" ry="3.1" transform="rotate(-18 8.2 13.5)"/>
+              <ellipse cx="13.2" cy="9.8" rx="2.3" ry="3.2" transform="rotate(-6 13.2 9.8)"/>
+              <ellipse cx="18.8" cy="9.8" rx="2.3" ry="3.2" transform="rotate(6 18.8 9.8)"/>
+              <ellipse cx="23.8" cy="13.5" rx="2.3" ry="3.1" transform="rotate(18 23.8 13.5)"/>
+            </svg>
+          </button>
+          <span class="text-[10px] font-bold text-[#E8674A] mt-0.5">发需求</span>
+        </div>
+
+        <button onclick="navigateTo('archive')" data-tab="archive" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90">
+          <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 14c-3.5-4.5-9.5-4.5-13 0 3.5 4.5 9.5 4.5 13 0z"/>
+            <path d="M20 14l4-3.5v7L20 14z"/>
+            <circle cx="10.5" cy="13.5" r="1" fill="currentColor"/>
+          </svg>
+          <span class="text-[11px] font-medium">档案</span>
+        </button>
+
+        <button onclick="navigateTo('profile')" data-tab="profile" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90">
+          <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 13l9-7 9 7"/>
+            <path d="M7 11.5V22h14V11.5"/>
+            <path d="M12 22v-5a2 2 0 0 1 4 0v5"/>
+          </svg>
+          <span class="text-[11px] font-medium">我的</span>
+        </button>`;
+    }
+
+    function updateTabHighlight() {
+      const map = { report: 'progress', agreement: 'publish' };
+      const activeTab = map[appState.currentPage] || appState.currentPage;
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const tabName = btn.getAttribute('data-tab');
+        if (tabName === activeTab) {
+          btn.classList.remove('text-[#9A8578]');
+          btn.classList.add('text-[#E8674A]');
+        } else {
+          btn.classList.remove('text-[#E8674A]');
+          btn.classList.add('text-[#9A8578]');
+        }
+      });
+    }
+
+    // 身份切换：主人手账 <-> 宠托师工作台
+    function toggleRole() {
+      appState.role = appState.role === 'owner' ? 'sitter' : 'owner';
+      appState.currentPage = appState.role === 'owner' ? 'home' : 'tasks';
+
+      const pill = document.getElementById('role-pill');
+      if (pill) {
+        pill.textContent = appState.role === 'owner' ? '主人' : '宠托师';
+        pill.style.background = appState.role === 'owner' ? '#FDEBDA' : 'rgba(143,190,223,.32)';
+      }
+
+      applyRoleChrome();
+      renderNav();
+      updateTabHighlight();
+      renderCurrentPage();
+      showToast(appState.role === 'owner' ? '已切回主人手账本' : '已切到宠托师工作台');
+    }
+
+    function applyRoleChrome() {
+      document.body.setAttribute('data-role', appState.role);
+      const isOwner = appState.role === 'owner';
+      const isPublish = isOwner && appState.currentPage === 'publish';
+      const composer = document.getElementById('chat-composer');
+      const dock = document.getElementById('pet-companion-dock');
+      if (composer) composer.classList.toggle('hidden', !isPublish);
+      if (dock) dock.style.display = (!isOwner || isPublish) ? 'none' : 'flex';
+    }
+
+    /* ================= 宠托师工作台：实时接口 ================= */
+    function sitterSubmitOnboard() { return window.PetWorldSitter?.submitApplication(); }
+    function openSitterTask(id) { return window.PetWorldSitter?.openOrder(id); }
+    function backToTaskList() { return window.PetWorldSitter?.back(); }
+    function sitterTakeTask() { return window.PetWorldSitter?.acceptOrder(); }
+    function sitterStep(id) { return window.PetWorldSitter?.submitTask(id); }
+    function sitterReportAll() { return window.PetWorldSitter?.showReport(); }
+    function renderSitterTasks() { return window.PetWorldSitter?.renderTasks() || '<div class="scrap-card p-5">正在加载宠托师工作台…</div>'; }
+    function renderSitterLine() { return window.PetWorldSitter?.renderLine() || '<div class="scrap-card p-5">正在加载真实任务线…</div>'; }
+    function renderSitterProfile() { return window.PetWorldSitter?.renderProfile() || '<div class="scrap-card p-5">正在加载宠托师资料…</div>'; }
+    /* ================= 路由与导航高亮 ================= */
+    function navigateTo(page) {
+      appState.currentPage = page;
+
+      // 身份外观：主人发布页显示对话条并收起小栖；宠托师身份整体隐藏小栖
+      applyRoleChrome();
+
+      // 更新底部 Tab 激活样式
+      updateTabHighlight();
+
+      // 根据页面切换小栖的状态与气泡文案
+      const stateMap = {
+        home: { mood: 'doze', text: '我盯着呢，你去忙~' },
+        publish: { mood: 'note', text: '想去哪儿？告诉我就行' },
+        agreement: { mood: appState.ownerStamped ? 'flag' : 'note', text: appState.ownerStamped ? '约定生效啦，放心出发！' : '看一眼约定，按爪印就能开工啦' },
+        progress: { mood: appState.missingPhotoUploaded ? 'roll' : 'flag', text: appState.missingPhotoUploaded ? '照片全齐啦，已贴进小本本~' : '少一张砂盆照，我帮你去要啦' },
+        report: { mood: 'medal', text: '这次的约定，都做到了！' },
+        archive: { mood: 'happy', text: '翻翻小鱼干存折，满满都是回忆~' },
+        profile: { mood: 'happy', text: '随时可以切换我和阿浪来陪你哦~' },
+        tasks: { mood: 'note', text: '接单前先看清照护清单哦~' },
+        line: { mood: 'flag', text: '每一步都记得拍照存证！' },
+        sitterProfile: { mood: 'medal', text: '辛苦啦，今天的单都很干净~' }
+      };
+
+      const targetState = stateMap[page] || { mood: 'doze', text: '我盯着呢，你去忙~' };
+      updateCompanionUI(targetState.mood, targetState.text);
+
+      renderCurrentPage();
+    }
+
+    function renderCurrentPage() {
+      const container = document.getElementById('main-content');
+      container.scrollTop = 0;
+      // 主人发布页为对话输入条预留底部空间
+      container.style.paddingBottom = (appState.role === 'owner' && appState.currentPage === 'publish') ? '186px' : '';
+
+      // 宠托师工作台
+      if (appState.role === 'sitter') {
+        switch (appState.currentPage) {
+          case 'line':
+            container.innerHTML = renderSitterLine();
+            return;
+          case 'sitterProfile':
+            container.innerHTML = renderSitterProfile();
+            return;
+          default:
+            container.innerHTML = renderSitterTasks();
+            return;
+        }
+      }
+
+      switch (appState.currentPage) {
+        case 'home':
+          container.innerHTML = renderHomePage();
+          break;
+        case 'publish':
+          container.innerHTML = renderPublishPage();
+          break;
+        case 'agreement':
+          container.innerHTML = renderAgreementPage();
+          break;
+        case 'progress':
+          container.innerHTML = renderProgressPage();
+          break;
+        case 'report':
+          container.innerHTML = renderReportPage();
+          break;
+        case 'archive':
+          container.innerHTML = renderArchivePage();
+          break;
+        case 'profile':
+          container.innerHTML = renderProfilePage();
+          break;
+        default:
+          container.innerHTML = renderHomePage();
+      }
+    }
+
+    // 页面加载初始化
+    window.addEventListener('DOMContentLoaded', () => {
+      document.body.setAttribute('data-role', appState.role);
+      renderNav();
+      navigateTo('home');
+    });
+  </script>
+  <script src="/pet-world-owner.js" defer></script>
+  <script src="/pet-world-sitter.js" defer></script>
+</body>
+</html>

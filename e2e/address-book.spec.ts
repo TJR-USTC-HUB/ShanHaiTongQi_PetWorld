@@ -1,0 +1,51 @@
+import { expect, test } from "@playwright/test";
+
+test("主人从我的进入地址簿，保存后刷新可复用，编辑不丢失默认地址", async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const before = `中关村路 18 号 2 单元 ${suffix}室`;
+  const after = `中关村路 18 号 3 单元 ${suffix}室`;
+  await page.goto("/me");
+  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await expect(page).toHaveURL(/\/me$/);
+  await page.getByRole("link", { name: "管理服务地址" }).click();
+  await expect(page).toHaveURL(/\/addresses$/);
+  await page.getByRole("button", { name: "新增地址" }).click();
+  await page.getByLabel("服务区域").selectOption("海淀区");
+  await page.getByLabel("详细地址").fill(before);
+  await page.getByLabel("设为默认地址").check();
+  await page.getByRole("button", { name: "保存地址" }).click();
+  await expect(page.getByText(`北京市海淀区${before}`, { exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(`北京市海淀区${before}`, { exact: true })).toBeVisible();
+  const card = page.locator(".address-book .ui-card").filter({ hasText: before });
+  await card.getByRole("button", { name: "编辑" }).click();
+  await page.getByLabel("详细地址").fill(after);
+  await page.getByRole("button", { name: "保存地址" }).click();
+  await expect(page.getByText(`北京市海淀区${after}`, { exact: true })).toBeVisible();
+  await expect(page.locator(".address-book .ui-card").filter({ hasText: after }).getByText("默认", { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "experiments/address-book-390.png" });
+});
+
+test("选用保存的地址后返回对话，会话只留区级信息和不透明引用", async ({ page }) => {
+  await page.goto("/login");
+  await page.getByRole("button", { name: "进入 ADMIN", exact: true }).click();
+  await expect(page).toHaveURL(/\/assistant$/);
+  const created = await page.request.post("/api/conversations", { data: {} });
+  expect(created.ok(), `会话接口状态 ${created.status()}`).toBe(true);
+  const conversationId: string = (await created.json()).data.conversation.conversationId;
+  await page.goto(`/addresses?conversationId=${encodeURIComponent(conversationId)}`);
+  const detail = `测试街 9 号 ${Date.now().toString(36)}室`;
+  await page.getByRole("button", { name: "新增地址" }).click();
+  await page.getByLabel("服务区域").selectOption("朝阳区");
+  await page.getByLabel("详细地址").fill(detail);
+  await page.getByRole("button", { name: "保存地址" }).click();
+  await page.locator(".address-book .ui-card").filter({ hasText: detail }).getByRole("button", { name: "使用此地址" }).click();
+  await expect(page).toHaveURL(new RegExp(`/assistant\\?conversationId=${conversationId}$`));
+  const state = await page.request.get(`/api/conversations/${encodeURIComponent(conversationId)}`);
+  expect(state.ok()).toBe(true);
+  const payload = (await state.json()).data.conversation;
+  expect(payload.context.known.district).toBe("朝阳区");
+  expect(payload.context.known.serviceAddressRef).toMatch(/^address:/);
+  expect(JSON.stringify(payload)).not.toContain(detail);
+});

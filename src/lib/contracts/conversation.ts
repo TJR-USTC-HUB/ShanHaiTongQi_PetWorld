@@ -62,6 +62,7 @@ export const conversationCardSchema = z.discriminatedUnion("kind", [
 export type ConversationCard = z.infer<typeof conversationCardSchema>;
 export const conversationResponseSchema = z.object({
   conversationId: id, revision: z.number().int().nonnegative(), mode: z.enum(["fake", "real"]),
+  replyMode: z.enum(["fake", "real"]), replyFallbackReason: id.optional(),
   text, cards: z.array(conversationCardSchema), question: text.optional(),
   unsupportedService: z.boolean(), fallbackReason: id.optional(),
 }).strict();
@@ -81,6 +82,8 @@ export interface ConversationDomainServices extends Pick<OrderDomainServices, "s
   /** Reopens the owner's unified conversation, creating one only when none exists. */
   getOrCreateConversation(ownerId: string, orderId?: string): Promise<ConversationState>;
   readConversation(conversationId: string, actorId: string): Promise<ConversationState>;
+  /** Owner-authorized recent messages, oldest to newest within the requested window. */
+  readConversationHistory(conversationId: string, actorId: string, limit?: number): Promise<Array<{ role: "user" | "assistant" | "system"; text: string }>>;
   /** Atomically compare revision and save state plus its optional bound request draft. Never partially commit. */
   saveConversation(state: ConversationState, actorId: string, expectedRevision: number, idempotencyKey: string, parsedRequest?: ParsedRequest): Promise<void>;
   /** Must atomically verify the stored draft/version and create only that one pet, idempotently. */

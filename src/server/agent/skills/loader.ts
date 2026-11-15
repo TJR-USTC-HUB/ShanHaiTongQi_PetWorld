@@ -13,7 +13,8 @@ const root = path.join(process.cwd(), "src/server/agent/skills");
 export async function loadSkill(stage: AgentStage): Promise<AgentSkill> {
   const file = path.join(root, stage, "SKILL.md");
   const raw = await readFile(file, "utf8");
-  const match = raw.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
+  const normalized = raw.replace(/\r\n?/g, "\n");
+  const match = normalized.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
   if (!match) throw new Error("AGENT_SKILL_INVALID_FRONTMATTER");
   const fields = Object.fromEntries(match[1].split("\n").filter(Boolean).map((line) => {
     const index = line.indexOf(":");

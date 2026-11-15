@@ -52,7 +52,7 @@ export function redactAgentText(value: string): string {
   return value
     .replace(/\bsk-[\w-]+\b/g, "[REDACTED]")
     .replace(/(?:\+?86[- ]?)?1[3-9]\d{9}/g, "[REDACTED_PHONE]")
-    .replace(/(?:地址|住址|门禁|门牌|电话|手机|钥匙|密码)\s*[:：=]?[^，。；;\n]*/g, "[REDACTED_PRIVATE]")
+    .replace(/(?:地址|住址|门禁|门锁|门码|门牌|电话|手机|钥匙|密码)\s*[:：=]?[^，。；;\n]*/g, "[REDACTED_PRIVATE]")
     .replace(/[\u4e00-\u9fffA-Za-z0-9]{1,30}(?:路|街|巷|弄)\s*\d+号[^，。；;\n]*/g, "[REDACTED_ADDRESS]");
 }
 export function redactAgentValue(value: unknown): unknown {

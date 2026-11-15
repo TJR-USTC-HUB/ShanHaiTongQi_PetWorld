@@ -10,6 +10,7 @@ import {
   type ParsedRequest,
 } from "@/lib/contracts";
 import { prisma as defaultPrisma } from "@/server/db";
+import { addressIdFromReference, readOwnedServiceAddress, districtCentres } from "@/server/addresses";
 
 type Db = typeof defaultPrisma;
 export type ConversationMessageRole = "user" | "assistant" | "system";
@@ -146,8 +147,8 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
 
   async readConversationHistory(conversationId: string, actorId: string, limit = 100): Promise<ConversationMessage[]> {
     await this.readConversation(conversationId, actorId);
-    const rows = await this.db.agentMessage.findMany({ where: { sessionId: conversationId, text: { not: "" } }, orderBy: { createdAt: "asc" }, take: Math.max(1, Math.min(limit, 200)) });
-    return rows.map((row) => ({ id: row.id, sessionId: row.sessionId, role: row.role as ConversationMessageRole, text: row.text, card: row.card, createdAt: row.createdAt }));
+    const rows = await this.db.agentMessage.findMany({ where: { sessionId: conversationId, text: { not: "" } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: Math.max(1, Math.min(limit, 200)) });
+    return rows.reverse().map((row) => ({ id: row.id, sessionId: row.sessionId, role: row.role as ConversationMessageRole, text: row.text, card: row.card, createdAt: row.createdAt }));
   }
 
   async appendMessage(input: { sessionId: string; actorId: string; role: ConversationMessageRole; text: string; card?: unknown; clientMessageId?: string }): Promise<ConversationMessage> {
@@ -209,18 +210,31 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
    * Raw addresses and coordinates never enter the model conversation. */
   async setServiceLocation(input: { conversationId: string; actorId: string; serviceAddressRef: string; foodLocationRef?: string; district?: string }): Promise<ConversationState> {
     const current = await this.readConversation(input.conversationId, input.actorId);
-    // Location confirmation is an additive update. The request draft may
-    // already contain the pet, time and budget extracted from earlier turns;
-    // replacing context.known here would silently erase those facts before
-    // the owner creates the order.
+    const addressId = addressIdFromReference(input.serviceAddressRef);
+    if (addressId) {
+      const address = await readOwnedServiceAddress(input.actorId, addressId, this.db);
+      if (address.district !== input.district) throw new ConversationPersistenceError("INVALID_INPUT", "服务地址所在区域不一致");
+    } else if (!input.district || input.serviceAddressRef !== `preset:${input.district}` || !Object.hasOwn(districtCentres, input.district)) {
+      throw new ConversationPersistenceError("INVALID_INPUT", "请选择已保存的服务地址");
+    }
+    if (current.orderId) {
+      const order = await this.db.order.findFirst({ where: { id: current.orderId, ownerId: input.actorId }, select: { status: true } });
+      if (!order || !["DRAFT", "NEEDS_INFO"].includes(order.status)) throw new ConversationPersistenceError("CONFLICT", "当前方案已生成，服务地址不能直接替换；请重新发起需求");
+    }
+    // Location confirmation extends earlier pet, time, and budget facts.
     const baseKnown = current.requestDraft?.known ?? current.context.known;
-    const known = { ...baseKnown, serviceAddressRef: input.serviceAddressRef, ...(input.foodLocationRef ? { foodLocationRef: input.foodLocationRef } : {}), ...(input.district ? { district: input.district } : {}) };
-    const context = conversationContextSchema.parse({ ...current.context, known: { ...current.context.known, ...known }, serviceAddressRef: input.serviceAddressRef });
+    const known = { ...baseKnown, serviceAddressRef: input.serviceAddressRef,
+      ...(input.foodLocationRef ? { foodLocationRef: input.foodLocationRef } : {}),
+      ...(input.district ? { district: input.district } : {}) };
+    const source = { field: "serviceAddressRef", text: input.serviceAddressRef, source: "owner_message" as const };
+    const foodSource = input.foodLocationRef ? [{ field: "foodLocationRef", text: input.foodLocationRef, source: "owner_message" as const }] : [];
+    const context = conversationContextSchema.parse({ ...current.context, known: { ...current.context.known, ...known }, serviceAddressRef: input.serviceAddressRef,
+      sourceSpans: [...current.context.sourceSpans.filter((span) => span.field !== "serviceAddressRef" && span.field !== "foodLocationRef"), source, ...foodSource] });
     const requestDraft = current.requestDraft ? {
       ...current.requestDraft,
       known,
       missingRequired: current.requestDraft.missingRequired.filter((field) => (known as Record<string, unknown>)[field] === undefined),
-      sourceSpans: [...current.requestDraft.sourceSpans, { field: "serviceAddressRef", text: input.serviceAddressRef, source: "owner_message" as const }],
+      sourceSpans: [...current.requestDraft.sourceSpans.filter((span) => span.field !== "serviceAddressRef" && span.field !== "foodLocationRef"), source, ...foodSource],
     } : undefined;
     const next = conversationStateSchema.parse({ ...current, revision: current.revision + 1, context, ...(requestDraft ? { requestDraft } : {}) });
     await this.saveConversation(next, input.actorId, current.revision, `service-location:${input.conversationId}:${input.serviceAddressRef}`,
@@ -236,6 +250,9 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     const current = await this.db.agentSession.findUnique({ where: { id: state.conversationId }, select: { ownerId: true, revision: true } });
     if (!current) throw new ConversationPersistenceError("NOT_FOUND", "会话不存在");
     if (current.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权写入该会话");
+    if (valid.orderId && !(await this.db.order.findFirst({ where: { id: valid.orderId, ownerId: actorId }, select: { id: true } }))) {
+      throw new ConversationPersistenceError("FORBIDDEN", "无权绑定该订单");
+    }
     // The idempotency key is represented by a deterministic message marker. It
     // is kept in the same transaction as the state update, so retries never
     // partially save a request draft.
@@ -248,7 +265,9 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
         context: valid.context as unknown as Prisma.InputJsonValue,
         petDrafts: valid.petDrafts as unknown as Prisma.InputJsonValue,
         requestDraft: valid.requestDraft ? valid.requestDraft as unknown as Prisma.InputJsonValue : Prisma.JsonNull,
-        orderId: valid.orderId ?? null,
+        // Omitted means this turn did not change the order binding. A stale
+        // pre-order dialogue snapshot must never detach an existing order.
+        ...(valid.orderId ? { orderId: valid.orderId } : {}),
       } });
       if (updated.count !== 1) throw new ConversationPersistenceError("CONFLICT", "会话版本已变化");
       if (parsedRequest) {

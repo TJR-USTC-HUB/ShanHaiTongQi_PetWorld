@@ -1,5 +1,5 @@
-import { handleError, jsonOk } from "@/app/api/_utils";
-import { requireCurrentUser } from "@/server/auth/session";
-import { prisma } from "@/server/db";
-import { OrderError } from "@/server/orders/state-machine";
-export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) { try { const user = await requireCurrentUser(); if (user.role !== "ADMIN") throw new OrderError("FORBIDDEN", "只有管理员可以处理工单"); const { id } = await context.params; return jsonOk({ issue: await prisma.issueV13.update({ where: { id }, data: { status: "RESOLVED", assignedTo: user.id, resolution: { resolvedBy: user.id } } }) }); } catch (error) { return handleError(error); } }
+import { jsonError } from "@/app/api/_utils";
+
+// Human decisions now require the independent administrator session, a reason,
+// an idempotency key and an audit entry through /api/admin/issues/[id]/resolve.
+export async function POST() { return jsonError("NOT_FOUND", "请从人工后台处理工单", 404); }

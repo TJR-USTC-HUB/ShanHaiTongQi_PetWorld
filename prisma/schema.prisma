@@ -39,9 +39,44 @@ enum ProviderType {
 
 enum ProviderStatus {
   pending
+  needs_more_info
   approved
   rejected
   suspended
+
+  @@schema("public")
+}
+
+enum AdminRole {
+  REVIEWER
+  SUPPORT
+  SUPER
+
+  @@schema("public")
+}
+
+enum AdminStatus {
+  ACTIVE
+  DISABLED
+
+  @@schema("public")
+}
+
+enum ComplaintStatus {
+  SUBMITTED
+  IN_PROGRESS
+  WAITING_RESPONDENT
+  WAITING_COMPLAINANT
+  ANSWERED
+  CLOSED
+  WITHDRAWN
+
+  @@schema("public")
+}
+
+enum ComplaintPartyRole {
+  OWNER
+  SITTER
 
   @@schema("public")
 }
@@ -295,6 +330,7 @@ model User {
   agentSessions    AgentSession[]
   notificationsV13 NotificationV13[]
   agentInteractions AgentInteraction[] @relation("AgentInteractionActor")
+  serviceAddresses ServiceAddress[]
 
   @@schema("public")
 }
@@ -337,6 +373,25 @@ model AgentMessage {
   @@schema("public")
 }
 
+/// Reusable owner-only service locations. The detail never enters AgentSession
+/// JSON or a model request; an order keeps its own immutable selection snapshot.
+model ServiceAddress {
+  id         String    @id @default(cuid())
+  ownerId    String
+  label      String
+  city       String    @default("北京市")
+  district   String
+  detail     String
+  isDefault  Boolean   @default(false)
+  lastUsedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+
+  @@index([ownerId, updatedAt])
+  @@schema("public")
+}
+
 model Session {
   id        String    @id @default(cuid())
   userId    String
@@ -347,6 +402,51 @@ model Session {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+  @@schema("public")
+}
+
+model AdminAccount {
+  id             String         @id @default(cuid())
+  username       String         @unique
+  passwordHash   String
+  displayName    String
+  role           AdminRole      @default(SUPER)
+  status         AdminStatus    @default(ACTIVE)
+  failedAttempts Int            @default(0)
+  lockedUntil    DateTime?
+  lastLoginAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  sessions       AdminSession[]
+
+  @@schema("public")
+}
+
+model AdminSession {
+  id        String       @id @default(cuid())
+  adminId   String
+  tokenHash String       @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime     @default(now())
+  admin     AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+
+  @@index([adminId, expiresAt])
+  @@schema("public")
+}
+
+model AdminActionLog {
+  id         String   @id @default(cuid())
+  adminId    String?
+  action     String
+  targetType String
+  targetId   String
+  detail     Json
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([adminId, createdAt])
+  @@index([targetType, targetId, createdAt])
   @@schema("public")
 }
 
@@ -445,6 +545,7 @@ model ProviderProfile {
   species            String[]
   districts          String[]
   priceText          String
+  tierPricing        Json?
   bio                String
   status             ProviderStatus @default(pending)
   linkedPublicPetIds String[]
@@ -455,6 +556,9 @@ model ProviderProfile {
   longitude          Float?
   serviceRadiusM     Int?
   demoFlag           Boolean        @default(false)
+  suspendedAt        DateTime?
+  suspendReason      String?
+  upheldComplaintCount Int          @default(0)
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   ordersV13          Order[]        @relation("OrderProvider")
@@ -474,13 +578,63 @@ model ProviderApplication {
   priceText    String
   bio          String
   status       ProviderStatus @default(pending)
+  version      Int            @default(1)
+  originLatitude Float?
+  originLongitude Float?
+  serviceRadiusM Int?
+  tierPricing  Json?
+  healthReportMediaId String?
+  healthReportIssuedAt DateTime?
+  healthReportExpiresAt DateTime?
   reviewReason String?
   reviewedBy   String?
   reviewedAt   DateTime?
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
+  reviewLogs   ProviderReviewLog[]
+  documents    ProviderDocument[]
 
   @@index([applicantId, status])
+  @@schema("public")
+}
+
+model ProviderReviewLog {
+  id                 String              @id @default(cuid())
+  applicationId      String
+  applicationVersion Int
+  adminId            String
+  action             String
+  checklist          Json
+  reason             String?
+  idempotencyKey     String
+  createdAt          DateTime            @default(now())
+  application        ProviderApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([applicationId, idempotencyKey])
+  @@index([applicationId, createdAt])
+  @@schema("public")
+}
+
+model ProviderDocument {
+  id            String              @id @default(cuid())
+  applicantId   String
+  providerId    String?
+  applicationId String?
+  type          String
+  storageKey    String              @unique
+  mimeType      String
+  sizeBytes     Int
+  sha256        String
+  originalName  String
+  issuedAt      DateTime?
+  expiresAt     DateTime?
+  status        String              @default("SUBMITTED")
+  createdAt     DateTime            @default(now())
+  application   ProviderApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
+
+  @@index([applicantId, createdAt])
+  @@unique([applicantId, sha256])
+  @@index([applicationId, type])
   @@schema("public")
 }
 
@@ -827,6 +981,7 @@ model Order {
   requestParsed       Json?
   district            String?
   addressRef          String?
+  serviceAddressSnapshot Json?
   priceCents          Int?
   pricingSnapshot     Json?
   ownerConfirmedAt    DateTime?
@@ -855,11 +1010,65 @@ model Order {
   agentToolCalls      AgentToolCall[]
   agentRuns           AgentRun[]
   agentContext        OrderAgentContext?
+  complaints          Complaint[]
 
   @@index([ownerId, status])
   @@index([providerId, status])
   @@index([source, status])
   @@index([requestId])
+  @@schema("public")
+}
+
+model Complaint {
+  id                  String             @id @default(cuid())
+  complaintNo         String             @unique
+  orderId             String
+  complainantUserId   String
+  complainantRole     ComplaintPartyRole
+  respondentUserId    String
+  category            String
+  description         String
+  mediaIds            Json
+  requestedResolution String
+  priority            String             @default("NORMAL")
+  status              ComplaintStatus    @default(SUBMITTED)
+  assigneeAdminId     String?
+  acceptDueAt         DateTime
+  respondDueAt        DateTime?
+  verdict             String?
+  resolutionType      String?
+  refundCents         Int                @default(0)
+  refundState         String             @default("NONE")
+  reopenCount         Int                @default(0)
+  createRequestId     String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  answeredAt          DateTime?
+  closedAt            DateTime?
+  order               Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  messages            ComplaintMessage[]
+
+  @@unique([complainantUserId, createRequestId])
+  @@index([orderId, status])
+  @@index([status, priority, createdAt])
+  @@schema("public")
+}
+
+model ComplaintMessage {
+  id             String    @id @default(cuid())
+  complaintId    String
+  senderType     String
+  senderId       String?
+  body           String
+  mediaIds       Json
+  internal       Boolean   @default(false)
+  aiDraft        Boolean   @default(false)
+  idempotencyKey String?
+  createdAt      DateTime  @default(now())
+  complaint      Complaint @relation(fields: [complaintId], references: [id], onDelete: Cascade)
+
+  @@unique([complaintId, idempotencyKey])
+  @@index([complaintId, createdAt])
   @@schema("public")
 }
 

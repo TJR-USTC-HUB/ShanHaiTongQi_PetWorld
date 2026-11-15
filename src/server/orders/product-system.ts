@@ -1,31 +1,51 @@
 import { Prisma, OrderSource, OrderStatusV13 } from "@prisma/client";
 import { z } from "zod";
-import { carePetSnapshotSchema, parsedRequestSchema, type ConversationState } from "@/lib/contracts";
+import { conversationStateSchema, parsedRequestSchema, type ConversationState } from "@/lib/contracts";
+import { contractConsentSchema, contractReviewDetailsSchema, type ContractConsent, type ContractReviewDetails } from "@/lib/contracts/contract-review";
 import { generateCareContract } from "@/server/ai/care-contract";
-import { getConversationServices } from "@/server/agent/runtime";
+import { sanitizeConversationText } from "@/server/ai/conversation-extractor";
 import { prisma as defaultPrisma } from "@/server/db";
+import { addressIdFromReference, addressReference, districtCentres, markServiceAddressUsed, readOwnedServiceAddress } from "@/server/addresses";
+import { assertCurrentConsent, buildProductContractInput, contractReview, fingerprint, makeConsentPayload, readReviewOrder, reviewDetails, reviewInputFingerprint } from "./contract-review";
 import {
-  acceptOrderByProvider, approveCareContractVersion, calculateDistanceTierQuote, createCareContractVersion,
+  acceptOrderByProvider, calculateDistanceTierQuote, providerPriceTiers, createCareContractVersion,
   createOrder, listCandidateProviders, transitionOrder, appendOrderEvent, OrderError,
 } from "@/server/orders/state-machine";
 
 type Db = typeof defaultPrisma;
 const parsedKnownSchema = z.record(z.unknown());
+const publicVerificationQuestionSchema = z.object({ id: z.string(), prompt: z.string(), kind: z.string(), options: z.array(z.string()).optional() });
 
 function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
-function petSnapshot(pet: { id: string; name: string; species: string; profile: Prisma.JsonValue }) {
-  const profile = record(pet.profile);
-  const value = {
-    petId: pet.id, name: pet.name, species: pet.species,
-    ...(typeof profile.color === "string" ? { color: profile.color } : {}),
-    ...(typeof profile.personality === "string" ? { personality: profile.personality } : {}),
-    ...(typeof profile.diet === "string" ? { diet: profile.diet } : {}),
-    ...(typeof profile.taboos === "string" ? { taboos: profile.taboos } : {}),
-    ...(typeof profile.healthNotes === "string" ? { healthNotes: profile.healthNotes } : {}),
-    ...(typeof profile.careNotes === "string" ? { careNotes: profile.careNotes } : {}),
-    ...(profile.feeding && typeof profile.feeding === "object" && !Array.isArray(profile.feeding) ? { feeding: profile.feeding } : {}),
+
+function providerContractReview(review: ReturnType<typeof contractReview>) {
+  const safeText = (value: string) => sanitizeConversationText(value);
+  const current = review.current;
+  return {
+    ...review,
+    details: {},
+    blockingReasons: review.blockingReasons.map(safeText),
+    cancellationProposal: review.cancellationProposal ? safeText(review.cancellationProposal) : null,
+    conflicts: review.conflicts.map((conflict) => ({ ...conflict, question: safeText(conflict.question) })),
+    current: current ? {
+      ...current,
+      plan: current.plan ? {
+        ...current.plan,
+        tasks: current.plan.tasks.map((task) => ({
+          ...task,
+          title: safeText(task.title),
+          instruction: safeText(task.instruction),
+          verificationQuestions: task.verificationQuestions.map((question) => ({
+            ...question,
+            prompt: safeText(question.prompt),
+            ...(question.options ? { options: question.options.map(safeText) } : {}),
+          })),
+        })),
+        specialRequirements: current.plan.specialRequirements.map((item) => ({ ...item, text: safeText(item.text) })),
+        prohibitions: current.plan.prohibitions.map((item) => ({ ...item, text: safeText(item.text) })),
+      } : undefined,
+    } : null,
   };
-  return carePetSnapshotSchema.parse(value);
 }
 
 function requestFromState(state: ConversationState) {
@@ -37,22 +57,40 @@ function requestFromState(state: ConversationState) {
 
 function missingForOrder(request: ReturnType<typeof requestFromState>) {
   const known = request.known as Record<string, unknown>;
-  // A district is resolved to a controlled centre until the verified address
-  // picker is connected; the opaque address reference remains optional here.
-  return ["serviceType", "petId", "preferredStart", "budgetCents"].filter((field) => known[field] === undefined);
+  const missing = ["serviceType", "petId", "preferredStart", "budgetCents"].filter((field) => known[field] === undefined);
+  if (typeof known.district !== "string" || !Object.hasOwn(districtCentres, known.district)) missing.push("district");
+  return missing;
 }
 
-// The dialogue only stores a district reference. Until a verified address
-// picker is wired in, matching uses a documented district centre; an unknown
-// district deliberately produces no candidates.
-const DISTRICT_CENTRES: Record<string, { latitude: number; longitude: number }> = {
-  海淀区: { latitude: 39.983, longitude: 116.307 },
-  朝阳区: { latitude: 39.93, longitude: 116.45 },
-};
+const requestCoreFields = ["serviceType", "preferredStart", "preferredEnd", "durationMinutes", "district", "budgetCents"] as const;
 
-async function bindSessionOrder(sessionId: string, ownerId: string, orderId: string, db: Db) {
-  const result = await db.agentSession.updateMany({ where: { id: sessionId, ownerId }, data: { orderId } });
-  if (result.count !== 1) throw new OrderError("FORBIDDEN", "会话不存在或不属于当前用户");
+/** Only the safe request core is shared with the dialogue. Care details,
+ * contact routes and supplies positions remain in the order review store. */
+async function syncBoundConversationCore(tx: Prisma.TransactionClient, orderId: string, ownerId: string, details: ContractReviewDetails) {
+  const updates: Record<string, unknown> = Object.fromEntries(requestCoreFields.filter((field) => details[field] !== undefined).map((field) => [field, details[field]]));
+  if (details.district && Object.hasOwn(districtCentres, details.district)) {
+    const order = await tx.order.findUnique({ where: { id: orderId }, select: { addressRef: true, district: true } });
+    if (!addressIdFromReference(order?.addressRef)) updates.serviceAddressRef = `preset:${details.district}`;
+    else if (order?.district !== details.district) throw new OrderError("CONFLICT", "服务区域与已选地址不一致，请先确认地址");
+  }
+  if (Object.keys(updates).length === 0) return;
+  const changedFields = new Set(Object.keys(updates));
+  const sources = Object.entries(updates).map(([field, value]) => ({ field, text: String(value), source: "owner_message" as const }));
+  const mergeSources = (current: ConversationState["context"]["sourceSpans"]) => [...current.filter((span) => !changedFields.has(span.field)), ...sources];
+  const sessions = await tx.agentSession.findMany({ where: { orderId, ownerId }, orderBy: { id: "asc" } });
+  for (const row of sessions) {
+    const state = conversationStateSchema.parse({ conversationId: row.id, ownerId: row.ownerId, revision: row.revision, context: row.context, petDrafts: row.petDrafts, ...(row.requestDraft ? { requestDraft: row.requestDraft } : {}), orderId });
+    const requestKnown: Record<string, unknown> = { ...state.requestDraft?.known, ...updates };
+    const missing = state.requestDraft?.missingRequired.filter((field) => requestKnown[field] === undefined) ?? [];
+    const next = conversationStateSchema.parse({
+      ...state, revision: state.revision + 1,
+      context: { ...state.context, known: { ...state.context.known, ...updates }, sourceSpans: mergeSources(state.context.sourceSpans), ...(updates.serviceAddressRef ? { serviceAddressRef: updates.serviceAddressRef } : {}) },
+      ...(state.requestDraft ? { requestDraft: { ...state.requestDraft, known: requestKnown, sourceSpans: mergeSources(state.requestDraft.sourceSpans), missingRequired: missing, ownerQuestions: [] } } : {}),
+    });
+    if (fingerprint({ context: state.context, requestDraft: state.requestDraft }) === fingerprint({ context: next.context, requestDraft: next.requestDraft })) continue;
+    await tx.agentSession.update({ where: { id: row.id }, data: { revision: next.revision, context: next.context as Prisma.InputJsonValue, requestDraft: next.requestDraft ? next.requestDraft as Prisma.InputJsonValue : Prisma.JsonNull } });
+    await appendOrderEvent({ orderId, actorId: ownerId, eventType: "CONVERSATION_REQUEST_SYNCED", payload: { conversationId: row.id, revision: next.revision, fields: [...changedFields] }, idempotencyKey: `conversation-form:${row.id}:${next.revision}` }, tx);
+  }
 }
 
 type ProviderProfileForMatching = {
@@ -64,6 +102,7 @@ type ProviderProfileForMatching = {
   latitude: number | null;
   longitude: number | null;
   serviceRadiusM: number | null;
+  tierPricing: Prisma.JsonValue | null;
 };
 
 function serviceLocation(value: unknown): { latitude: number; longitude: number } | null {
@@ -96,7 +135,8 @@ function providerOffer(order: { ownerId: string; serviceType: string; district: 
   }
   const distance = Math.round(distanceM(location, { latitude: provider.latitude, longitude: provider.longitude }));
   if (distance > provider.serviceRadiusM) return null;
-  return { distanceM: distance, quoteCents: calculateDistanceTierQuote(distance).priceCents };
+  try { return { distanceM: distance, quoteCents: calculateDistanceTierQuote(distance, providerPriceTiers(provider.tierPricing)).priceCents }; }
+  catch { return null; }
 }
 
 /**
@@ -108,7 +148,7 @@ function providerOffer(order: { ownerId: string; serviceType: string; district: 
 export async function listProviderTaskOffers(providerUserId: string, db: Db = defaultPrisma) {
   const profile = await db.providerProfile.findFirst({
     where: { userId: providerUserId },
-    select: { id: true, userId: true, status: true, isListed: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true },
+    select: { id: true, userId: true, status: true, isListed: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, tierPricing: true },
   });
   if (!profile || profile.status !== "approved" || !profile.isListed) return { profile, recommended: [], accepted: [], history: [] };
   const orders = await db.order.findMany({
@@ -126,7 +166,10 @@ export async function listProviderTaskOffers(providerUserId: string, db: Db = de
   const withOffer = orders.flatMap((order) => {
     const offer = providerOffer(order, profile);
     if (!offer) return [];
-    return [{ id: order.id, status: order.status, updatedAt: order.updatedAt, providerId: order.providerId, priceCents: order.priceCents ?? offer.quoteCents, distanceM: offer.distanceM, district: order.district, serviceType: order.serviceType, pet: order.pet }];
+    return [{ id: order.id, status: order.status, updatedAt: order.updatedAt, providerId: order.providerId,
+      priceCents: order.providerId ? order.priceCents ?? offer.quoteCents : offer.quoteCents,
+      distanceM: offer.distanceM, district: order.district, serviceType: order.serviceType,
+      pet: order.providerId ? order.pet : { name: "待主人选择", species: order.pet.species } }];
   });
   return {
     profile,
@@ -137,55 +180,185 @@ export async function listProviderTaskOffers(providerUserId: string, db: Db = de
 }
 
 export async function createPlatformOrderFromConversation(sessionId: string, ownerId: string, db: Db = defaultPrisma, requestedPetId?: string) {
-  const state = await getConversationServices().readConversation(sessionId, ownerId);
-  const request = requestFromState(state);
-  // A conversation may contain several already-authorized pets. The caller
-  // must select one explicitly unless the extractor grounded a single pet or
-  // this session just confirmed one new pet. Never silently choose the first.
-  const petId = requestedPetId ?? (typeof request.known.petId === "string" ? request.known.petId : state.context.pets.find((pet) => state.petDrafts.some((draft) => draft.confirmedPetId === pet.petId))?.petId ?? (state.context.pets.length === 1 ? state.context.pets[0]?.petId : undefined));
-  if (!petId) throw new OrderError("CONFLICT", "请先确认本次服务对应的宠物");
-  const pet = await db.pet.findUnique({ where: { id: petId }, select: { id: true, ownerId: true } });
-  if (!pet || pet.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只能为自己的宠物建单");
-  const district = typeof request.known.district === "string" ? request.known.district : undefined;
-  const serviceLocation = district ? DISTRICT_CENTRES[district] : undefined;
-  // serviceLocation is an internal, server-resolved pricing fact. Keep it in
-  // the pricing snapshot only; the shared parsed-request contract remains
-  // limited to its documented fields.
-  const known = { ...request.known, petId };
-  const missing = missingForOrder({ ...request, known });
-  const order = await createOrder({ ownerId, petId, source: OrderSource.PLATFORM_MATCHED, requestId: undefined, district, requestRaw: JSON.stringify(request), requestParsed: { ...request, known } as Prisma.InputJsonValue, pricingSnapshot: serviceLocation ? { serviceLocation } as Prisma.InputJsonValue : undefined, priceCents: typeof request.known.budgetCents === "number" ? request.known.budgetCents : undefined }, db);
-  // The V1.3 state machine deliberately requires the information checkpoint
-  // before plan review. A complete request therefore takes two idempotent
-  // transitions; an incomplete request remains at NEEDS_INFO for the next
-  // location/pet confirmation turn.
-  let transitioned;
-  if (missing.length) {
-    transitioned = await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "NEEDS_INFO", idempotencyKey: `conversation-order:${sessionId}:needs-info` }, db);
-  } else {
-    await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "NEEDS_INFO", idempotencyKey: `conversation-order:${sessionId}:needs-info` }, db);
-    transitioned = await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "PLAN_REVIEW", idempotencyKey: `conversation-order:${sessionId}:plan-review` }, db);
-  }
-  await bindSessionOrder(sessionId, ownerId, order.id, db);
-  return { order: transitioned, missingRequired: missing };
+  return db.$transaction(async (tx) => {
+    // Confirmation and retries from several tabs must observe one binding.
+    // The lock also keeps request completion and its status events atomic.
+    await tx.$queryRaw`SELECT "id" FROM "AgentSession" WHERE "id" = ${sessionId} FOR UPDATE`;
+    const row = await tx.agentSession.findUnique({ where: { id: sessionId } });
+    if (!row) throw new OrderError("NOT_FOUND", "会话不存在");
+    if (row.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "无权确认该会话的需求");
+    const state = conversationStateSchema.parse({ conversationId: row.id, ownerId: row.ownerId, revision: row.revision, context: row.context, petDrafts: row.petDrafts, ...(row.requestDraft ? { requestDraft: row.requestDraft } : {}), ...(row.orderId ? { orderId: row.orderId } : {}) });
+    const request = requestFromState(state);
+    if (row.orderId) await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${row.orderId} FOR UPDATE`;
+    const existing = row.orderId ? await tx.order.findUnique({ where: { id: row.orderId } }) : null;
+    if (row.orderId && (!existing || existing.ownerId !== ownerId)) throw new OrderError("FORBIDDEN", "会话绑定的订单不可访问");
+    if (existing && existing.source !== OrderSource.PLATFORM_MATCHED) throw new OrderError("CONFLICT", "不能把商家自有订单改为平台撮合单");
+    const confirmedPetIds = state.context.pets.filter((pet) => state.petDrafts.some((draft) => draft.confirmedPetId === pet.petId)).map((pet) => pet.petId);
+    const petId = requestedPetId ?? request.known.petId ?? existing?.petId ?? (confirmedPetIds.length === 1 ? confirmedPetIds[0] : state.context.pets.length === 1 ? state.context.pets[0]?.petId : undefined);
+    if (!petId) throw new OrderError("CONFLICT", "请先确认本次服务对应的宠物");
+    const pet = await tx.pet.findUnique({ where: { id: petId }, select: { id: true, ownerId: true } });
+    if (!pet || pet.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只能为自己的宠物建单");
+    if (existing && existing.petId !== petId) throw new OrderError("CONFLICT", "本次需求已绑定另一只宠物，请重新确认服务对象");
+    // A retry after plan review returns the saved order. It must not replace
+    // a protocol's input or create another order from the same session.
+    if (existing && !["DRAFT", "NEEDS_INFO"].includes(existing.status)) return { order: existing, missingRequired: [] };
+    const selectedAddressId = addressIdFromReference(request.known.serviceAddressRef);
+    const selectedAddress = selectedAddressId ? await readOwnedServiceAddress(ownerId, selectedAddressId, tx) : null;
+    const district = selectedAddress?.district ?? request.known.district;
+    const serviceLocation = district && Object.hasOwn(districtCentres, district) ? districtCentres[district as keyof typeof districtCentres] : undefined;
+    const known = { ...request.known, petId };
+    if (selectedAddress) known.district = selectedAddress.district;
+    const missing = missingForOrder({ ...request, known });
+    const snapshot = parsedRequestSchema.parse({ ...request, known, missingRequired: missing });
+    const pricingSnapshot: Record<string, unknown> = { ...record(existing?.pricingSnapshot), ...(serviceLocation ? { serviceLocation, locationMode: "DISTRICT_CENTER_ESTIMATE" } : {}) };
+    // Completing a request invalidates its old derived quote, not the care
+    // details and provenance the owner has already saved through the form.
+    delete pricingSnapshot.quoteCents;
+    delete pricingSnapshot.distanceM;
+    delete pricingSnapshot.tierMaxDistanceM;
+    if (!serviceLocation) delete pricingSnapshot.serviceLocation;
+    const addressSnapshot = selectedAddress ? { label: selectedAddress.label, city: selectedAddress.city, district: selectedAddress.district, detail: selectedAddress.detail } : null;
+    const orderInput = { district: district ?? null, addressRef: request.known.serviceAddressRef ?? null, serviceAddressSnapshot: addressSnapshot ? addressSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, requestRaw: JSON.stringify(snapshot), requestParsed: snapshot as Prisma.InputJsonValue, pricingSnapshot: Object.keys(pricingSnapshot).length ? pricingSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, priceCents: null };
+    let order;
+    if (existing) {
+      const savedRequest = parsedRequestSchema.safeParse(existing.requestParsed);
+      if (!savedRequest.success || JSON.stringify(savedRequest.data) !== JSON.stringify(snapshot)) {
+        order = await tx.order.update({ where: { id: existing.id }, data: orderInput });
+        await appendOrderEvent({ orderId: order.id, actorId: ownerId, eventType: "REQUEST_UPDATED", payload: { conversationId: sessionId, revision: state.revision, missingRequired: missing }, idempotencyKey: `conversation-request:${sessionId}:${state.revision}` }, tx);
+      } else order = existing;
+    } else {
+      order = await createOrder({ ownerId, petId, source: OrderSource.PLATFORM_MATCHED, ...orderInput, district, priceCents: undefined, pricingSnapshot: serviceLocation ? { serviceLocation, locationMode: "DISTRICT_CENTER_ESTIMATE" } : undefined,
+        serviceAddressSnapshot: addressSnapshot ?? undefined }, tx);
+      await tx.agentSession.update({ where: { id: sessionId }, data: { orderId: order.id, revision: { increment: 1 } } });
+      await appendOrderEvent({ orderId: order.id, actorId: ownerId, eventType: "REQUEST_CONFIRMED", payload: { conversationId: sessionId, revision: state.revision, missingRequired: missing }, idempotencyKey: `conversation-order:${sessionId}:created` }, tx);
+    }
+    if (order.status === "DRAFT") order = await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "NEEDS_INFO", idempotencyKey: `conversation-order:${sessionId}:needs-info` }, tx);
+    if (missing.length === 0 && order.status === "NEEDS_INFO") order = await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "PLAN_REVIEW", idempotencyKey: `conversation-order:${sessionId}:plan-review` }, tx);
+    return { order, missingRequired: missing };
+  });
+}
+
+/** Owner-selected private address for a not-yet-confirmed platform order.
+ * The address book can later change; this order keeps the selection snapshot. */
+export async function selectProductOrderAddress(orderId: string, ownerId: string, addressId: string, db: typeof defaultPrisma = defaultPrisma) {
+  const selected = await readOwnedServiceAddress(ownerId, addressId, db);
+  const reference = addressReference(selected.id);
+  const addressSnapshot = { label: selected.label, city: selected.city, district: selected.district, detail: selected.detail };
+  const changed = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "AgentSession" WHERE "orderId" = ${orderId} AND "ownerId" = ${ownerId} ORDER BY "id" FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+    if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只能选择自己的订单地址");
+    if (order.source !== OrderSource.PLATFORM_MATCHED || !["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(order.status) || order.ownerConfirmedAt) throw new OrderError("CONFLICT", "当前方案已确认，服务地址不能直接替换");
+    const same = order.addressRef === reference && fingerprint(order.serviceAddressSnapshot) === fingerprint(addressSnapshot);
+    if (same) return { changed: false, needsDraft: false };
+    const raw = record(order.requestParsed);
+    const known = { ...record(raw.known), petId: order.petId, serviceAddressRef: reference, district: selected.district };
+    const fields = new Set(["serviceAddressRef", "district"]);
+    const sourceSpans = [...(Array.isArray(raw.sourceSpans) ? raw.sourceSpans.filter((span) => !fields.has(String(record(span).field))) : []),
+      { field: "serviceAddressRef", text: reference, source: "owner_message" },
+      { field: "district", text: selected.district, source: "owner_message" }];
+    const parsed = parsedRequestSchema.parse({ ...raw, requestId: order.requestId ?? `order:${orderId}`, known,
+      sourceSpans, missingRequired: [], ownerQuestions: [] });
+    const missing = missingForOrder(parsed);
+    const request = parsedRequestSchema.parse({ ...parsed, missingRequired: missing });
+    const pricing: Record<string, unknown> = { ...record(order.pricingSnapshot), serviceLocation: districtCentres[selected.district as keyof typeof districtCentres], locationMode: "DISTRICT_CENTER_ESTIMATE" };
+    delete pricing.quoteCents; delete pricing.distanceM; delete pricing.tierMaxDistanceM;
+    await tx.order.update({ where: { id: orderId }, data: { addressRef: reference, serviceAddressSnapshot: addressSnapshot,
+      district: selected.district, requestRaw: JSON.stringify(request), requestParsed: request as Prisma.InputJsonValue,
+      pricingSnapshot: pricing as Prisma.InputJsonValue, priceCents: null, ownerConfirmedAt: null } });
+    if (order.providerId) {
+      const candidate = (await listCandidateProviders(orderId, ownerId, tx)).find((item) => item.providerId === order.providerId);
+      if (candidate) await tx.order.update({ where: { id: orderId }, data: { priceCents: candidate.quoteCents,
+        pricingSnapshot: { ...pricing, quoteCents: candidate.quoteCents, distanceM: candidate.distanceM, tierMaxDistanceM: candidate.tierMaxDistanceM } } });
+      else await tx.order.update({ where: { id: orderId }, data: { providerId: null, sitterId: null } });
+    }
+    const rows = await tx.agentSession.findMany({ where: { orderId, ownerId }, orderBy: { id: "asc" } });
+    for (const row of rows) {
+      const state = conversationStateSchema.parse({ conversationId: row.id, ownerId: row.ownerId, revision: row.revision,
+        context: row.context, petDrafts: row.petDrafts, ...(row.requestDraft ? { requestDraft: row.requestDraft } : {}), orderId });
+      const source = { field: "serviceAddressRef", text: reference, source: "owner_message" as const };
+      const districtSource = { field: "district", text: selected.district, source: "owner_message" as const };
+      const sources = (spans: ConversationState["context"]["sourceSpans"]) => [...spans.filter((span) => !fields.has(span.field)), source, districtSource];
+      const next = conversationStateSchema.parse({ ...state, revision: state.revision + 1,
+        context: { ...state.context, known: { ...state.context.known, district: selected.district, serviceAddressRef: reference },
+          serviceAddressRef: reference, sourceSpans: sources(state.context.sourceSpans) },
+        ...(state.requestDraft ? { requestDraft: { ...state.requestDraft,
+          known: { ...state.requestDraft.known, district: selected.district, serviceAddressRef: reference },
+          sourceSpans: sources(state.requestDraft.sourceSpans), missingRequired: missing, ownerQuestions: [] } } : {}),
+      });
+      await tx.agentSession.update({ where: { id: row.id }, data: { revision: next.revision,
+        context: next.context as Prisma.InputJsonValue, requestDraft: next.requestDraft ? next.requestDraft as Prisma.InputJsonValue : Prisma.JsonNull } });
+    }
+    await appendOrderEvent({ orderId, actorId: ownerId, eventType: "SERVICE_ADDRESS_SELECTED",
+      payload: { addressId, district: selected.district, matchingMode: "DISTRICT_CENTER_ESTIMATE" },
+      idempotencyKey: `service-address:${orderId}:${addressId}:${order.updatedAt.getTime()}` }, tx);
+    if (order.status === "DRAFT") await transitionOrder({ orderId, actorId: ownerId, nextStatus: "NEEDS_INFO", idempotencyKey: `address:${orderId}:needs-info` }, tx);
+    if (["DRAFT", "NEEDS_INFO"].includes(order.status) && missing.length === 0) await transitionOrder({ orderId, actorId: ownerId, nextStatus: "PLAN_REVIEW", idempotencyKey: `address:${orderId}:plan-review` }, tx);
+    return { changed: true, needsDraft: missing.length === 0 };
+  });
+  await markServiceAddressUsed(ownerId, addressId, db);
+  if (changed.changed && changed.needsDraft) await draftProductContract(orderId, ownerId, db);
+  return { changed: changed.changed };
 }
 
 export async function getProductOrder(orderId: string, actorId: string, db: Db = defaultPrisma) {
+  const publicOrder = await db.order.findUnique({ where: { id: orderId }, select: { id: true, ownerId: true, providerId: true, status: true, district: true, serviceType: true, pet: { select: { species: true } } } });
+  if (!publicOrder) throw new OrderError("NOT_FOUND", "订单不存在");
+  if (publicOrder.ownerId !== actorId && !publicOrder.providerId && publicOrder.status === "PROVIDER_PENDING") {
+    const offered = (await listProviderTaskOffers(actorId, db)).recommended.some((item) => item.id === orderId);
+    if (!offered) throw new OrderError("FORBIDDEN", "无权查看该订单");
+    // An open task can be discovered by matching, approved sitters. The
+    // owner's identity, address, budget, protocol and care details remain
+    // private until the owner selects this particular provider.
+    return {
+      id: publicOrder.id, status: publicOrder.status, district: publicOrder.district, serviceType: publicOrder.serviceType,
+      providerId: null, priceCents: null, viewerRole: "provider" as const,
+      pet: { name: "待主人选择", species: publicOrder.pet.species },
+      requestRaw: null, requestParsed: null, addressRef: null, serviceAddressSnapshot: null, serviceAddress: null, pricingSnapshot: null,
+      contracts: [], visitsV13: [], eventsV13: [], reportsV13: [], agentSessions: [],
+      contractReview: { details: {}, budgetCents: null, quoteCents: null, providerId: null, current: null,
+        ownerConfirmed: false, providerConfirmed: false, canOwnerConfirm: false, canProviderConfirm: false,
+        blockingReasons: ["等待主人选择服务方后查看并确认照护方案。"], cancellationProposal: null, conflicts: [], resolutionEventIds: [] },
+    };
+  }
   const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: { orderBy: { sequenceNo: "asc" }, include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" } } } } }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, eventType: true, payload: true, createdAt: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
   const isOwner = order.ownerId === actorId;
-  const providerProfile = await db.providerProfile.findFirst({ where: { userId: actorId, status: "approved", isListed: true }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true } });
-  const assignedProvider = Boolean(order.providerId && providerProfile?.id === order.providerId);
-  const availableProvider = Boolean(providerProfile && order.status === "PROVIDER_PENDING" && (!order.providerId || order.providerId === providerProfile.id) && providerOffer(order, providerProfile));
-  const isProvider = assignedProvider || availableProvider;
+  const isProvider = Boolean(order.providerId && await db.providerProfile.findFirst({ where: { id: order.providerId, userId: actorId, status: "approved" }, select: { id: true } }));
   if (!isOwner && !isProvider) throw new OrderError("FORBIDDEN", "无权查看该订单");
+  const review = contractReview(await readReviewOrder(orderId, actorId, db));
   const providerHasAccepted = ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED", "ARCHIVED"].includes(order.status);
-  if (assignedProvider && providerHasAccepted) await db.auditLog.create({ data: { actorId, action: "read_order_address", resourceType: "Order", resourceId: order.id, metadata: { orderId: order.id } } });
-  const providerVisits = order.visitsV13.map((visit) => ({ ...visit, tasks: visit.tasks.map((task) => ({ ...task, evidences: task.evidences.map((evidence) => ({ id: evidence.id, evidenceRole: evidence.evidenceRole, sourceState: evidence.sourceState, duplicateFlag: evidence.duplicateFlag, receivedAt: evidence.receivedAt })), verifications: task.verifications.map((verification) => ({ id: verification.id, version: verification.version, fulfillmentState: verification.fulfillmentState, reason: verification.reason, ruleFindings: verification.ruleFindings, createdAt: verification.createdAt })), issues: task.issues.map((issue) => ({ id: issue.id, type: issue.type, status: issue.status, reason: issue.reason, resubmissionCount: issue.resubmissionCount })) })) }));
-  const providerView = isProvider ? { ...order, requestRaw: null, requestParsed: null, addressRef: providerHasAccepted ? order.addressRef : null, visitsV13: providerVisits } : order;
-  // The approved plan is the task preview a sitter needs before accepting.
-  // It contains no owner address, phone, or raw conversation content.
-  const visibleContracts = isOwner ? order.contracts : order.contracts.map((contract) => ({ id: contract.id, version: contract.version, approvalStatus: contract.approvalStatus, content: contract.content }));
-  return { ...providerView, viewerRole: isOwner ? "owner" as const : "provider" as const, pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species }, contracts: visibleContracts, visitsV13: isOwner || order.status !== "DRAFT" ? providerView.visitsV13 : [] };
+  if (isProvider && providerHasAccepted) await db.auditLog.create({ data: { actorId, action: "read_order_address", resourceType: "Order", resourceId: order.id, metadata: { orderId: order.id } } });
+  const visits = isOwner ? order.visitsV13 : order.status === "DRAFT" ? [] : order.visitsV13.map((visit) => ({
+    ...visit,
+    tasks: visit.tasks.map((task) => ({
+      ...task,
+      verificationQuestions: Array.isArray(task.verificationQuestions)
+        ? task.verificationQuestions.flatMap((question) => {
+          const parsed = publicVerificationQuestionSchema.safeParse(question);
+          return parsed.success ? [parsed.data] : [];
+        })
+        : [],
+      evidences: task.evidences.map((evidence) => ({ id: evidence.id, evidenceRole: evidence.evidenceRole, sourceState: evidence.sourceState, duplicateFlag: evidence.duplicateFlag, receivedAt: evidence.receivedAt })),
+      verifications: task.verifications.map((verification) => ({ id: verification.id, version: verification.version, fulfillmentState: verification.fulfillmentState, reason: verification.reason, ruleFindings: verification.ruleFindings, createdAt: verification.createdAt })),
+      issues: task.issues.map((issue) => ({ id: issue.id, type: issue.type, status: issue.status, reason: issue.reason, resubmissionCount: issue.resubmissionCount })),
+    })),
+  }));
+  const addressData = record(order.serviceAddressSnapshot);
+  const serviceAddress = typeof addressData.detail === "string" && typeof addressData.district === "string"
+    ? { label: String(addressData.label ?? "服务地址"), city: String(addressData.city ?? "北京市"), district: addressData.district, detail: addressData.detail }
+    : null;
+  return { ...order, viewerRole: isOwner ? "owner" as const : "provider" as const,
+    pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species },
+    requestRaw: isOwner ? order.requestRaw : null, requestParsed: isOwner ? order.requestParsed : null,
+    addressRef: isOwner || providerHasAccepted ? order.addressRef : null,
+    serviceAddressSnapshot: null,
+    serviceAddress: isOwner || providerHasAccepted ? serviceAddress : null,
+    pricingSnapshot: isOwner ? order.pricingSnapshot : { quoteCents: review.quoteCents },
+    contracts: isOwner ? order.contracts : [], visitsV13: visits,
+    contractReview: isOwner ? review : providerContractReview(review) };
 }
 
 const OWNER_ORDER_GROUPS: Record<"ACTIVE" | "ACCEPTANCE_PENDING" | "COMPLETED" | "CANCELLED", readonly OrderStatusV13[]> = {
@@ -234,6 +407,7 @@ export async function listOwnerOrders(input: { ownerId: string; filter?: OwnerOr
   return { orders, pagination: { page: input.page, pageSize: input.pageSize, total, pageCount: Math.max(1, Math.ceil(total / input.pageSize)) } };
 }
 
+
 export async function rateProductOrder(input: { orderId: string; actorId: string; kind: "plan" | "service"; score: number; sessionId?: string }, db: Db = defaultPrisma) {
   if (!Number.isInteger(input.score) || input.score < 1 || input.score > 5) throw new OrderError("CONFLICT", "评分必须是 1 到 5 分");
   const order = await db.order.findUnique({ where: { id: input.orderId }, include: { contracts: { orderBy: { version: "desc" }, take: 1 } } });
@@ -251,65 +425,148 @@ export async function rateProductOrder(input: { orderId: string; actorId: string
 }
 
 export async function draftProductContract(orderId: string, ownerId: string, db: Db = defaultPrisma, ownerEdits?: string) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" }, take: 1 } } });
-  if (!order || order.ownerId !== ownerId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", order ? "只有宠主可以生成协议草案" : "订单不存在");
-  if (!["DRAFT", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) throw new OrderError("CONFLICT", "当前订单阶段不能生成协议草案");
-  const existingKnown = record(record(order.requestParsed).known);
+  const order = await readReviewOrder(orderId, ownerId, db);
+  if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以生成协议草案");
+  if (!["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) throw new OrderError("CONFLICT", "当前订单阶段不能生成协议草案");
+  const baseInput = buildProductContractInput(order);
+  const edits = ownerEdits?.trim();
+  const existingKnown = record(baseInput.request.known);
   const existingRequirements = Array.isArray(existingKnown.specialRequirements) ? existingKnown.specialRequirements.filter((item): item is string => typeof item === "string") : [];
-  const known = ownerEdits?.trim() ? { ...existingKnown, specialRequirements: [...existingRequirements, ownerEdits.trim()] } : existingKnown;
-  const sourceSpans = Array.isArray(record(order.requestParsed).sourceSpans) ? record(order.requestParsed).sourceSpans as Array<{ field: string; text: string; source: "owner_message" | "pet_profile" | "provider_offer" | "USER_MESSAGE" }> : [];
-  const parsed = parsedRequestSchema.parse({ ...record(order.requestParsed), requestId: order.requestId ?? `order:${order.id}`, known, missingRequired: [], ownerQuestions: [], sourceSpans: [...sourceSpans, ...(ownerEdits?.trim() ? [{ field: "specialRequirements", text: ownerEdits.trim(), source: "owner_message" as const }] : [])] });
-  const input = { order: { orderId: order.id, source: order.source, ownerId: order.ownerId, petId: order.petId, ...(order.providerId ? { providerId: order.providerId } : {}), status: order.status, ...(order.district ? { district: order.district } : {}), serviceType: "CAT_HOME_VISIT" as const, ...(order.contracts[0] ? { contractVersion: order.contracts[0].version } : {}) }, nextVersion: (order.contracts[0]?.version ?? 0) + 1, pet: petSnapshot(order.pet), request: parsed, taskPreferences: [], historyOmissions: [] };
-  const result = await generateCareContract(input, undefined, { previousDraft: order.contracts[0]?.content, ownerEdits });
-  const saved = await createCareContractVersion({ orderId, actorId: ownerId, content: result.draft as unknown as Prisma.InputJsonValue, requiredEvidence: result.draft.tasks.map((task) => task.requiredEvidence), verificationQuestions: result.draft.tasks.flatMap((task) => task.verificationQuestions ?? []), contractHash: result.draft.contentHash }, db);
+  const input = edits ? { ...baseInput, request: parsedRequestSchema.parse({ ...baseInput.request, known: { ...existingKnown, specialRequirements: [...existingRequirements, edits] }, sourceSpans: [...baseInput.request.sourceSpans, { field: "specialRequirements", text: edits, source: "owner_message" as const }] }) } : baseInput;
+  const inputHash = reviewInputFingerprint(order);
+  const result = await generateCareContract(input, undefined, { previousDraft: order.contracts[0]?.content, ownerEdits: edits });
+  const saved = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const current = await readReviewOrder(orderId, ownerId, tx);
+    if (!["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(current.status) || reviewInputFingerprint(current) !== inputHash || (current.contracts[0]?.version ?? 0) + 1 !== result.draft.version) throw new OrderError("CONFLICT", "订单资料或方案版本已变化，请刷新后重新生成");
+    const contract = await createCareContractVersion({ orderId, actorId: ownerId, content: result.draft as unknown as Prisma.InputJsonValue, requiredEvidence: result.draft.tasks.map((task) => task.requiredEvidence), verificationQuestions: result.draft.tasks.flatMap((task) => task.verificationQuestions ?? []), contractHash: result.draft.contentHash }, tx);
+    await tx.order.update({ where: { id: orderId }, data: { ownerConfirmedAt: null } });
+    await appendOrderEvent({ orderId, actorId: ownerId, eventType: "CONTRACT_DRAFTED", payload: { contractId: contract.id, contractHash: contract.contractHash, contractVersion: contract.version, inputHash, mode: result.mode, ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}) }, idempotencyKey: `contract-draft:${contract.id}` }, tx);
+    return contract;
+  });
   return { contract: saved, draft: result.draft, mode: result.mode, fallbackReason: result.fallbackReason };
 }
 
-export async function approveProductContract(contractId: string, ownerId: string, db: Db = defaultPrisma) {
-  const contract = await approveCareContractVersion(contractId, ownerId, db);
-  const current = await db.order.findUnique({ where: { id: contract.orderId }, select: { status: true } });
-  if (!current) throw new OrderError("NOT_FOUND", "订单不存在");
-  if (current.status === "DRAFT") {
-    await transitionOrder({ orderId: contract.orderId, actorId: ownerId, nextStatus: "NEEDS_INFO", idempotencyKey: `contract-approved:${contract.id}:needs-info` }, db);
-    await transitionOrder({ orderId: contract.orderId, actorId: ownerId, nextStatus: "PLAN_REVIEW", idempotencyKey: `contract-approved:${contract.id}:plan-review` }, db);
+export async function updateProductContractDetails(orderId: string, ownerId: string, rawDetails: ContractReviewDetails, db: Db = defaultPrisma) {
+  const details = contractReviewDetailsSchema.parse(rawDetails);
+  for (const value of Object.values(details)) if (typeof value === "string" && sanitizeConversationText(value) !== value) throw new OrderError("CONFLICT", "照护资料中请勿填写电话、详细地址或门锁密码；应急方案只填写联系路径和处理安排");
+  const changed = await db.$transaction(async (tx) => {
+    // Match createPlatformOrderFromConversation's Session -> Order lock order.
+    // Sorting also keeps several bound sessions from locking each other out.
+    await tx.$queryRaw`SELECT "id" FROM "AgentSession" WHERE "orderId" = ${orderId} AND "ownerId" = ${ownerId} ORDER BY "id" FOR UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const order = await readReviewOrder(orderId, ownerId, tx);
+    if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以补充本次照护资料");
+    const currentDetails = reviewDetails(order);
+    const merged = contractReviewDetailsSchema.parse({ ...currentDetails, ...details });
+    const unchanged = fingerprint(currentDetails) === fingerprint(merged) && order.contracts.length > 0;
+    if (!["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) {
+      if (unchanged) return false;
+      throw new OrderError("CONFLICT", "生效后不能修改本次照护资料，请保留原协议版本");
+    }
+    await syncBoundConversationCore(tx, orderId, ownerId, details);
+    if (unchanged) return false;
+    const existingRequest = record(order.requestParsed);
+    const known: Record<string, unknown> = { ...record(existingRequest.known), petId: order.petId };
+    const sourceSpans = Array.isArray(existingRequest.sourceSpans) ? [...existingRequest.sourceSpans] : [];
+    for (const field of requestCoreFields) {
+      if (details[field] === undefined) continue;
+      known[field] = details[field];
+      for (let index = sourceSpans.length - 1; index >= 0; index--) if (record(sourceSpans[index]).field === field) sourceSpans.splice(index, 1);
+      sourceSpans.push({ field, text: String(details[field]), source: "owner_message" });
+    }
+    const parsed = parsedRequestSchema.parse({ ...existingRequest, requestId: order.requestId ?? `order:${order.id}`, known, sourceSpans, missingRequired: [], ownerQuestions: [] });
+    const missing = missingForOrder(parsed);
+    const district = typeof known.district === "string" ? known.district : undefined;
+    const location = district && Object.hasOwn(districtCentres, district) ? districtCentres[district as keyof typeof districtCentres] : undefined;
+    const snapshot: Record<string, unknown> = { ...record(order.pricingSnapshot), contractReview: { details: merged }, ...(location ? { serviceLocation: location } : {}) };
+    delete snapshot.quoteCents;
+    delete snapshot.distanceM;
+    delete snapshot.tierMaxDistanceM;
+    if (!location) delete snapshot.serviceLocation;
+    await tx.order.update({ where: { id: orderId }, data: { requestParsed: { ...parsed, missingRequired: missing } as Prisma.InputJsonValue, district: district ?? null, pricingSnapshot: snapshot as Prisma.InputJsonValue, priceCents: null, ownerConfirmedAt: null } });
+    if (order.providerId) {
+      const candidate = (await listCandidateProviders(orderId, ownerId, tx)).find((item) => item.providerId === order.providerId);
+      if (candidate) await tx.order.update({ where: { id: orderId }, data: { priceCents: candidate.quoteCents, pricingSnapshot: { ...snapshot, quoteCents: candidate.quoteCents, distanceM: candidate.distanceM, tierMaxDistanceM: candidate.tierMaxDistanceM } } });
+    }
+    await appendOrderEvent({ orderId, actorId: ownerId, eventType: "CONTRACT_DETAILS_UPDATED", payload: { details, requestId: parsed.requestId }, idempotencyKey: `contract-details:${fingerprint(merged)}:${order.updatedAt.getTime()}` }, tx);
+    let stage = order.status;
+    if (stage === "DRAFT") { await transitionOrder({ orderId, actorId: ownerId, nextStatus: "NEEDS_INFO", idempotencyKey: `details:${orderId}:needs-info` }, tx); stage = "NEEDS_INFO"; }
+    if (stage === "NEEDS_INFO" && missing.length === 0) await transitionOrder({ orderId, actorId: ownerId, nextStatus: "PLAN_REVIEW", idempotencyKey: `details:${orderId}:plan-review` }, tx);
+    return true;
+  });
+  if (!changed) {
+    const current = await readReviewOrder(orderId, ownerId, db);
+    const last = current.contracts[0]!;
+    const recorded = current.eventsV13.find((event) => event.eventType === "CONTRACT_DRAFTED" && record(event.payload).contractId === last.id && record(event.payload).inputHash === reviewInputFingerprint(current));
+    if (recorded) return { contract: last, draft: last.content };
   }
-  const order = await transitionOrder({ orderId: contract.orderId, actorId: ownerId, nextStatus: "PROVIDER_PENDING", idempotencyKey: `contract-approved:${contract.id}:provider-pending` }, db);
-  return { contract, order };
+  return draftProductContract(orderId, ownerId, db);
+}
+
+export async function approveProductContract(contractId: string, ownerId: string, db: Db = defaultPrisma, rawConsent?: ContractConsent, expectedOrderId?: string) {
+  if (!rawConsent) throw new OrderError("CONFLICT", "请明确确认当前方案版本、后端报价和取消条款");
+  const consent = contractConsentSchema.parse(rawConsent);
+  return db.$transaction(async (tx) => {
+    const selected = await tx.careContractV13.findUnique({ where: { id: contractId }, select: { orderId: true } });
+    if (!selected) throw new OrderError("NOT_FOUND", "协议版本不存在");
+    if (consent.contractId !== contractId || expectedOrderId && expectedOrderId !== selected.orderId) throw new OrderError("CONFLICT", "协议不属于当前订单");
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${selected.orderId} FOR UPDATE`;
+    const full = await readReviewOrder(selected.orderId, ownerId, tx);
+    let order = await tx.order.findUniqueOrThrow({ where: { id: selected.orderId } });
+    if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以确认协议");
+    const { contract: current, review } = assertCurrentConsent(full, consent);
+    if (review.ownerConfirmed) return { contract: current, order };
+    if (!["PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) throw new OrderError("CONFLICT", "当前订单阶段不能确认新的协议");
+    const confirmedAt = new Date();
+    const contract = await tx.careContractV13.update({ where: { id: contractId }, data: { approvalStatus: "OWNER_CONFIRMED", approvedByOwnerAt: confirmedAt } });
+    order = await tx.order.update({ where: { id: order.id }, data: { ownerConfirmedAt: confirmedAt } });
+    await appendOrderEvent({ orderId: order.id, actorId: ownerId, eventType: "CONTRACT_OWNER_CONFIRMED", payload: makeConsentPayload(full, consent), idempotencyKey: `contract-owner:${contract.id}` }, tx);
+    if (order.status === "PLAN_REVIEW") order = await transitionOrder({ orderId: order.id, actorId: ownerId, nextStatus: "PROVIDER_PENDING", idempotencyKey: `contract-approved:${contract.id}:provider-pending` }, tx);
+    return { contract, order };
+  });
 }
 
 export async function selectProductProvider(orderId: string, ownerId: string, providerId: string, db: Db = defaultPrisma) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { species: true } } } });
-  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
-  if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以选择服务方");
-  if (order.status !== "PROVIDER_PENDING") throw new OrderError("CONFLICT", "当前订单阶段不能选择服务方");
-  const candidates = await listCandidateProviders(orderId, ownerId, db);
-  const candidate = candidates.find((item) => item.providerId === providerId);
-  if (!candidate) throw new OrderError("CONFLICT", "该服务方不在本次可接单范围内");
-  const quote = calculateDistanceTierQuote(candidate.distanceM);
-  const known = record(record(order.requestParsed).known);
-  if (typeof known.budgetCents === "number" && quote.priceCents > known.budgetCents) throw new OrderError("CONFLICT", "服务方报价高于主人预算，请重新确认价格");
-  const provider = await db.providerProfile.findUnique({ where: { id: providerId }, select: { userId: true } });
-  if (!provider?.userId) throw new OrderError("FORBIDDEN", "该服务方没有在线接单账号");
-  return db.order.update({ where: { id: orderId }, data: { providerId, sitterId: provider.userId, priceCents: quote.priceCents, pricingSnapshot: { ...(record(order.pricingSnapshot)), distanceM: candidate.distanceM, serviceRadiusM: candidate.serviceRadiusM, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM } } });
+  const changed = await db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const order = await tx.order.findUnique({ where: { id: orderId } });
+    if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+    if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以选择服务方");
+    if (!["PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) throw new OrderError("CONFLICT", "请先补齐需求，再选择服务方");
+    if (order.source === "MERCHANT_OWNED" && order.providerId !== providerId) throw new OrderError("CONFLICT", "商家自有单不能未经授权更换绑定商家");
+    const candidate = (await listCandidateProviders(orderId, ownerId, tx)).find((item) => item.providerId === providerId);
+    if (!candidate) throw new OrderError("CONFLICT", "该服务方不在本次可接单范围内");
+    const quote = { priceCents: candidate.quoteCents, tierMaxDistanceM: candidate.tierMaxDistanceM };
+    const provider = await tx.providerProfile.findUnique({ where: { id: providerId }, select: { userId: true } });
+    if (!provider?.userId) throw new OrderError("FORBIDDEN", "该服务方没有在线接单账号");
+    if (order.providerId === providerId && record(order.pricingSnapshot).quoteCents === quote.priceCents && order.priceCents === quote.priceCents) return false;
+    await tx.order.update({ where: { id: orderId }, data: { providerId, sitterId: provider.userId, priceCents: quote.priceCents, ownerConfirmedAt: null, pricingSnapshot: { ...record(order.pricingSnapshot), distanceM: candidate.distanceM, serviceRadiusM: candidate.serviceRadiusM, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM } } });
+    await appendOrderEvent({ orderId, actorId: ownerId, eventType: "PROVIDER_SELECTED", payload: { providerId, quoteCents: quote.priceCents, distanceM: candidate.distanceM }, idempotencyKey: `provider-selection:${providerId}:${quote.priceCents}:${order.updatedAt.getTime()}` }, tx);
+    return true;
+  });
+  const current = await readReviewOrder(orderId, ownerId, db);
+  const latest = current.contracts[0];
+  const matches = latest && current.eventsV13.some((event) => event.eventType === "CONTRACT_DRAFTED" && record(event.payload).contractId === latest.id && record(event.payload).inputHash === reviewInputFingerprint(current));
+  if (changed || !matches) await draftProductContract(orderId, ownerId, db);
+  return db.order.findUniqueOrThrow({ where: { id: orderId } });
 }
 
-export async function providerAcceptProductOrder(orderId: string, providerUserId: string, db: Db = defaultPrisma, quoteCents?: number) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { species: true } }, contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
-  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
-  if (order.status !== "PROVIDER_PENDING") throw new OrderError("CONFLICT", "当前订单阶段不能接单");
-  const profile = await db.providerProfile.findFirst({ where: { userId: providerUserId, status: "approved", isListed: true }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true } });
-  if (!profile || (order.providerId && order.providerId !== profile.id)) throw new OrderError("FORBIDDEN", "只有符合条件的已审核服务方可以接单");
-  const offer = providerOffer(order, profile);
-  if (!offer) throw new OrderError("CONFLICT", "该任务不在你的服务范围内");
-  if (typeof record(record(order.requestParsed).known).budgetCents === "number" && offer.quoteCents !== null && offer.quoteCents > Number(record(record(order.requestParsed).known).budgetCents)) throw new OrderError("CONFLICT", "报价高于主人预算，暂时不能接单");
-  const contract = order.contracts[0];
-  if (!contract) throw new OrderError("CONFLICT", "主人尚未确认协议");
-  const acceptedQuote = offer.quoteCents ?? order.priceCents ?? quoteCents;
-  if (!order.providerId) {
-    const bound = await db.order.updateMany({ where: { id: order.id, status: "PROVIDER_PENDING", providerId: null }, data: { providerId: profile.id, sitterId: providerUserId, ...(acceptedQuote === undefined ? {} : { priceCents: acceptedQuote }), ...(offer.distanceM === null ? {} : { pricingSnapshot: { ...record(order.pricingSnapshot), distanceM: offer.distanceM, quoteCents: acceptedQuote } as Prisma.InputJsonValue }) } });
-    if (bound.count !== 1) throw new OrderError("CONFLICT", "任务刚刚被其他服务方接取，请刷新任务列表");
-  }
-  return acceptOrderByProvider({ orderId, providerUserId, quoteCents: acceptedQuote, idempotencyKey: `provider-accept:${orderId}` }, db);
+export async function providerAcceptProductOrder(orderId: string, providerUserId: string, db: Db = defaultPrisma, rawConsent?: ContractConsent) {
+  if (!rawConsent) throw new OrderError("CONFLICT", "请明确确认主人已确认的同一方案、后端报价和取消条款");
+  const consent = contractConsentSchema.parse(rawConsent);
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
+    const order = await readReviewOrder(orderId, providerUserId, tx);
+    if (!(order.provider?.userId === providerUserId && order.provider.status === "approved" && order.provider.isListed)) throw new OrderError("FORBIDDEN", "只有被指定的服务方可以接单");
+    const { contract, review } = assertCurrentConsent(order, consent);
+    if (!review.ownerConfirmed) throw new OrderError("CONFLICT", "主人尚未确认当前版本及当前报价");
+    if (review.providerConfirmed) return acceptOrderByProvider({ orderId, providerUserId, quoteCents: consent.quoteCents, idempotencyKey: `provider-accept:${orderId}` }, tx);
+    if (order.status !== "PROVIDER_PENDING" || contract.approvalStatus !== "OWNER_CONFIRMED") throw new OrderError("CONFLICT", "当前订单阶段不能接单");
+    await tx.careContractV13.update({ where: { id: contract.id }, data: { approvalStatus: "ACTIVE" } });
+    await appendOrderEvent({ orderId, actorId: providerUserId, eventType: "CONTRACT_PROVIDER_CONFIRMED", payload: makeConsentPayload(order, consent), idempotencyKey: `contract-provider:${contract.id}` }, tx);
+    return acceptOrderByProvider({ orderId, providerUserId, quoteCents: consent.quoteCents, idempotencyKey: `provider-accept:${orderId}` }, tx);
+  });
 }
 
 export async function createMerchantOrder(input: { merchantUserId: string; ownerId: string; petId: string; providerId: string; district?: string; requestRaw?: string; requestParsed?: Prisma.InputJsonValue }, db: Db = defaultPrisma) {

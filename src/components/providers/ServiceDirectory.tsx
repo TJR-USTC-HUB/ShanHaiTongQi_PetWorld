@@ -58,3 +58,43 @@ export function ServiceDirectory({ orderId }: { orderId: string }) {
     </Card>
   </div>;
 }
+
+/** Embedded selector used by the owner contract review without navigating away. */
+export function CandidateSelector({ orderId, onSelected, onSelectingChange }: { orderId: string; onSelected: () => Promise<void> | void; onSelectingChange?: (selecting: boolean) => void }) {
+  const [candidates, setCandidates] = useState<Candidate[]>([]);
+  const [selectedProviderId, setSelectedProviderId] = useState("");
+  const [status, setStatus] = useState<"loading" | "ready" | "empty" | "error">("loading");
+  const [error, setError] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [reload, setReload] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    setStatus("loading"); setError("");
+    fetch(`/api/orders/${encodeURIComponent(orderId)}/candidates`, { cache: "no-store" }).then(async (response) => {
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "候选服务方加载失败");
+      if (!cancelled) { const items = body.data.candidates as Candidate[]; setCandidates(items); setStatus(items.length ? "ready" : "empty"); }
+    }).catch((reason: unknown) => { if (!cancelled) { setError(reason instanceof Error ? reason.message : "候选服务方加载失败"); setStatus("error"); } });
+    return () => { cancelled = true; };
+  }, [orderId, reload]);
+  const selectCandidate = async () => {
+    if (!selectedProviderId || selecting) return;
+    const key = idempotencyKey(orderId, selectedProviderId);
+    setSelecting(true); onSelectingChange?.(true); setError("");
+    try {
+      const response = await fetch(`/api/orders/${encodeURIComponent(orderId)}/select-provider`, { method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": key }, body: JSON.stringify({ providerId: selectedProviderId, idempotencyKey: key }) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error?.message ?? "服务方选择没有保存");
+      await onSelected();
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "服务方选择没有保存"); }
+    finally { setSelecting(false); onSelectingChange?.(false); }
+  };
+  return <div className="form-stack"><h3>匹配宠托师</h3><p className="muted">候选服务方由后端筛选和报价；选择后仍需主人确认方案。</p>
+    {status === "loading" && <LoadingState title="正在匹配符合条件的服务方" />}
+    {status === "error" && <StatusCard type="error" title="候选服务方加载失败" description={error} />}
+    {status === "empty" && <EmptyState title="暂时没有符合条件的服务方" description="可以稍后重试，或调整服务地点和时间。" />}
+    {(status === "error" || status === "empty") && <Button variant="secondary" onClick={() => setReload((value) => value + 1)}>重试匹配</Button>}
+    {status === "ready" && <><div className="provider-candidate-list">{candidates.map((candidate) => <label className={`provider-candidate${selectedProviderId === candidate.providerId ? " selected" : ""}`} key={candidate.providerId}><input type="radio" name="inline-provider" value={candidate.providerId} checked={selectedProviderId === candidate.providerId} onChange={() => setSelectedProviderId(candidate.providerId)} /><span className="provider-candidate-copy"><strong>{candidate.providerName ?? "个人宠托师"}</strong><span>{candidate.providerType === "business" ? "专业商家" : "个人宠托师"}{candidate.demo ? " · 示例资料" : ""}</span><span>{candidate.distanceM >= 1000 ? `${(candidate.distanceM / 1000).toFixed(1)} 公里` : `${candidate.distanceM} 米`} · {distanceTier(candidate.tierMaxDistanceM)}</span><span>{candidate.priceText} · ¥{(candidate.quoteCents / 100).toFixed(2)}</span></span></label>)}</div><Button onClick={() => void selectCandidate()} disabled={!selectedProviderId || selecting}>{selecting ? "正在提交选择" : "选择此服务方"}</Button></>}
+    {error && status === "ready" && <StatusCard type="error" title="操作没有完成" description={error} />}
+  </div>;
+}

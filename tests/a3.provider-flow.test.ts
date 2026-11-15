@@ -10,6 +10,7 @@ import {
   transitionOrder,
 } from "@/server/orders/state-machine";
 import { getProductOrder, listProviderTaskOffers, providerAcceptProductOrder } from "@/server/orders/product-system";
+import { getSitterOverview } from "@/server/providers/sitter-overview";
 import { listIdentityHistory } from "@/server/identity/history";
 
 const suffix = `a3-${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -17,6 +18,7 @@ let ownerId = "";
 let applicantId = "";
 let providerId = "";
 let providerUserId = "";
+let outsiderId = "";
 let petId = "";
 let orderId = "";
 let unassignedOrderId = "";
@@ -25,14 +27,16 @@ let applicationId = "";
 
 describe("provider registration and task history", () => {
   beforeAll(async () => {
-    const [owner, applicant, providerUser] = await Promise.all([
+    const [owner, applicant, providerUser, outsider] = await Promise.all([
       prisma.user.create({ data: { displayName: `${suffix} owner`, phone: `${suffix}-owner` } }),
       prisma.user.create({ data: { displayName: `${suffix} applicant`, phone: `${suffix}-applicant` } }),
       prisma.user.create({ data: { displayName: `${suffix} provider`, phone: `${suffix}-provider` } }),
+      prisma.user.create({ data: { displayName: `${suffix} outsider`, phone: `${suffix}-outsider` } }),
     ]);
     ownerId = owner.id;
     applicantId = applicant.id;
     providerUserId = providerUser.id;
+    outsiderId = outsider.id;
     const pet = await prisma.pet.create({ data: { ownerId, slug: `${suffix}-pet`, name: "A3 测试猫", species: "猫", profile: {}, publicPrefs: {} } });
     petId = pet.id;
 
@@ -126,13 +130,16 @@ describe("provider registration and task history", () => {
     expect(history.orders?.map((item) => item.id)).toContain(orderId);
   });
 
-  it("lists an unassigned matching task and lets the sitter inspect then accept it", async () => {
+  it("only shows a public preview of an unassigned task until the owner selects a sitter", async () => {
     const order = await createOrder({
       ownerId,
       petId,
       source: "PLATFORM_MATCHED",
       district: "海淀区",
       priceCents: 8_000,
+      requestRaw: "家门密码 123456，电话 13800000000",
+      addressRef: "私人地址引用",
+      serviceAddressSnapshot: { district: "海淀区", detail: "私人门牌 99 号" },
       pricingSnapshot: { serviceLocation: { latitude: 39.98, longitude: 116.3 } },
     });
     unassignedOrderId = order.id;
@@ -149,14 +156,23 @@ describe("provider registration and task history", () => {
 
     const inbox = await listProviderTaskOffers(providerUserId);
     expect(inbox.recommended.map((item) => item.id)).toContain(order.id);
+    const overview = await getSitterOverview({ id: providerUserId, displayName: "A3 测试宠托师" });
+    expect(overview.recommended.map((item) => item.id)).toContain(order.id);
+    expect(JSON.stringify(overview.recommended)).not.toContain("123456");
+    expect(JSON.stringify(overview.recommended)).not.toContain("私人门牌");
     const preview = await getProductOrder(order.id, providerUserId);
     expect(preview.viewerRole).toBe("provider");
     expect(preview.addressRef).toBeNull();
-    expect(preview.contracts).toHaveLength(1);
+    expect(preview.requestRaw).toBeNull();
+    expect(preview.serviceAddress).toBeNull();
+    expect(preview.contracts).toHaveLength(0);
+    expect(preview.contractReview.current).toBeNull();
+    expect(JSON.stringify(preview)).not.toContain("123456");
+    expect(JSON.stringify(preview)).not.toContain("私人门牌");
+    await expect(getProductOrder(order.id, outsiderId)).rejects.toMatchObject({ code: "FORBIDDEN" });
 
-    const accepted = await providerAcceptProductOrder(order.id, providerUserId);
-    expect(accepted.order.status).toBe("CONFIRMED");
-    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { providerId: true, sitterId: true } }))).toMatchObject({ providerId, sitterId: providerUserId });
+    await expect(providerAcceptProductOrder(order.id, providerUserId, prisma, { contractId: contract.id, contractHash: "a".repeat(64), quoteCents: 8_000, acceptQuote: true, acceptCancellationTerms: true })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect((await prisma.order.findUniqueOrThrow({ where: { id: order.id }, select: { status: true, providerId: true, sitterId: true } }))).toMatchObject({ status: "PROVIDER_PENDING", providerId: null, sitterId: null });
   });
 });
 
@@ -171,4 +187,5 @@ afterAll(async () => {
   if (ownerId) await prisma.user.delete({ where: { id: ownerId } });
   if (applicantId) await prisma.user.delete({ where: { id: applicantId } });
   if (providerUserId) await prisma.user.delete({ where: { id: providerUserId } });
+  if (outsiderId) await prisma.user.delete({ where: { id: outsiderId } });
 });

@@ -2,8 +2,12 @@ import "dotenv/config";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { isolatedTestDatabase } from "./test-database";
 
 const resolve = createRequire(path.join(process.cwd(), "package.json")).resolve;
+let testUrl: string;
+try { testUrl = isolatedTestDatabase(process.env.DATABASE_URL_TEST, process.env.DATABASE_URL); }
+catch (error) { console.error((error as Error).message); process.exit(1); }
 function run(entry: string, args: string[], env: NodeJS.ProcessEnv) {
   const result = spawnSync(process.execPath, [resolve(entry), ...args], { env, stdio: "inherit" });
   if (result.error) console.error(result.error);
@@ -16,7 +20,7 @@ function run(entry: string, args: string[], env: NodeJS.ProcessEnv) {
 // written to disk or used by dev/production commands.
 const env = {
   ...process.env,
-  DATABASE_URL: process.env.DATABASE_URL_TEST,
+  DATABASE_URL: testUrl,
   PHONE_ENC_KEY: "ERERERERERERERERERERERERERERERERERERERERERE=",
   PHONE_HMAC_KEY: "IiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiI=",
 };
