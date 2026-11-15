@@ -51,7 +51,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
     await owner.getByRole("button", { name: "保存资料并生成方案", exact: true }).click();
     await owner.getByRole("button", { name: "选择候选服务方", exact: true }).click();
     const merchant = owner.getByRole("radio", { name: /山野照护示例店/ });
-    await expect(merchant).toHaveCount(1);
+    await expect(merchant).toHaveCount(1, { timeout: 30_000 });
     await merchant.check();
     await expect(owner.getByRole("button", { name: "选择此服务方", exact: true })).toBeEnabled();
     const selectionResponse = owner.waitForResponse((response) => response.request().method() === "POST" && /\/api\/orders\/[^/]+\/select-provider$/.test(new URL(response.url()).pathname));

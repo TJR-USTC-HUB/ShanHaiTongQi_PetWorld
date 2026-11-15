@@ -1,6 +1,7 @@
 import { OrderStatusV13, Prisma } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { getWalkTrackForAdmin } from "@/server/orders/fulfillment";
+import { recordAdminAction } from "./audit";
 
 const summarySelect = {
   id: true, source: true, status: true, serviceType: true, district: true,
@@ -50,4 +51,81 @@ export async function getAdminFulfillment(id: string) {
     },
   });
   return { serviceType: order.serviceType, tasks, walk: order.serviceType === "DOG_WALKING" ? await getWalkTrackForAdmin(id) : null };
+}
+
+function asRecord(value: Prisma.JsonValue): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+/** The order workspace receives only display fields; private address and phone
+ * are returned by a separate, audited request after an administrator clicks. */
+export async function readAdminOrderDetail(id: string) {
+  const order = await prisma.order.findUnique({ where: { id }, select: {
+    ...summarySelect,
+    ownerConfirmedAt: true, providerConfirmedAt: true,
+    pet: { select: { id: true, name: true, species: true, avatarMediaId: true } },
+    contracts: { orderBy: { version: "desc" }, select: {
+      id: true, version: true, approvalStatus: true, approvedByOwnerAt: true,
+      acceptedByProviderAt: true, createdAt: true, content: true,
+    } },
+    visitsV13: { orderBy: { createdAt: "asc" }, select: {
+      id: true, plannedStart: true, plannedEnd: true, checkinState: true,
+      checkoutState: true, checkinAt: true, checkoutAt: true, createdAt: true,
+      tasks: { orderBy: { sequenceNo: "asc" }, select: {
+        id: true, code: true, title: true, subjectName: true, status: true,
+        fulfillmentState: true, contractVersion: true, submittedAt: true, submission: true,
+        evidences: { orderBy: { receivedAt: "asc" }, select: {
+          id: true, evidenceRole: true, sourceState: true, duplicateFlag: true,
+          receivedAt: true, capturedAt: true, capturedAtSource: true,
+        } },
+        verifications: { orderBy: { version: "desc" }, take: 1, select: {
+          id: true, version: true, fulfillmentState: true, reason: true, createdAt: true,
+        } },
+        issues: { select: { id: true, type: true, status: true, reason: true } },
+        _count: { select: { trackPoints: true } },
+      } },
+    } },
+    reportsV13: { orderBy: { version: "desc" }, select: {
+      id: true, version: true, status: true, snapshot: true, acceptedAt: true, createdAt: true,
+    } },
+    billingEntriesV13: { select: {
+      id: true, feeType: true, grossAmountCents: true, platformFeeCents: true,
+      providerShareCents: true, state: true,
+    } },
+  } });
+  if (!order) return null;
+  return {
+    ...order,
+    contracts: order.contracts.map(({ content, ...contract }) => ({
+      ...contract,
+      taskTitles: Array.isArray(asRecord(content).tasks)
+        ? (asRecord(content).tasks as unknown[]).flatMap((task) => {
+          const title = asRecord(task as Prisma.JsonValue).title;
+          return typeof title === "string" ? [title] : [];
+        })
+        : [],
+    })),
+    reportsV13: order.reportsV13.map(({ snapshot, ...report }) => ({
+      ...report,
+      summary: typeof asRecord(snapshot).summary === "string" ? String(asRecord(snapshot).summary).slice(0, 120) : null,
+    })),
+  };
+}
+
+export async function revealAdminOrderContact(id: string, adminId: string) {
+  const order = await prisma.order.findUnique({ where: { id }, select: {
+    id: true, serviceAddressSnapshot: true,
+    owner: { select: { phone: true } }, sitter: { select: { phone: true } },
+  } });
+  if (!order) return null;
+  const address = asRecord(order.serviceAddressSnapshot);
+  const serviceAddress = {
+    label: typeof address.label === "string" ? address.label : null,
+    city: typeof address.city === "string" ? address.city : null,
+    district: typeof address.district === "string" ? address.district : null,
+    detail: typeof address.detail === "string" ? address.detail : null,
+  };
+  await recordAdminAction({ adminId, action: "ORDER_CONTACT_VIEW", targetType: "Order", targetId: id,
+    detail: { fields: ["serviceAddress", "ownerPhone", "sitterPhone"] } });
+  return { serviceAddress, ownerPhone: order.owner.phone, sitterPhone: order.sitter?.phone ?? null };
 }

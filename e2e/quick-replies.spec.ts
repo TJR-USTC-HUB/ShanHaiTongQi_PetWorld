@@ -27,8 +27,13 @@ test("手机页追问给选项，点选即回答；其他可输入", async ({ br
     await page.locator("#quick-other").fill("门要关好");
     await page.getByRole("button", { name: "确定" }).click();
     await expect(page.locator("#chat-thread")).toContainText("门要关好", { timeout: 60_000 });
-    const drafts = (await (await page.request.get("/api/conversations")).json()).data.conversation.petDrafts as Array<{ fields: { taboos?: string; careNotes?: string } }>;
-    expect(drafts[0].fields).toMatchObject({ taboos: "不能吃鸡肉", careNotes: "门要关好" });
+    // 对话区先显示用户发送的文字；等服务器将本轮草稿保存后再核对。
+    await expect.poll(async () => {
+      const response = await page.request.get("/api/conversations");
+      if (!response.ok()) return null;
+      const drafts = (await response.json()).data.conversation.petDrafts as Array<{ fields: { taboos?: string; careNotes?: string } }>;
+      return drafts[0]?.fields ?? null;
+    }, { timeout: 20_000 }).toMatchObject({ taboos: "不能吃鸡肉", careNotes: "门要关好" });
   } finally {
     await context.close();
   }

@@ -77,9 +77,9 @@ export async function getReviewApplication(id: string) {
   const names = new Map(applicant ? [[applicant.id, { displayName: applicant.displayName, avatarUrl: applicant.avatarUrl }]] : []);
   const selected = healthDocument && healthDocument.applicantId === application.applicantId ? healthDocument : null;
   const documents = [...application.documents, ...(selected && !application.documents.some((doc) => doc.id === selected.id) ? [selected] : [])].map((doc) => ({
-    id: doc.id, type: doc.type, status: doc.status, mimeType: doc.mimeType,
+    id: doc.id, type: doc.type, status: doc.status, mimeType: doc.mimeType, originalName: doc.originalName,
     issuedAt: doc.issuedAt, expiresAt: doc.expiresAt,
-    previewUrl: doc.id === application.healthReportMediaId ? `/api/admin/reviews/${application.id}/report` : null,
+    previewUrl: `/api/admin/reviews/${application.id}/documents/${doc.id}`,
   }));
   return {
     application: {

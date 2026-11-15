@@ -64,7 +64,7 @@ test("用户与人工后台会话隔离，售后流程经真实 HTTP 写入并�
     await expect(adminPage.getByText("已受理并指派给当前管理员")).toBeVisible();
     const issue = await prisma.issueV13.create({ data: { orderId, type: "LOCATION_CONFLICT", severity: "MEDIUM", status: "OPEN", reason: "路演待核对" } });
     await adminPage.goto(`${base}/admin/complaints?tab=issues&q=${orderId}`);
-    await adminPage.getByRole("button", { name: "查看证据与处理 →" }).click();
+    await adminPage.getByRole("button", { name: "查看订单与处理 →" }).click();
     await adminPage.getByRole("button", { name: "记录已处理" }).click();
     await expect(adminPage.getByText("演示工单已处理；任务核验未改变")).toBeVisible();
     expect((await prisma.issueV13.findUniqueOrThrow({ where: { id: issue.id } })).status).toBe("RESOLVED");
