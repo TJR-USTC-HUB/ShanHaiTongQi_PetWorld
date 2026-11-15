@@ -1,3 +1,12 @@
+## 2026-11-15  同物种宠物按档案默认都照护；规划循环做完即收尾  [完成]
+- 做了什么：（1）**不再追问“哪只宠物”**：请求没点名、没说只数时，照宠物档案来——档案里都是同一物种（如两只狗）就都列为照护对象；请求里说了只数（“两只狗”）以只数为准，档案比说的多就不替主人猜；点名只照护那一只；混合家庭仍要选。追问选项新增“全部都照护”。（2）**AI“复核并整理”空转 8 轮**：规划循环原来没有“做完了”的出口，必定跑满 maxSteps 再降级；现在模型不再调工具、或只在重复读同样的数据就结束（COMPLETED），`intake-planning` 的 maxSteps 8→5。
+- 验收结果：`pnpm check:changed --e2e=demo-p8-multi-pet,order-stream,quick-replies`：类型检查、lint 通过；受影响单测 33 文件/286 通过；e2e 3 个用例通过（58s）。新增单测：同物种默认两只/点名/只数/混合家庭、真实模型重复读取与做完收尾；未跑全量 e2e。
+- 改动：`src/server/ai/conversation-extractor.ts`、`src/server/agent/{question-flow,workflow-runner}.ts`、`src/server/agent/skills/intake-planning/SKILL.md`、`tests/{new-services,question-flow,agent.workflow}.test.ts`。
+- 契约变更：宠物追问的快捷选项多一项“全部都照护”（value 为“都要照顾”）。
+- 遗留问题：请求说“两只狗”而档案有三只时只能让主人选，没有按“本次对话新登记的”自动取；开发服务需重启才生效。
+- 需要决定：无。
+- commit：见 git log。
+
 ## 2026-11-15  主人确认理由改回选填  [完成]
 - 做了什么：按用户要求，主人确认通过的理由改为选填：接口 `note` 可不传，服务层不再校验长度，界面标签改“选填”，填了仍写入工单和事件；去掉“必填”的单测断言。上一条记录里的“必填”以本条为准。
 - 验收结果：见下方 `check:changed` 结果（提交前运行）。

@@ -264,6 +264,19 @@ describe("three-stage workflow and provider fallbacks", () => {
 });
 
 describe("stage runner safety and degradation", () => {
+  it("真实模型做完就收尾：重复读同样的数据，或做完后不再调用工具，都不再空转到 maxSteps", async () => {
+    const metadata = { mode: "real" as const, provider: "deepseek" as const, model: "synthetic", supportsImages: false, supportsToolCalls: true };
+    const adapter: LlmAdapter = { ...metadata, async complete() { throw new Error("UNUSED"); }, async *stream() { throw new Error("UNUSED_STREAM"); } };
+    let repeatTurns = 0;
+    const repeating = { async plan(_input: StageInput): Promise<StageAction[]> { void _input; repeatTurns++; return [{ id: `read-${repeatTurns}`, name: "get_requirement_slots", arguments: { orderId } }]; } };
+    const repeated = await runStage(orderId, "intake-planning", "finish-repeat", { actorId: ownerId, adapter, planner: repeating, maxSteps: 8 });
+    expect(repeated.status).toBe("COMPLETED"); expect(repeated.degraded).toBe(false); expect(repeated.steps).toBe(2); expect(repeatTurns).toBe(2);
+    let doneTurns = 0;
+    const finishing = { async plan(_input: StageInput): Promise<StageAction[]> { void _input; doneTurns++; return doneTurns === 1 ? [{ id: "read", name: "get_requirement_slots", arguments: { orderId } }] : []; } };
+    const done = await runStage(orderId, "intake-planning", "finish-empty", { actorId: ownerId, adapter, planner: finishing, maxSteps: 8 });
+    expect(done.status).toBe("COMPLETED"); expect(done.steps).toBe(2);
+  });
+
   it("returns errors to the loop and degrades after two invalid calls", async () => {
     let calls = 0;
     const planner = { async plan(_input: StageInput): Promise<StageAction[]> { void _input; calls++; return [{ id: `bad-${calls}`, name: "write_report_draft", arguments: { orderId } }]; } };

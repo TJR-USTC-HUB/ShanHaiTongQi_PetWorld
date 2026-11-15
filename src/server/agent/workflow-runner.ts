@@ -471,6 +471,10 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
   let invalid = 0;
   let steps = 0;
   let degraded = false;
+  // 模型已经做完（不再调用新工具，或只在重复读同样的数据）就结束，不用空转到 maxSteps 再降级：
+  // 以前每次建单都要等满 8 轮模型调用。
+  let finished = false;
+  const doneCalls = new Set<string>();
   let status: StageRunResult["status"] = "COMPLETED";
   const maxSteps = options.maxSteps ?? input.skill.maxSteps;
   const resumedHistory = [...input.history];
@@ -526,11 +530,15 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
       }
       if (!actions.length) {
         if (adapter.mode === "fake") { await fallback(); status = "DEGRADED"; break; }
+        if (!plannerFailed && outcomes.some((outcome) => !outcome.isError)) { finished = true; break; }
         if (!plannerFailed) invalid++;
         if (invalid >= 2) { await fallback(); status = "DEGRADED"; break; }
         continue;
       }
+      let repeats = 0;
       for (const action of actions) {
+        const repeatKey = `${action.name}:${JSON.stringify(action.arguments)}`;
+        if (doneCalls.has(repeatKey)) { repeats++; continue; }
         const started = Date.now();
         const definition = agentToolRegistry[action.name as AgentToolName] as AgentToolDefinition | undefined;
         const parsed = definition?.input.safeParse(action.arguments);
@@ -555,6 +563,7 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
           const output = await handlers[action.name as AgentToolName](parsed.data as Record<string, unknown>, { orderId, actorId, stage, audience: requestedAudience, traceId, db, modelMode: adapter.mode === "real" ? "model" : "rule" });
           const validOutput = definition.output.parse(output);
           const waiting = definition.kind === "INTERACTION" && record(validOutput).status === "PENDING";
+          doneCalls.add(repeatKey);
           outcomes.push({ action: safeAction(action), output: redactAgentValue(validOutput), isError: false, waiting });
           await recordAgentToolCall({ orderId, runId: run.id, stage, toolName: action.name, input: action.arguments, output: validOutput, durationMs: Date.now() - started, traceId }, db);
           if (waiting) { status = "WAITING"; break; }
@@ -566,8 +575,9 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
         }
       }
       if (status !== "COMPLETED") break;
+      if (repeats > 0 && repeats === actions.length) { finished = true; break; }
     }
-    if (status === "COMPLETED" && steps >= maxSteps) { await fallback(); status = "DEGRADED"; }
+    if (status === "COMPLETED" && !finished && steps >= maxSteps) { await fallback(); status = "DEGRADED"; }
   } catch {
     await fallback(); status = "DEGRADED";
   }

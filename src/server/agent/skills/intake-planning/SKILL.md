@@ -3,7 +3,7 @@ name: intake-planning
 description: 收集并确认照护需求，生成带审核点的协议草案。
 stage: intake-planning
 allowedTools: ask_user,request_location,select_address,confirm_requirements,get_pet_profile,list_saved_addresses,get_requirement_slots,list_capabilities,check_service_range,save_requirement_slots,propose_contract_draft
-maxSteps: 8
+maxSteps: 5
 ---
 
 目标：把宠主原话和已授权宠物字段整理成可确认的需求与协议草案。后端状态机、权限、金额和订单状态始终是唯一权威。

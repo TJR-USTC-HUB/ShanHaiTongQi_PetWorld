@@ -77,7 +77,11 @@ export function quickRepliesFor(target: string | undefined, state: ConversationS
     case "durationMinutes":
       return { target, kind: "choice", items: [{ label: "30分钟", value: "服务30分钟" }, { label: "1小时", value: "服务1小时" }, { label: "2小时", value: "服务2小时" }], other: { label: "其他时长", input: "number", prefix: "服务", suffix: "分钟" } };
     case "petId":
-      return state.context.pets.length ? { target, kind: "choice", items: state.context.pets.slice(0, 6).map((pet) => ({ label: pet.name, value: `给${pet.name}` })) } : undefined;
+      return state.context.pets.length ? { target, kind: "choice", items: [
+        // 两只以上时第一项就是“全部”：一次发布、一份规划，每只各一组任务
+        ...(state.context.pets.length >= 2 ? [{ label: "全部都照护", value: "都要照顾" }] : []),
+        ...state.context.pets.slice(0, 6).map((pet) => ({ label: pet.name, value: `给${pet.name}` })),
+      ] } : undefined;
     case "serviceType":
       return { target, kind: "choice", items: [{ label: "上门喂养照护", value: "我想要上门喂养照护" }, { label: "洗护美容", value: "我想要洗护美容" }, { label: "遛狗", value: "我想要遛狗" }] };
     case "serviceAddressRef":

@@ -120,3 +120,27 @@ describe("快捷选项的值都能被提取规则识别", () => {
     expect(extractWithRules({ message: "给奶糖", context: wed }).request.known.petId).toBe("p1");
   });
 });
+
+describe("多只同物种宠物：默认都照护，不再追问“哪只”", () => {
+  const dog = (petId: string, name: string) => ({ petId, name, species: "狗" });
+  const base = { referenceTime: "2026-11-15T12:00:00Z", known: {}, sourceSpans: [] };
+  it("名下两只狗，没点名：只说时间/预算也默认两只都照护", () => {
+    const result = extractWithRules({ message: "明天下午2点，预算100元", context: { ...base, known: { serviceType: "PET_HOME_VISIT" }, sourceSpans: [{ field: "serviceType", text: "喂狗", source: "owner_message" }], pets: [dog("p1", "斑点"), dog("p2", "黑色")] } as never });
+    expect(result.request.known).toMatchObject({ petId: "p1", petIds: ["p1", "p2"] });
+  });
+  it("请求里说了只数以只数为准：说“两只狗”且档案正好两只 → 两只；说“一只狗”而档案有两只 → 不替主人猜", () => {
+    const pets = [dog("p1", "斑点"), dog("p2", "黑色")];
+    const two = extractWithRules({ message: "我有两只狗，明天下午2点上门喂，预算100元", context: { ...base, pets } as never });
+    expect(two.request.known).toMatchObject({ petIds: ["p1", "p2"] });
+    const one = extractWithRules({ message: "帮我喂一只狗，明天下午2点，预算100元", context: { ...base, pets } as never });
+    expect((one.request.known as Record<string, unknown>).petIds).toBeUndefined();
+    expect((one.request.known as Record<string, unknown>).petId).toBeUndefined();
+  });
+  it("点了名字就只照护那一只；一猫一狗的混合家庭仍要选", () => {
+    const named = extractWithRules({ message: "帮我喂斑点，明天下午2点", context: { ...base, pets: [dog("p1", "斑点"), dog("p2", "黑色")] } as never });
+    expect(named.request.known).toMatchObject({ petId: "p1" });
+    expect((named.request.known as Record<string, unknown>).petIds).toBeUndefined();
+    const mixed = extractWithRules({ message: "明天下午2点上门照护，预算100元", context: { ...base, pets: [dog("p1", "斑点"), { petId: "p3", name: "咪咪", species: "猫" }] } as never });
+    expect((mixed.request.known as Record<string, unknown>).petId).toBeUndefined();
+  });
+});

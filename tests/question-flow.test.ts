@@ -36,7 +36,7 @@ describe("追问的快捷选项", () => {
     expect(quickRepliesFor("budgetCents", state)!.items.map((item) => item.value)).toEqual(["预算50元", "预算80元", "预算100元", "预算150元"]);
     expect(quickRepliesFor("budgetCents", state)!.other).toMatchObject({ input: "number", prefix: "预算", suffix: "元" });
     expect(quickRepliesFor("durationMinutes", state)!.items[1]).toEqual({ label: "1小时", value: "服务1小时" });
-    expect(quickRepliesFor("petId", state)!.items).toEqual([{ label: "奶糖", value: "给奶糖" }, { label: "豆豆", value: "给豆豆" }]);
+    expect(quickRepliesFor("petId", state)!.items).toEqual([{ label: "全部都照护", value: "都要照顾" }, { label: "奶糖", value: "给奶糖" }, { label: "豆豆", value: "给豆豆" }]);
     expect(quickRepliesFor("serviceType", state)!.items.map((item) => item.label)).toEqual(["上门喂养照护", "洗护美容", "遛狗"]);
     expect(quickRepliesFor("serviceAddressRef", state)).toMatchObject({ kind: "address", items: [] });
     expect(quickRepliesFor("foodLocationRef", state)).toBeUndefined();

@@ -302,9 +302,15 @@ export function extractWithRules(input: { message: string; context: Conversation
     const mentioned = context.pets.filter((pet) => pet.name && message.includes(pet.name));
     const species = normalizeSpecies(message.match(speciesWord)?.[0]);
     const sameSpecies = species ? context.pets.filter((pet) => normalizeSpecies(pet.species) === species) : [];
-    const targets = mentioned.length >= 2 ? mentioned
-      : !mentioned.length && sameSpecies.length >= 2 ? sameSpecies
+    // 请求里说了只数（“两只狗”）就以它为准：档案里的只数不超过它才整组带上；比它多说明要选，不替主人猜
+    const wanted = (() => { const word = message.match(/([一二两三四五六]|[1-6])\s*只/)?.[1]; return word ? ({ 一: 1, 二: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6 } as Record<string, number>)[word] ?? Number(word) : undefined; })();
+    const fits = (list: unknown[]) => wanted === undefined || list.length <= wanted;
+    let targets = mentioned.length >= 2 ? mentioned
+      : !mentioned.length && sameSpecies.length >= 2 && fits(sameSpecies) ? sameSpecies
       : !mentioned.length && /(?:都|所有|全部|每只|每一只)/.test(message) && context.pets.length >= 2 ? context.pets : [];
+    // 请求里没点名、没说只数：照宠物档案来——档案里都是同一物种（如两只狗）就都照护，不再追问“哪只”；
+    // 只想照护其中一只时说出名字即可（上面的 selected 会先命中）。
+    if (!selected && !targets.length && context.pets.length >= 2 && fits(context.pets) && new Set(context.pets.map((pet) => normalizeSpecies(pet.species) ?? pet.species)).size === 1) targets = context.pets;
     if (targets.length >= 2) {
       assign(known, sourceSpans, "petId", targets[0].petId, targets[0].name, "pet_profile");
       assign(known, sourceSpans, "petIds", targets.slice(0, 6).map((pet) => pet.petId), targets.map((pet) => pet.name).join("、"), mentioned.length >= 2 ? "owner_message" : "pet_profile");
