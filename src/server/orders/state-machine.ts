@@ -119,6 +119,8 @@ type CreateOrderInput = {
   priceCents?: number;
   pricingSnapshot?: Prisma.InputJsonValue;
   providerId?: string;
+  /** 服务类型：PET_HOME_VISIT / PET_GROOMING / DOG_WALKING；缺省为上门喂养照护 */
+  serviceType?: string;
 };
 
 export async function createOrder(input: CreateOrderInput, db: Db = defaultPrisma) {
@@ -135,7 +137,7 @@ export async function createOrder(input: CreateOrderInput, db: Db = defaultPrism
     requestParsed: input.requestParsed, addressRef: input.addressRef ?? null,
     serviceAddressSnapshot: input.serviceAddressSnapshot, priceCents: input.priceCents ?? null,
     pricingSnapshot: input.pricingSnapshot, providerId: input.providerId ?? null,
-    sourceLockedAt: new Date(), status: "DRAFT", serviceType: "PET_HOME_VISIT",
+    sourceLockedAt: new Date(), status: "DRAFT", serviceType: input.serviceType ?? "PET_HOME_VISIT",
   } });
 }
 

@@ -26,13 +26,13 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
         requests.push(request);
         if (String(request.messages[0]?.content).includes("只做猫咪建档")) throw new Error("synthetic extraction failure");
         return { mode: "real", provider: "deepseek", model: "synthetic", supportsImages: false,
-          content: JSON.stringify({ reply: "我记得你想先给小雨建档，这次先整理成草稿。", followUp: "小雨是什么毛色？", target: "color" }), toolCalls: [], finishReason: "stop" };
+          content: JSON.stringify({ reply: "我记得你想先给小雨建档。", followUp: "小雨有什么饮食禁忌？", target: "taboos" }), toolCalls: [], finishReason: "stop" };
       },
       async *stream() { throw new Error("not used"); },
     };
     const service = createConversationService({ services: f.services, store: new MemoryAgentExecutionStore(), adapter });
     const response = await service.respond(turn("我有一只猫叫小雨。"), "owner-1");
-    expect(response).toMatchObject({ mode: "fake", replyMode: "real", question: "小雨是什么毛色？" });
+    expect(response).toMatchObject({ mode: "fake", replyMode: "real", question: "小雨有什么饮食禁忌？" });
     expect(response.text).toContain("我记得你想先给小雨建档");
     expect(JSON.stringify(requests.at(-1))).toContain("我想先给小雨建档");
     expect(response.cards).toHaveLength(1);
@@ -45,7 +45,6 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
   it("answers a greeting with a concrete next step instead of repeating a generic confirmation", async () => {
     const f = fixture();
     const response = await f.service.respond(turn("你好"), "owner-1");
-    expect(response.text).toContain("你好，我可以帮你整理宠物档案和上门照护需求");
     expect(response.text).toContain("是什么动物");
     expect(response.cards).toEqual([]);
     expect(response.mode).toBe("fake");
@@ -54,7 +53,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const f = fixture(); const response = await f.service.respond(turn(twoCats), "owner-1");
     const pets = response.cards.filter((card) => card.kind === "PET_PROFILE_CONFIRM");
     expect(pets).toHaveLength(2); expect(pets.map((card) => card.data.fields.name)).toEqual(["小雪", "小墨"]);
-    expect(response.text).toContain("2 只宠物分别整理成待确认草稿");
+    expect(response.text).toBe(response.question);   // 回复就是那一个追问，没有套话
     expect(f.services.createdPets.size).toBe(0);
     const input = { conversationId: "conversation-1", draftId: pets[0].data.draftId, draftRevision: pets[0].data.revision };
     await f.service.confirmPet(input, "owner-1");
@@ -107,11 +106,12 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
   });
   it("asks one missing pet field and applies a short answer to the server-selected draft", async () => {
     const f = fixture(); const first = await f.service.respond(turn("我有一只猫叫小雨。"), "owner-1");
-    expect(first.question).toContain("毛色"); expect((first.question?.match(/[？?]/g) ?? [])).toHaveLength(1);
-    const second = await f.service.respond(turn("白色", "message-2"), "owner-1");
+    // 只追问缺的：饮食禁忌 → 注意事项；毛色、年龄、性格都不追问
+    expect(first.question).toContain("禁忌"); expect((first.question?.match(/[？?]/g) ?? [])).toHaveLength(1);
+    const second = await f.service.respond(turn("不能吃牛肉", "message-2"), "owner-1");
     const state = await f.services.readConversation("conversation-1", "owner-1");
-    expect(state.petDrafts).toHaveLength(1); expect(state.petDrafts[0].fields).toMatchObject({ name: "小雨", species: "猫", color: "白色" });
-    expect(second.question).not.toContain("毛色"); expect(state.petDrafts[0].revision).toBe(2);
+    expect(state.petDrafts).toHaveLength(1); expect(state.petDrafts[0].fields).toMatchObject({ name: "小雨", species: "猫", taboos: "不能吃牛肉" });
+    expect(second.question).toContain("注意事项"); expect(second.question).not.toContain("禁忌"); expect(state.petDrafts[0].revision).toBe(2);
     await expect(f.service.confirmPet({ conversationId: "conversation-1", draftId: state.petDrafts[0].draftId, draftRevision: 1 }, "owner-1")).rejects.toThrow("PET_DRAFT_CONFIRMATION_FAILED");
   });
   it("keeps an unbound request as a conversation draft and asks only one question", async () => {
@@ -130,7 +130,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const request = response.cards.find((card) => card.kind === "REQUEST_CONFIRM");
     expect(request?.data).toMatchObject({ known: { serviceType: "PET_HOME_VISIT", petId: "pet-1" } });
     expect(request?.data.missingRequired).toContain("preferredStart");
-    expect(response.text).toContain("待确认草稿");
+    expect(response.text).toBe(response.question);   // 只追问缺的一项，不重复套话
   });
   it("returns an explicit decision and asks for the next missing service fact", async () => {
     const f = fixture({ context: { referenceTime: "2030-01-01T08:00:00+08:00", pets: [{ petId: "pet-1", name: "奶糖", species: "猫" }], known: {}, sourceSpans: [] } });
@@ -142,25 +142,33 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     expect(request.data.missingRequired).toContain("preferredStart");
     expect(request.data.missingRequired).toContain("foodLocationRef");
     expect(request.data.ownerQuestions[0]).toContain("服务地点");
-    expect(response.text).toContain("还需要确认");
     expect(response.text).toContain("服务地点");
+    expect(response.text).not.toMatch(/待确认草稿|价格和协议/);
   });
-  it("keeps one anonymous cat draft through name, diet and no-taboo short answers", async () => {
+  it("keeps one anonymous cat draft; asks only taboos and notes; unanswered ones default to 没有", async () => {
     const f = fixture();
     let response = await f.service.respond(turn("我有一只猫"), "owner-1");
-    expect(response.question).toContain("毛色");
+    expect(response.question).toContain("禁忌");
     const originalId = response.cards[0].id;
-    for (const [index, answer] of ["白色", "2岁", "怕生", "鸡肉粮", "没有", "无"].entries()) {
-      response = await f.service.respond(turn(answer, `short-${index}`), "owner-1");
-      expect(response.cards.filter((card) => card.kind === "PET_PROFILE_CONFIRM")).toHaveLength(1);
-      expect(response.cards[0].id).toBe(originalId);
-      expect((response.question?.match(/[？?]/g) ?? []).length).toBeLessThanOrEqual(1);
-    }
+    response = await f.service.respond(turn("不能吃鸡肉", "short-0"), "owner-1");
+    expect(response.cards.filter((card) => card.kind === "PET_PROFILE_CONFIRM")).toHaveLength(1);
+    expect(response.cards[0].id).toBe(originalId);
+    expect(response.question).toContain("注意事项");
+    // 注意事项问过了，这一轮没提到：默认没有，不再追问
+    response = await f.service.respond(turn("白色，2岁", "short-1"), "owner-1");
     const state = await f.services.readConversation("conversation-1", "owner-1");
     expect(state.petDrafts).toHaveLength(1);
-    expect(state.petDrafts[0].fields).toMatchObject({ color: "白色", birthApprox: "2岁", personality: "怕生", diet: "鸡肉粮", taboos: "没有", careNotes: "无" });
-    expect(state.petDrafts[0].missingFields).toEqual([]);
+    expect(state.petDrafts[0].fields).toMatchObject({ species: "猫", taboos: "不能吃鸡肉", careNotes: "没有" });
+    expect(response.question).toBeUndefined();
     expect(f.services.createdPets.size).toBe(0);
+  });
+  it("饮食禁忌问过之后用户转去说别的：禁忌默认没有", async () => {
+    const f = fixture();
+    await f.service.respond(turn("我有一只猫"), "owner-1");
+    const response = await f.service.respond(turn("白色，2岁", "other-0"), "owner-1");
+    const state = await f.services.readConversation("conversation-1", "owner-1");
+    expect(state.petDrafts[0].fields).toMatchObject({ taboos: "没有" });
+    expect(response.question).toContain("注意事项");
   });
   it("recognizes a natural care request using validated extraction rather than a second narrow regex", async () => {
     const f = fixture();
@@ -177,7 +185,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     expect(f.services.createdPets.size).toBe(0);
   });
   it("declines an unsupported service without producing confirmable cards", async () => {
-    const f = fixture(); const response = await f.service.respond(turn("明天帮我遛狗，预算100元。"), "owner-1");
+    const f = fixture(); const response = await f.service.respond(turn("明天帮我寄养，预算100元。"), "owner-1");
     expect(response.unsupportedService).toBe(true); expect(response.text).toContain("暂不支持");
     expect(response.cards).toEqual([]); expect(f.services.createdPets.size).toBe(0);
   });
@@ -187,7 +195,9 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const petCard = feedingDog.cards.find((card) => card.kind === "PET_PROFILE_CONFIRM");
     expect(petCard?.data).toMatchObject({ fields: { species: "狗" } });
     expect(feedingDog.cards.find((card) => card.kind === "REQUEST_CONFIRM")?.data).toMatchObject({ known: { serviceType: "PET_HOME_VISIT" } });
-    expect(feedingDog.question).toContain("毛色"); expect(feedingDog.text).toContain("服务时间"); expect(feedingDog.text).toContain("服务地点");
+    expect(feedingDog.question).toContain("禁忌");
+    const dogRequest = feedingDog.cards.find((card) => card.kind === "REQUEST_CONFIRM");
+    expect(dogRequest?.data).toMatchObject({ missingRequired: expect.arrayContaining(["preferredStart", "serviceAddressRef"]) });
   });
   it("streams status then validated text/cards, and never emits done after a domain failure", async () => {
     const f = fixture(); const events: ConversationStreamEvent[] = [];
@@ -215,7 +225,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     await parse({ orderId: "order-1", requestId: "request-1", rawText: "另一个模型伪造文本" }, { ...execution, idempotencyKey: "parse-2" });
     expect(services.parsedRequests.get("request-1")?.known).toMatchObject({ serviceType: "PET_HOME_VISIT", budgetCents: 8000, preferredStart: "2030-01-02T09:00:00+08:00" });
     await expect(parse({ orderId: "other-order", requestId: "request-1", rawText: "" }, execution)).rejects.toThrow("REQUEST_SOURCE_SCOPE_MISMATCH");
-    services.setRequestMessage("request-1", "owner-1", "明天帮我遛狗，预算100元");
+    services.setRequestMessage("request-1", "owner-1", "明天帮我寄养，预算100元");
     await expect(parse({ orderId: "order-1", requestId: "request-1", rawText: "" }, { ...execution, idempotencyKey: "parse-3" })).rejects.toThrow("UNSUPPORTED_SERVICE_OUT_OF_SCOPE");
     expect(services.parsedRequests.get("request-1")?.known.budgetCents).toBe(8000);
   });

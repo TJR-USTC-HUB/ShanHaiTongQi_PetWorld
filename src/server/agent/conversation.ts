@@ -28,7 +28,7 @@ const requestQuestions = {
   serviceAddressRef: "请在确认卡上选择服务地点（至少确认到区）。", preferredStart: "你希望哪天、几点开始服务？",
   budgetCents: "请确认本次服务的预算或报价。", petId: "这次要照护哪只已确认的宠物？",
   foodLocationRef: "食物放在哪里？请在地址授权后补充一个给宠托师看的取食位置。",
-  durationMinutes: "本次服务预计需要多长时间？", serviceType: "请确认需要宠物上门基础照护服务。",
+  durationMinutes: "本次服务预计需要多长时间？", serviceType: "想要哪种服务：上门喂养、洗护美容，还是遛狗？",
 } as const;
 type ProgressReporter = (message: string) => void;
 
@@ -66,6 +66,11 @@ function petQuestionFor(draft: PetConversationDraft, field: string): string {
   const kind = speciesKind(draft.fields.species);
   return kind === "bird" ? "它的羽毛是什么颜色？" : kind === "fish" ? "它是什么颜色或品种？" : kind === "other" && draft.fields.species ? "它的外观是什么颜色？" : base;
 }
+/** 对话里主动追问的字段：种类（必须）、饮食禁忌、注意事项。毛色、年龄、性格、饮食、名字都是可选的，不追问（主人想补随时说）。 */
+const ASKED_PET_FIELDS = ["species", "taboos", "careNotes"] as const;
+function askablePetFields(draft: PetConversationDraft): string[] {
+  return ASKED_PET_FIELDS.filter((key) => !draft.fields[key]);
+}
 function missingPetFields(draft: PetConversationDraft): string[] {
   // 名字不是必填项：没取名也能保存档案和发布任务，确认时会按毛色/种类自动称呼
   return Object.keys(petQuestions).filter((key) => key !== "name" && !draft.fields[key as keyof typeof petQuestions]);
@@ -80,19 +85,12 @@ function replyForTurn(input: {
   unsupportedService: boolean;
   missingLabels?: string[];
 }): string {
-  if (input.unsupportedService) return "目前支持宠物上门喂食、换水、清洁和拍照记录，暂不支持遛狗、寄养、洗澡美容等其他服务。";
-  const greeting = /^(?:你好|您好|嗨|hello|hi)[！!。,.，\s]*$/i.test(input.message.trim());
-  let opening: string;
-  if (greeting && input.petDraftCount === 0) opening = "你好，我可以帮你整理宠物档案和上门照护需求。";
-  else if (input.petDraftCount > 0 && input.hasRequest) opening = `我把你提到的 ${input.petDraftCount} 只宠物分别整理成待确认草稿，也整理了这次上门照护需求。确认宠物卡片前不会新增档案。${input.missingLabels?.length ? `目前还缺：${input.missingLabels.join("、")}。` : ""}`;
-  else if (input.petDraftCount > 0) opening = `我把你提到的 ${input.petDraftCount} 只宠物分别整理成待确认草稿。确认卡片后才会保存档案。`;
-  else if (input.hasRequest) opening = `这次上门照护需求已整理为待确认草稿；价格和协议还需要确认，请与服务方明确约定。${input.missingLabels?.length ? `目前还缺：${input.missingLabels.join("、")}。` : ""}`;
-  else opening = input.existingPetCount > 0 ? "我可以继续帮你整理这些宠物的上门照护需求。" : "我可以先帮你建立宠物档案，再整理上门照护需求。";
-  const healthNote = input.hasHealthNote ? "健康信息只记录你的原话，不提供诊断或用药建议。" : "";
-  const next = input.question ?? (input.petDraftCount || input.hasRequest
-    ? "请核对并逐张确认已提供的信息。"
-    : input.existingPetCount ? "请告诉我这次要照护哪只宠物、希望何时上门。" : "请先告诉我宠物的名字。");
-  return `${opening}${healthNote}${next}`;
+  if (input.unsupportedService) return "目前支持三类服务：上门喂养照护、洗护美容（前后拍照对比）、遛狗（全程定位）；暂不支持寄养、训练、医疗和写真摄影。";
+  // 回复要短：只追问缺的那一项，不复述已知信息，不写“仅为草稿、价格协议需确认”之类套话
+  if (input.question) return input.question;
+  if (/^(?:你好|您好|嗨|hello|hi)[！!。,.，\s]*$/i.test(input.message.trim()) && !input.petDraftCount) return "你好！告诉我宠物是什么动物，以及想要上门喂养、洗护美容还是遛狗。";
+  if (input.petDraftCount || input.hasRequest) return input.hasHealthNote ? "已记下（健康信息只记录你的原话）。请核对卡片并确认。" : "已整理好，请核对卡片并确认。";
+  return input.existingPetCount ? "这次要照护哪只宠物、想要什么服务？" : "你的宠物是什么动物？想要什么服务（上门喂养、洗护美容、遛狗）？";
 }
 export function requestMissingFields(known: RequestConversationDraft["known"]): string[] {
   const missing = Object.keys(requestQuestions).filter((key) => key !== "durationMinutes" && (key !== "foodLocationRef" || known.feedingAmountG !== undefined) && known[key as keyof typeof known] === undefined);
@@ -130,7 +128,7 @@ export function createConversationService(options: {
       const state = await readOwned(input.conversationId, actorId);
       reportProgress?.("正在提取照护需求和宠物信息");
       const active = state.petDrafts.find((draft) => draft.draftId === state.activePetDraftId && !draft.confirmedPetId)
-        ?? state.petDrafts.find((draft) => !draft.confirmedPetId && draft.missingFields.length > 0);
+        ?? state.petDrafts.find((draft) => !draft.confirmedPetId && askablePetFields(draft).length > 0);
       const result = extractionResultSchema.parse(await extractConversation({
         message: input.message,
         userId: actorId,
@@ -138,7 +136,7 @@ export function createConversationService(options: {
           ...state.context,
           known: state.requestDraft?.known ?? state.context.known,
           sourceSpans: state.requestDraft?.sourceSpans ?? state.context.sourceSpans,
-          ...(active ? { activePet: { fields: active.fields, sourceSpans: active.sourceSpans, askedField: active.missingFields[0] as keyof typeof petQuestions } } : {}),
+          ...(active ? { activePet: { fields: active.fields, sourceSpans: active.sourceSpans, askedField: askablePetFields(active)[0] as keyof typeof petQuestions } } : {}),
         }, adapter: options.adapter,
       }));
       const drafts = structuredClone(state.petDrafts);
@@ -157,6 +155,17 @@ export function createConversationService(options: {
         if (!previous) drafts.push(draft);
         changed.push(draft);
       }
+      // 上一轮追问的是饮食禁忌/注意事项，这一轮的回复没有提到：按“没有”记录，不再重复追问
+      if (!result.unsupportedService && active) {
+        const asked = askablePetFields(active)[0];
+        const draft = drafts.find((item) => item.draftId === active.draftId);
+        if (draft && (asked === "taboos" || asked === "careNotes") && !draft.fields[asked]) {
+          draft.fields = { ...draft.fields, [asked]: "没有" };
+          draft.sourceSpans = [...draft.sourceSpans.filter((span) => span.field !== asked), { field: asked, text: "未提及，按没有记录", source: "owner_message" }];
+          draft.revision++; draft.missingFields = missingPetFields(draft);
+          if (!changed.includes(draft)) changed.push(draft);
+        }
+      }
       // 主人只说了“我要喂狗”之类：没有任何宠物档案时，先放一张只带物种的待确认草稿，追问名字等信息。
       const mention = detectSpeciesMention(input.message);
       if (!result.unsupportedService && !result.pets.length && !state.context.pets.length && !drafts.some((draft) => !draft.confirmedPetId)
@@ -171,7 +180,10 @@ export function createConversationService(options: {
       if (hasRequest) {
         const known = result.request.known;
         const missingRequired = requestMissingFields(known);
-        const question = missingRequired.length ? requestQuestions[missingRequired[0] as keyof typeof requestQuestions] : undefined;
+        const dateText = result.request.sourceSpans.find((span) => span.field === "preferredDateText")?.text;
+        // 已经说过日期、只缺几点：只问几点
+        const question = missingRequired.length
+          ? (missingRequired[0] === "preferredStart" && dateText ? `${dateText}几点开始？` : requestQuestions[missingRequired[0] as keyof typeof requestQuestions]) : undefined;
         requestDraft = {
           draftId: state.requestDraft?.draftId ?? `request-draft-${randomUUID()}`,
           ...(state.requestId ? { requestId: state.requestId } : {}), known, missingRequired,
@@ -188,21 +200,21 @@ export function createConversationService(options: {
       let questionTarget: string | undefined;
       let activePetDraftId = state.activePetDraftId;
       if (!result.unsupportedService) {
-        const petFirst = hasRequest && !state.context.pets.length ? drafts.find((draft) => !draft.confirmedPetId && draft.missingFields.length) : undefined;
+        const petFirst = hasRequest && !state.context.pets.length ? drafts.find((draft) => !draft.confirmedPetId && askablePetFields(draft).length) : undefined;
         if (petFirst) {
           activePetDraftId = petFirst.draftId;
-          questionTarget = petFirst.missingFields[0];
-          question = `${petFirst.fields.name ? `${petFirst.fields.name}：` : ""}${petQuestionFor(petFirst, petFirst.missingFields[0])}`;
+          questionTarget = askablePetFields(petFirst)[0];
+          question = `${petFirst.fields.name ? `${petFirst.fields.name}：` : ""}${petQuestionFor(petFirst, askablePetFields(petFirst)[0])}`;
         } else if (hasRequest) {
           question = requestDraft?.ownerQuestions[0];
           questionTarget = requestDraft?.missingRequired[0];
         }
         else {
-          const incomplete = changed.find((draft) => draft.missingFields.length) ?? drafts.find((draft) => !draft.confirmedPetId && draft.missingFields.length);
+          const incomplete = changed.find((draft) => askablePetFields(draft).length) ?? drafts.find((draft) => !draft.confirmedPetId && askablePetFields(draft).length);
           if (incomplete) {
             activePetDraftId = incomplete.draftId;
-            questionTarget = incomplete.missingFields[0];
-            question = `${incomplete.fields.name ? `${incomplete.fields.name}：` : ""}${petQuestionFor(incomplete, incomplete.missingFields[0])}`;
+            questionTarget = askablePetFields(incomplete)[0];
+            question = `${incomplete.fields.name ? `${incomplete.fields.name}：` : ""}${petQuestionFor(incomplete, askablePetFields(incomplete)[0])}`;
           } else if (!drafts.length && !state.context.pets.length) {
             question = "请先告诉我你要照护的宠物是什么动物（名字可以不填）。";
             questionTarget = "species";

@@ -3,7 +3,7 @@ import { agentPetContextSchema, careContractDraftObjectSchema, contractQuestionS
 import type { OrderDomainServices } from "./index";
 import { serviceTypeSchema, supportedSpeciesSchema } from "./service-type";
 
-export const careTaskCodeSchema = z.enum(["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "VENTILATE", "PICKUP", "CHECKOUT"]);
+export const careTaskCodeSchema = z.enum(["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "VENTILATE", "PICKUP", "BATH", "GROOM", "TRIM", "WALK", "CHECKOUT"]);
 export type CareTaskCode = z.infer<typeof careTaskCodeSchema>;
 export const carePetSnapshotSchema = agentPetContextSchema.extend({
   species: supportedSpeciesSchema,
@@ -81,7 +81,7 @@ export const personalizedCareContractSchema = careContractDraftObjectSchema.requ
   const questionsBySubject = new Map<string, number>();
   for (const task of draft.tasks) questionsBySubject.set(task.subject?.petId ?? "", (questionsBySubject.get(task.subject?.petId ?? "") ?? 0) + (task.verificationQuestions?.length ?? 0));
   if ([...questionsBySubject.values()].some((count) => count > 2)) ctx.addIssue({ code: "custom", message: "CARE_QUESTION_LIMIT" });
-  const minimumEvidence: Record<CareTaskCode, string[]> = { CHECKIN: ["LOCATION_EVENT"], FEED: ["IN_APP_IMAGE", "FEED_AMOUNT_TEXT"], WATER: ["BEFORE_IMAGE", "AFTER_IMAGE"], LITTER: ["BEFORE_IMAGE", "AFTER_IMAGE"], OBSERVE: ["OBSERVATION_TEXT"], VENTILATE: ["OBSERVATION_TEXT"], PICKUP: ["OBSERVATION_TEXT"], CHECKOUT: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"] };
+  const minimumEvidence: Record<CareTaskCode, string[]> = { CHECKIN: ["LOCATION_EVENT"], FEED: ["IN_APP_IMAGE", "FEED_AMOUNT_TEXT"], WATER: ["BEFORE_IMAGE", "AFTER_IMAGE"], LITTER: ["BEFORE_IMAGE", "AFTER_IMAGE"], OBSERVE: ["OBSERVATION_TEXT"], VENTILATE: ["OBSERVATION_TEXT"], PICKUP: ["OBSERVATION_TEXT"], BATH: ["BEFORE_IMAGE", "AFTER_IMAGE"], GROOM: ["BEFORE_IMAGE", "AFTER_IMAGE"], TRIM: ["BEFORE_IMAGE", "AFTER_IMAGE"], WALK: ["WALK_TRACK_DATA"], CHECKOUT: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"] };
   for (const task of draft.tasks) {
     const checks = task.checks ?? [];
     // Legacy drafts use the evidenceRequirements field. New capability-driven

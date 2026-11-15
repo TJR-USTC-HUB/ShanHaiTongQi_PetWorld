@@ -129,7 +129,7 @@ describe("B2 grounded conversation extraction", () => {
     expect(result.request.known).not.toHaveProperty("preferredEnd");
   });
   it("marks unsupported services without silently turning them into cat home visits", () => {
-    const result = extractWithRules({ message: "请安排2030年1月8日08:00到09:00遛狗，预算68元。", context });
+    const result = extractWithRules({ message: "请安排2030年1月8日08:00到09:00寄养，预算68元。", context });
     expect(result.unsupportedService).toBe(true); expect(result.request.known).not.toHaveProperty("serviceType");
   });
   it("falls back safely on malformed, empty, timed out or failed model output", async () => {

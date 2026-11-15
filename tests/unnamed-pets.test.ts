@@ -20,3 +20,15 @@ describe("没写名字的多只宠物：每只的特征都要记进各自的档�
     expect(result.pets.every((pet) => pet.fields.species === "狗" && !pet.fields.personality)).toBe(true);
   });
 });
+
+describe("名字里带物种字不能影响物种识别", () => {
+  const ctx = { referenceTime: "2026-11-15T12:00:00Z", pets: [], known: {}, sourceSpans: [] };
+  it("鹦鹉，名字叫鲨鱼 → 鸟（不是鱼）", () => {
+    const [pet] = extractWithRules({ message: "我有只鹦鹉，名字叫鲨鱼，明天帮我喂一下", context: ctx }).pets;
+    expect(pet.fields).toMatchObject({ name: "鲨鱼", species: "鸟" });
+  });
+  it("一只叫小鱼的猫 → 猫", () => {
+    const [pet] = extractWithRules({ message: "我有一只猫，名字叫小鱼，白色", context: ctx }).pets;
+    expect(pet.fields).toMatchObject({ name: "小鱼", species: "猫" });
+  });
+});

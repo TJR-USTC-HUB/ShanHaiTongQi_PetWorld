@@ -18,6 +18,8 @@ export const capabilityIdSchema = z.enum([
   "IMAGE_RELEVANCE",
   "ROUTE_SEGMENT",
   "VIDEO_CLIP",
+  "PHOTO_COMPARE",
+  "WALK_TRACK",
 ]);
 export type CapabilityId = z.infer<typeof capabilityIdSchema>;
 
@@ -118,6 +120,20 @@ export const CAPABILITY_REGISTRY: Record<CapabilityId, Capability> = {
     canVerify: ["是否有位移、时长是否达标"], cannotConclude: ["完整路线"],
     paramsSchema: z.object({ minMinutes: z.number().nonnegative().optional(), minMeters: z.number().nonnegative().optional() }).strict(), objective: true,
     burden: { taps: 2 }, enabled: false,
+  },
+  PHOTO_COMPARE: {
+    id: "PHOTO_COMPARE", title: "服务前后对比", collects: "同一任务的服务前、服务后两张照片",
+    canVerify: ["前后是否是同一只宠物、画面是否有可见变化（由视觉模型辅助，规则先核对前后图是否齐全、时间是否不同）"],
+    cannotConclude: ["服务质量一定合格", "宠物健康状况", "任何医疗结论"],
+    paramsSchema: z.object({ expectation: z.enum(["CLEANER", "STYLED", "SHORTER"]), subject: z.string().min(1).max(160) }).strict(), objective: false,
+    burden: {}, enabled: true,
+  },
+  WALK_TRACK: {
+    id: "WALK_TRACK", title: "遛狗轨迹", collects: "宠托师遛狗期间的实时定位点（坐标、精度、时间）",
+    canVerify: ["遛狗时长是否达到约定", "累计移动距离是否达到约定", "移动速度是否异常（可能乘车）"],
+    cannotConclude: ["宠物一直在身边", "完整路线", "宠物是否尽兴"],
+    paramsSchema: z.object({ minMinutes: z.number().positive().max(600), minMeters: z.number().nonnegative().max(50000) }).strict(), objective: true,
+    burden: { taps: 2 }, enabled: true,
   },
   VIDEO_CLIP: {
     id: "VIDEO_CLIP", title: "短视频", collects: "一段短视频",

@@ -20,10 +20,16 @@ const planFor = (species: string, name = "测试宠物") => {
 };
 
 describe("species and service type are open, not cat-only", () => {
-  it("accepts PET_HOME_VISIT and the legacy CAT_HOME_VISIT, nothing else", () => {
+  it("accepts the three services (+ legacy CAT_HOME_VISIT), nothing else", () => {
     expect(isHomeVisitService("PET_HOME_VISIT")).toBe(true);
     expect(isHomeVisitService("CAT_HOME_VISIT")).toBe(true);
-    expect(isHomeVisitService("DOG_WALKING")).toBe(false);
+    expect(isHomeVisitService("DOG_WALKING")).toBe(true);
+    expect(isHomeVisitService("PET_GROOMING")).toBe(true);
+    expect(isHomeVisitService("BOARDING")).toBe(false);
+    // 洗护和遛狗需要服务方明确声明，不会被上门喂养的资质顺带覆盖
+    expect(providerCoversService(["PET_HOME_VISIT"], "PET_GROOMING")).toBe(false);
+    expect(providerCoversService(["PET_HOME_VISIT"], "DOG_WALKING")).toBe(false);
+    expect(providerCoversService(["PET_HOME_VISIT", "DOG_WALKING"], "DOG_WALKING")).toBe(true);
     expect(providerCoversService(["CAT_HOME_VISIT"], "PET_HOME_VISIT")).toBe(true);
     expect(providerCoversService(["PET_HOME_VISIT"], "CAT_HOME_VISIT")).toBe(true);
     expect(providerCoversService(["boarding"], "PET_HOME_VISIT")).toBe(false);
@@ -78,12 +84,12 @@ describe("service scope is judged by the model; rules only back it up when no mo
     expect(dog.pets[0].fields).toMatchObject({ name: "豆豆", species: "狗", birthApprox: "3岁" });
     expect(dog.request.known).toMatchObject({ serviceType: "PET_HOME_VISIT", preferredStart: "2030-01-02T09:00:00+08:00" });
   });
-  it("rules fallback still declines walking/boarding when there is no model", () => {
-    expect(extractWithRules({ message: "明天帮我遛狗", context }).unsupportedService).toBe(true);
+  it("rules fallback still declines boarding when there is no model", () => {
+    expect(extractWithRules({ message: "明天帮我寄养", context }).unsupportedService).toBe(true);
     expect(extractWithRules({ message: "想寄养两天", context }).unsupportedService).toBe(true);
   });
-  it("model marks walking as out of scope: no cards, no serviceType", async () => {
-    const out = await extractConversation({ message: "明天帮我遛狗，预算100元", context, adapter: model(JSON.stringify({ pets: [], request: { known: {}, sourceSpans: [] }, unsupportedService: true })) });
+  it("model marks boarding as out of scope: no cards, no serviceType", async () => {
+    const out = await extractConversation({ message: "明天帮我寄养，预算100元", context, adapter: model(JSON.stringify({ pets: [], request: { known: {}, sourceSpans: [] }, unsupportedService: true })) });
     expect(out.mode).toBe("real"); expect(out.unsupportedService).toBe(true); expect(out.request.known).not.toHaveProperty("serviceType"); expect(out.pets).toEqual([]);
   });
   it("model says in-scope: the rule regex no longer blocks (e.g. wording the regex used to catch)", async () => {

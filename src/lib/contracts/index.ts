@@ -16,7 +16,7 @@ export type EvidenceRole = 'BEFORE' | 'AFTER' | 'SINGLE';
 export type VerificationStatus = 'PENDING' | 'COMPLETED';
 export type ExceptionType = 'MISSING_EVIDENCE' | 'DUPLICATE_MEDIA' | 'LOCATION_CONFLICT' | 'TIME_CONFLICT' | 'PET_SAFETY_CONCERN';
 export type AgentActionState = 'REQUESTED' | 'SUCCEEDED' | 'FAILED';
-export type ServiceType = 'PET_HOME_VISIT' | 'CAT_HOME_VISIT';
+export type ServiceType = 'PET_HOME_VISIT' | 'CAT_HOME_VISIT' | 'PET_GROOMING' | 'DOG_WALKING';
 export type CaptureTokenStatus = 'ISSUED' | 'CONSUMED' | 'EXPIRED';
 export type CheckinMethod = 'GPS' | 'MANUAL_CHECKIN';
 

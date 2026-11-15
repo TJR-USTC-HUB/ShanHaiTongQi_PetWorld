@@ -75,10 +75,15 @@ export type ProviderApplicationInput = {
   healthReportMediaId?: string; healthReportIssuedAt?: string; healthReportExpiresAt?: string;
 };
 
+/** 服务方声明的服务类型：上门喂养照护、洗护美容、遛狗；没有声明有效值时按上门喂养照护。 */
+export function declaredServiceTypes(value: string[] | undefined): string[] {
+  const valid = ["PET_HOME_VISIT", "PET_GROOMING", "DOG_WALKING"].filter((type) => value?.includes(type));
+  return valid.length ? valid : ["PET_HOME_VISIT"];
+}
 function sameSubmission(row: Awaited<ReturnType<typeof prisma.providerApplication.findFirst>>, input: ProviderApplicationInput, linkedPublicPetIds: string[]) {
   if (!row) return false;
   const same = (left: unknown, right: unknown) => isDeepStrictEqual(left, right);
-  return same(normalizeServiceTypes(row.serviceTypes), ["PET_HOME_VISIT"]) && same(row.species, input.species) &&
+  return same(normalizeServiceTypes(row.serviceTypes), declaredServiceTypes(input.serviceTypes)) && same(row.species, input.species) &&
     same(row.districts, input.districts) && same(linkedPublicPetIds, input.linkedPublicPetIds) &&
     row.priceText === input.priceText && row.bio === input.bio &&
     (input.originLatitude == null || row.originLatitude === input.originLatitude) &&
@@ -93,7 +98,7 @@ function sameSubmission(row: Awaited<ReturnType<typeof prisma.providerApplicatio
 export async function createProviderApplication(input: ProviderApplicationInput) {
   const ownedPublicPets = await getPublicPetsByIds(input.linkedPublicPetIds, input.applicantId);
   if (ownedPublicPets.length !== input.linkedPublicPetIds.length) throw new ProviderError("FORBIDDEN", "只能关联自己已公开的宠物主页");
-  const serviceTypes = ["PET_HOME_VISIT"];
+  const serviceTypes = declaredServiceTypes(input.serviceTypes);
   if ((input.originLatitude == null) !== (input.originLongitude == null)) throw new ProviderError("CONFLICT", "出发点经纬度需要一并填写");
   if (input.originLatitude != null && (input.originLatitude < -90 || input.originLatitude > 90 ||
     input.originLongitude! < -180 || input.originLongitude! > 180)) throw new ProviderError("CONFLICT", "出发点坐标不合法");

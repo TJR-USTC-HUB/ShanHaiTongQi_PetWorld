@@ -106,6 +106,8 @@ export type AuthorizedAgentContext = z.infer<typeof authorizedAgentContextSchema
 export const requestKnownFieldsSchema = z.object({
   serviceType: serviceTypeSchema.optional(),
   petId: id.optional(),
+  /** 洗护美容的服务项目（洗澡/美容造型/剪毛/剪指甲/梳毛）。 */
+  serviceItems: z.array(z.string().trim().min(1).max(12)).min(1).max(5).optional(),
   /** 本次照护的全部宠物（含 petId 指向的主宠物）；一次发布、一份规划，每只宠物一组任务。 */
   petIds: z.array(id).min(2).max(6).optional(),
   preferredStart: z.string().datetime({ offset: true }).optional(),
@@ -143,7 +145,7 @@ export const contractSourceSchema = z.object({
   recordId: id.optional(), field: id, text,
 }).strict();
 export type ContractSource = z.infer<typeof contractSourceSchema>;
-export const contractEvidenceSchema = z.enum(["LOCATION_EVENT", "IN_APP_IMAGE", "FEED_AMOUNT_TEXT", "BEFORE_IMAGE", "AFTER_IMAGE", "OBSERVATION_TEXT", "CHECKOUT_EVENT", "FINAL_CHECKLIST"]);
+export const contractEvidenceSchema = z.enum(["LOCATION_EVENT", "IN_APP_IMAGE", "FEED_AMOUNT_TEXT", "BEFORE_IMAGE", "AFTER_IMAGE", "OBSERVATION_TEXT", "WALK_TRACK_DATA", "CHECKOUT_EVENT", "FINAL_CHECKLIST"]);
 export type ContractEvidence = z.infer<typeof contractEvidenceSchema>;
 export const contractInstructionSchema = z.object({ id, text, sources: z.array(contractSourceSchema).min(1) }).strict();
 export const contractConflictSchema = z.object({ code: id, fields: z.array(id).min(1), question: text, sources: z.array(contractSourceSchema) }).strict();

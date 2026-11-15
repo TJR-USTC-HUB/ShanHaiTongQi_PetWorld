@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-  careContractInputSchema, careContractResultSchema, isHomeVisitService, normalizeSpecies, speciesKind, type SpeciesKind, personalizedCareContractSchema,
+  careContractInputSchema, careContractResultSchema, isHomeVisitService, normalizeSpecies, providerCoversService, speciesKind, type SpeciesKind, personalizedCareContractSchema,
   type CareContractInput, type CareContractResult, type CareTaskCode, type ContractEvidence, type ContractSource, type PersonalizedCareContract,
 } from "@/lib/contracts";
 import {
@@ -20,6 +20,35 @@ const templates: Array<{ code: CareTaskCode; title: string; instruction: string;
   { code: "OBSERVE", title: "观察并记录", instruction: "填写实际看到的宠物状态；发现受伤、失联或事故立即联系主人并转人工，不作疾病诊断或用药建议。", evidence: ["OBSERVATION_TEXT"], roles: [] },
   { code: "CHECKOUT", title: "终检并签退", instruction: "完成终检清单，记录定位与签退时间；未解决异常交人工处理。", evidence: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"], roles: [] },
 ];
+type ServiceFamily = "VISIT" | "GROOMING" | "WALKING";
+const familyOf = (serviceType: unknown): ServiceFamily => serviceType === "PET_GROOMING" ? "GROOMING" : serviceType === "DOG_WALKING" ? "WALKING" : "VISIT";
+/** 洗护美容：每个项目一个任务，服务前后各拍一张，由视觉模型对比。 */
+const groomingTemplates: Record<"BATH" | "GROOM" | "TRIM", (typeof templates)[number]> = {
+  BATH: { code: "BATH", title: "洗澡", instruction: "按主人确认的方式洗澡并吹干：水温适中，只用主人认可的洗护用品，不使用主人禁忌的产品；宠物明显应激时先停下并联系主人。服务前、服务后各拍一张正面全身照，用于前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+  GROOM: { code: "GROOM", title: "美容造型", instruction: "按主人确认的造型和项目（含剪指甲、梳毛等）操作，不做主人没有要求的造型；宠物明显应激时先停下并联系主人。服务前、服务后各拍一张正面全身照，用于前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+  TRIM: { code: "TRIM", title: "剪毛", instruction: "按主人确认的长度和部位剪毛，不剃光主人没有要求的部位，避开皮肤异常处；宠物明显应激时先停下并联系主人。服务前、服务后各拍一张同角度全身照，用于前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+};
+const observeTemplate = templates.find((item) => item.code === "OBSERVE")!;
+function templatesFor(family: ServiceFamily, items: readonly string[], minutes: number | undefined): typeof templates {
+  const checkin = templates.find((item) => item.code === "CHECKIN")!; const checkout = templates.find((item) => item.code === "CHECKOUT")!;
+  if (family === "GROOMING") {
+    const codes = new Set<"BATH" | "GROOM" | "TRIM">();
+    for (const item of items.length ? items : ["洗澡"]) codes.add(/剪毛|剃毛|推毛/.test(item) ? "TRIM" : /洗澡|洗护|沐浴/.test(item) ? "BATH" : "GROOM");
+    return [checkin, ...(["BATH", "GROOM", "TRIM"] as const).filter((code) => codes.has(code)).map((code) => groomingTemplates[code]),
+      { ...observeTemplate, instruction: "记录宠物在服务中的情绪和皮肤、毛发的实际情况；发现破皮、出血或明显应激立即停止并联系主人，不作疾病诊断或用药建议。" }, checkout];
+  }
+  if (family === "WALKING") {
+    const planned = minutes ? ` 约定 ${minutes} 分钟。` : "";
+    return [checkin, { code: "WALK", title: "遛狗（全程定位）", instruction: `牵好牵引绳遛狗，不松绳、不让狗接触陌生动物、不喂食路边食物。点“开始遛狗”后保持手机定位开启，结束时点“结束遛狗”；系统按轨迹核对时长和移动距离。${planned}`, evidence: ["WALK_TRACK_DATA"], roles: [] },
+      { ...observeTemplate, instruction: "遛狗结束后填写狗的状态、排泄情况和路上的异常；发现受伤、走失风险或事故立即联系主人并转人工，不作疾病诊断或用药建议。" }, checkout];
+  }
+  return templates;
+}
+/** 遛狗的最低时长与距离：按约定时长的 80% 和每分钟约 30 米估算（偏宽松，只拦明显没遛的情况）。 */
+export function walkExpectation(durationMinutes: number | undefined): { minMinutes: number; minMeters: number } {
+  const minMinutes = Math.max(10, Math.round((durationMinutes ?? 30) * 0.8));
+  return { minMinutes, minMeters: minMinutes * 30 };
+}
 type TaskOverride = { title: string; instruction: string };
 /** 按物种调整的任务模板：猫狗以外的宠物由同一套证据框架生成，不再被整体拒绝。 */
 const speciesProfiles: Record<SpeciesKind, { foodSubject: string; colorWord: string; litter: TaskOverride | null; water?: TaskOverride }> = {
@@ -100,6 +129,21 @@ function check(id: string, capability: CapabilityId, params: Record<string, unkn
 
 function templateChecks(task: CareTaskCode, input: CareContractInput, amountG: number | undefined, enabled: Set<CapabilityId>): CapabilityCheck[] {
   const can = (id: CapabilityId) => capabilityForEnabled(id, enabled);
+  if (task === "BATH" || task === "GROOM" || task === "TRIM") {
+    const title = groomingTemplates[task].title;
+    const expectation = task === "BATH" ? "CLEANER" : task === "TRIM" ? "SHORTER" : "STYLED";
+    const result: CapabilityCheck[] = [];
+    if (can("PHOTO_CAPTURE")) result.push(
+      check(`${task}-BEFORE`, "PHOTO_CAPTURE", { role: "BEFORE", subject: `${title}前的宠物（全身正面）` }, "能说明已提交服务前的照片。"),
+      check(`${task}-AFTER`, "PHOTO_CAPTURE", { role: "AFTER", subject: `${title}后的宠物（全身正面）` }, "能说明已提交服务后的照片。"));
+    if (can("PHOTO_COMPARE") && can("PHOTO_CAPTURE")) result.push(check(`${task}-COMPARE`, "PHOTO_COMPARE", { expectation, subject: `${title}前后的同一只宠物` }, "由视觉模型辅助判断前后是否同一只宠物、画面是否有可见变化；不据此断言服务质量。"));
+    return result.length ? result : [check(`${task}-NOTE`, "TEXT_NOTE", { label: `${title}记录` }, "能说明服务者是否提交了操作记录。")];
+  }
+  if (task === "WALK") {
+    const expect = walkExpectation(input.request.known.durationMinutes);
+    return can("WALK_TRACK") ? [check("WALK-TRACK", "WALK_TRACK", expect, `能说明遛狗时长是否达到约定（不少于 ${expect.minMinutes} 分钟）、累计移动距离是否达到约定（不少于 ${expect.minMeters} 米）。`)]
+      : [check("WALK-NOTE", "TEXT_NOTE", { label: "遛狗记录（时长、路线）" }, "能说明服务者是否提交了遛狗记录。")];
+  }
   if (task === "CHECKIN") return can("LOCATION_CHECK") ? [check("CHECKIN-LOCATION", "LOCATION_CHECK", { phase: "ARRIVAL", label: "到场" }, "能说明定位是否在约定服务地点附近。", undefined)] : [check("CHECKIN-NOTE", "TEXT_NOTE", { label: "到场记录" }, "能说明服务者是否提交了到场记录。")];
   if (task === "CHECKOUT") return can("LOCATION_CHECK") ? [check("CHECKOUT-LOCATION", "LOCATION_CHECK", { phase: "DEPARTURE", label: "离开" }, "能说明定位是否在约定服务地点附近。", undefined)] : [check("CHECKOUT-NOTE", "TEXT_NOTE", { label: "签退记录" }, "能说明服务者是否提交了签退记录。")];
   if (task === "FEED") {
@@ -236,7 +280,10 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
   const trusted = <K extends keyof typeof known>(field: K): (typeof known)[K] => requestSource(field) ? known[field] : undefined;
   const petSpecies = normalizeSpecies(pet.species);
   const profile = speciesProfiles[speciesKind(pet.species)];
-  if (!petSpecies || !isHomeVisitService(known.serviceType)) problem("UNSUPPORTED_SERVICE", ["serviceType", "species"], "请确认宠物的种类和服务类型（宠物上门基础照护）。");
+  const family = familyOf(known.serviceType);
+  const templates = templatesFor(family, trusted("serviceItems") ?? [], trusted("durationMinutes"));
+  if (family === "WALKING" && speciesKind(pet.species) !== "dog") problem("UNSUPPORTED_SERVICE", ["serviceType", "species"], "遛狗服务只适用于狗，请确认宠物种类。");
+  if (!petSpecies || !isHomeVisitService(known.serviceType)) problem("UNSUPPORTED_SERVICE", ["serviceType", "species"], "请确认宠物的种类和服务类型（上门喂养照护、洗护美容或遛狗）。");
 
   const start = trusted("preferredStart");
   const duration = trusted("durationMinutes");
@@ -257,7 +304,7 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
   const cancellationConflict = input.commercialReview?.cancellationDisagreement || Boolean(ownerCancellationTerms && providerCancellationTerms && ownerCancellationTerms !== providerCancellationTerms);
   if (cancellationConflict) problem("CANCELLATION_CONFLICT", ["ownerCancellationTerms", "provider.cancellationTerms"], "客户与商户的取消条款不同，请双方确认；不单方选择任一条款。", [ownerTerms?.source, providerCancellationTerms ? source("provider_offer", "cancellationTerms", providerCancellationTerms, provider!.providerId) : undefined].filter((item): item is ContractSource => Boolean(item)));
   const detailLabels = { vaccinationStatus: "疫苗情况", waterType: "饮水类型", suppliesLocation: "用品位置", emergencyPlan: "应急方案（异常联系、授权与处置安排）" };
-  for (const field of Object.keys(detailLabels) as Array<keyof typeof detailLabels>) {
+  for (const field of (Object.keys(detailLabels) as Array<keyof typeof detailLabels>).filter((key) => family === "VISIT" || key === "vaccinationStatus" || key === "emergencyPlan")) {
     const detail = input.careDetails?.[field];
     if (!usable(detail?.value) || /未知|未提供|未补齐|待补|不详|未明确/.test(detail.value)) problem(`MISSING_${field.replace(/[A-Z]/g, (char) => `_${char}`).toUpperCase()}`, [field], `${detailLabels[field]}尚未补齐，请双方确认。`, detail ? [detail.source] : []);
     else note(`detail-${field}`, `${detailLabels[field]}：${detail.value}`, [detail.source]);
@@ -289,8 +336,9 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
   if (usable(pet.diet) && !medical.test(pet.diet)) note("diet", `主人饮食原话：${pet.diet}`, [petSource("diet", pet.diet)]);
   if (foodBrand) note("food-brand", `指定食物品牌：${foodBrand}`, [orderFood?.source ?? petSource("feeding.foodBrand", foodBrand)]);
   if (amountG !== undefined) note("feed-amount", `本次投喂量：${amountG}g，服务者须填写实际投喂量。`, amountSources);
-  if (usable(pet.taboos)) note("taboos", `主人禁忌原话：${pet.taboos}`, [petSource("taboos", pet.taboos)]);
-  for (const field of ["healthNotes", "careNotes"] as const) if (pet[field]) {
+  const none = /^(?:没有|无|暂无|没|没什么|没特别)[。！!\s]*$/;
+  if (usable(pet.taboos) && !none.test(pet.taboos.trim())) note("taboos", `主人禁忌原话：${pet.taboos}`, [petSource("taboos", pet.taboos)]);
+  for (const field of ["healthNotes", "careNotes"] as const) if (pet[field] && !none.test(pet[field]!.trim())) {
     const clauses = field === "healthNotes" && usable(pet[field]) ? [pet[field]!] : safeClauses(pet[field]!);
     for (const [index, clause] of clauses.entries()) {
       note(index === 0 ? field : `${field}-${index}`, `${field === "healthNotes" ? "主人原话（不作医疗判断）" : "档案注意事项原话"}：${clause}`, [petSource(field, clause)]);
@@ -309,7 +357,7 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
   }
   for (const [index, history] of input.historyOmissions.entries()) note(`history-${index}`, `重点复核${templates.find((task) => task.code === history.code)!.title}的记录完整性；既往缺项不代表主观造假。`, [source("service_history", history.code, history.quote, history.reportId)]);
 
-  const labels: Record<CareTaskCode, string> = { CHECKIN: "签到", FEED: "喂食|投喂|喂猫", WATER: "换水", LITTER: "清理猫砂|猫砂", OBSERVE: "观察", VENTILATE: "通风", PICKUP: "收取物品|收快递", CHECKOUT: "签退" };
+  const labels: Record<CareTaskCode, string> = { CHECKIN: "签到", FEED: "喂食|投喂|喂猫", WATER: "换水", LITTER: "清理猫砂|猫砂", OBSERVE: "观察", VENTILATE: "通风", PICKUP: "收取物品|收快递", BATH: "洗澡|洗护", GROOM: "美容|造型", TRIM: "剪毛|剃毛", WALK: "遛狗|散步", CHECKOUT: "签退" };
   const preferences = [...input.taskPreferences];
   for (const text of trusted("specialRequirements") ?? []) for (const code of Object.keys(labels) as CareTaskCode[]) {
     if (new RegExp(`^(?:本次)?(?:不用|无需|不需要|不要)(?:进行)?(?:${labels[code]})[。！!\\s]*$`).test(text)) preferences.push({ code, action: "omit", ownerQuote: text });
@@ -325,7 +373,7 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
       else omittedTasks.push({ code, sources });
     }
   }
-  const general = source("general_guidance", "V1.3.5.3", petSpecies === "猫" ? "猫咪上门基础照护固定任务与证据模板" : `宠物上门基础照护固定任务与证据模板（${petSpecies ?? "宠物"}）`);
+  const general = source("general_guidance", "V1.3.5.3", family === "GROOMING" ? "洗护美容固定任务与证据模板（服务前后拍照对比）" : family === "WALKING" ? "遛狗固定任务与证据模板（全程定位轨迹）" : petSpecies === "猫" ? "猫咪上门基础照护固定任务与证据模板" : `宠物上门基础照护固定任务与证据模板（${petSpecies ?? "宠物"}）`);
   const tasks = templates.filter((task) => !(task.code === "LITTER" && !profile.litter) && !omittedTasks.some((omitted) => omitted.code === task.code)).map((base) => {
     const task = base.code === "LITTER" && profile.litter ? { ...base, ...profile.litter } : base.code === "WATER" && profile.water ? { ...base, ...profile.water } : base;
     return {
@@ -358,7 +406,7 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
   }
   applyPhotoLimit(tasks, effectiveLimits(options).photos);
   if ((trusted("specialRequirements") ?? []).some((text) => /不要拍照|不拍照|禁止拍照/.test(text)) && tasks.some((task) => task.evidenceRequirements.some((kind) => /IMAGE/.test(kind)))) problem("EVIDENCE_PREFERENCE_CONFLICT", ["specialRequirements", "evidenceRequirements"], "禁止拍照与必需影像证据有冲突，请主人和服务方确认。");
-  if (!provider || !provider.serviceTypes.some(isHomeVisitService)) problem("PROVIDER_SERVICE_SCOPE", ["provider.serviceTypes"], "请确认服务方提供宠物上门基础照护。");
+  if (!provider || !providerCoversService(provider.serviceTypes, String(known.serviceType ?? "PET_HOME_VISIT"))) problem("PROVIDER_SERVICE_SCOPE", ["provider.serviceTypes"], "请确认服务方提供本次服务类型。");
   for (const task of tasks) if (provider && !provider.taskCodes.includes(task.code) && !["VENTILATE", "PICKUP"].includes(task.code)) problem("PROVIDER_TASK_SCOPE", [task.code, "provider.taskCodes"], `服务方未声明可执行${task.title}，请双方确认。`);
   const observe = tasks.find((task) => task.code === "OBSERVE");
   if (observe) for (const [field, prompt] of [["catCount", "档案中本次照护的猫有几只？"], ["color", `你看到的照护对象是什么${profile.colorWord}？`], ["breed", "档案中的照护对象是什么品种？"], ["name", "本次照护对象的名字是什么？"]] as const) {

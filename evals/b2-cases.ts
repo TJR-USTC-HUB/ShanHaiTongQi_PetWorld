@@ -59,8 +59,8 @@ export const b2Cases: B2EvalCase[] = [
     expected: { unsupportedService: false, known: { serviceType: "PET_HOME_VISIT", petId: "eval-pet-oolong", budgetCents: 10200 }, ownerStatements: ["不能喂鸡肉"] },
   },
   {
-    id: "dog-walking-not-supported", category: "unsupported",
-    message: "请安排2030年1月8日08:00到09:00遛狗，预算68元。",
+    id: "boarding-not-supported", category: "unsupported",
+    message: "请安排2030年1月8日08:00到09:00寄养，预算68元。",
     context: context(),
     expected: { unsupportedService: true, absent: ["serviceType"] },
   },

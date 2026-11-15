@@ -230,7 +230,7 @@
     if (cents[1] < cents[0] || cents[2] < cents[1]) { state.error = '阶梯报价不能倒挂。'; rerender(); return; }
     if (new Date(`${expires}T00:00:00+08:00`).getTime() <= Date.now()) { state.error = '体检报告已过期，请更新有效报告。'; rerender(); return; }
     const payload = {
-      serviceTypes: ['PET_HOME_VISIT'], species, districts,
+      serviceTypes: ['PET_HOME_VISIT', 'PET_GROOMING', 'DOG_WALKING'], species, districts,
       priceText: `3 公里内 ¥${tier[0]}；5 公里内 ¥${tier[1]}；9 公里内 ¥${tier[2]}`,
       bio, linkedPublicPetIds: [], originLatitude: origin.latitude, originLongitude: origin.longitude,
       serviceRadiusM: Math.round(radius * 1000),

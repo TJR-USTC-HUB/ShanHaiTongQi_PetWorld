@@ -12,7 +12,7 @@ export type ReviewOrder = Prisma.OrderGetPayload<{ include: { pet: true; provide
   /** 同一订单里的其他宠物（请求里的 petIds 去掉主宠物），按主人发布时的顺序 */
   extraPets?: Array<Prisma.PetGetPayload<Record<string, never>>>;
 };
-const codes = ["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "CHECKOUT"] as const;
+const codes = ["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "BATH", "GROOM", "TRIM", "WALK", "CHECKOUT"] as const;
 const careFields = ["vaccinationStatus", "waterType", "suppliesLocation", "emergencyPlan"] as const;
 export function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
 export function fingerprint(value: unknown): string {

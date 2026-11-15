@@ -240,7 +240,7 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
     delete pricingSnapshot.tierMaxDistanceM;
     if (!serviceLocation) delete pricingSnapshot.serviceLocation;
     const addressSnapshot = selectedAddress ? { label: selectedAddress.label, country: selectedAddress.country, province: selectedAddress.province, city: selectedAddress.city, district: selectedAddress.district, detail: selectedAddress.detail } : null;
-    const orderInput = { district: district ?? null, addressRef: request.known.serviceAddressRef ?? null, serviceAddressSnapshot: addressSnapshot ? addressSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, requestRaw: JSON.stringify(snapshot), requestParsed: snapshot as Prisma.InputJsonValue, pricingSnapshot: Object.keys(pricingSnapshot).length ? pricingSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, priceCents: null };
+    const orderInput = { serviceType: typeof request.known.serviceType === "string" && request.known.serviceType !== "CAT_HOME_VISIT" ? request.known.serviceType : "PET_HOME_VISIT", district: district ?? null, addressRef: request.known.serviceAddressRef ?? null, serviceAddressSnapshot: addressSnapshot ? addressSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, requestRaw: JSON.stringify(snapshot), requestParsed: snapshot as Prisma.InputJsonValue, pricingSnapshot: Object.keys(pricingSnapshot).length ? pricingSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, priceCents: null };
     let order;
     if (existing) {
       const savedRequest = parsedRequestSchema.safeParse(existing.requestParsed);
