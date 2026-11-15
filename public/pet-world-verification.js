@@ -60,10 +60,10 @@
   /** 一次核验的展示块；esc 由调用方传入（各自页面已有的转义函数）。 */
   function html(verification, esc) {
     if (!verification) return '';
-    const items = findings(verification).filter(item => item.kind === 'vision' || item.kind === 'time' || item.tone === 'warn' || item.tone === 'note');
+    const items = findings(verification).filter(item => item.tone !== 'ok' || item.kind === 'time');
     const state = stateText[verification.fulfillmentState] || verification.fulfillmentState || '';
-    const rows = items.map(item => `<p class="text-xs leading-snug ${toneClass[item.tone] || ''}" data-finding="${esc(item.kind)}">${esc(item.icon)} ${esc(item.title)}${item.detail ? `<span class="block text-[#9A8578]">${esc(item.detail)}</span>` : ''}</p>`).join('');
-    return `<div class="mt-1.5 rounded-lg bg-[#FFF7EC] border border-dashed border-[#9A8578]/40 px-2 py-1.5 space-y-1" data-verification><p class="text-xs font-bold text-[#3B2B21]">核验 v${esc(verification.version)}：${esc(state)}</p>${verification.reason ? `<p class="text-xs text-[#5A4638]">${esc(verification.reason)}</p>` : ''}${rows}</div>`;
+    const rows = items.map(item => `<p class="text-sm leading-snug ${toneClass[item.tone] || ''}" data-finding="${esc(item.kind)}">${esc(item.icon)} ${esc(item.title)}${item.detail && item.tone !== 'warn' && item.kind !== 'time' ? `<span class="block text-[#9A8578]">${esc(item.detail)}</span>` : ''}</p>`).join('');
+    return `<div class="mt-1.5 rounded-lg bg-[#FFF7EC] border border-dashed border-[#9A8578]/40 px-2 py-1.5 space-y-1" data-verification><p class="text-sm font-bold text-[#3B2B21]">核验：${esc(state)}</p>${verification.reason ? `<p class="text-sm text-[#5A4638]">${esc(verification.reason)}</p>` : ''}${rows}</div>`;
   }
 
   function gapText(ms) {
@@ -91,7 +91,7 @@
   /** 证据缩略图：预览是带水印的私有图，仅订单参与方能读。 */
   function thumb(evidence, esc, roleLabel) {
     const src = `/api/evidences/${encodeURIComponent(evidence.id)}/preview`;
-    return `<a href="${src}" target="_blank" rel="noreferrer" class="inline-flex flex-col items-center mr-2 mt-1"><img src="${src}" alt="${esc(roleLabel || '证据照片')}" loading="lazy" class="w-16 h-16 object-cover rounded-md border border-[#9A8578]/40 bg-[#F1E6D9]"><span class="text-[13px] text-[#9A8578] max-w-[92px] text-center leading-tight">${esc(sourceLabel(evidence.sourceState))}${evidence.duplicateFlag ? ' · 重复文件' : ''}<br>${esc(timeLabel(evidence))}</span></a>`;
+    return `<a href="${src}" target="_blank" rel="noreferrer" class="inline-flex flex-col items-center mr-2 mt-1"><img src="${src}" alt="${esc(roleLabel || '证据照片')}" loading="lazy" class="w-16 h-16 object-cover rounded-md border border-[#9A8578]/40 bg-[#F1E6D9]"><span class="text-[15px] text-[#9A8578] max-w-[92px] text-center leading-tight">${esc(sourceLabel(evidence.sourceState))}${evidence.duplicateFlag ? ' · 重复文件' : ''}<br>${esc(timeLabel(evidence))}</span></a>`;
   }
   return { findingView, findings, html, sourceLabel, thumb, stateText, timeLabel, beforeAfterGap, gapText };
 });

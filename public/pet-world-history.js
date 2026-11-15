@@ -37,11 +37,11 @@
     const sub = document.getElementById('history-sub');
     if (!list) return;
     if (sub) sub.textContent = state.mode === 'sitter' ? '已完成的服务订单' : '每次任务的内容和时间';
-    if (state.loading && !state.items.length) { list.innerHTML = '<p class="text-sm text-[#9A8578] py-6 text-center" role="status">正在读取历史会话…</p>'; return; }
-    if (state.error) { list.innerHTML = `<p class="text-sm text-[#B5442E] py-6 text-center" role="alert">${esc(state.error)}</p><button onclick="PetWorldHistory.reload()" class="pw-btn pw-btn-primary mx-auto" style="display:flex">重试</button>`; return; }
-    if (!state.items.length) { list.innerHTML = '<p class="text-sm text-[#9A8578] py-6 text-center" data-history-empty>还没有历史会话。完成一次任务并付款后，会出现在这里。</p>'; return; }
+    if (state.loading && !state.items.length) { list.innerHTML = '<p class="text-base text-[#9A8578] py-6 text-center" role="status">正在读取历史会话…</p>'; return; }
+    if (state.error) { list.innerHTML = `<p class="text-base text-[#B5442E] py-6 text-center" role="alert">${esc(state.error)}</p><button onclick="PetWorldHistory.reload()" class="pw-btn pw-btn-primary mx-auto" style="display:flex">重试</button>`; return; }
+    if (!state.items.length) { list.innerHTML = '<p class="text-base text-[#9A8578] py-6 text-center" data-history-empty>还没有历史会话。完成一次任务并付款后，会出现在这里。</p>'; return; }
     const current = currentId();
-    list.innerHTML = state.items.map((item, index) => `<button class="history-row ${item.id === current ? 'current' : ''}" data-history-item onclick="PetWorldHistory.pick(${index})"><span class="min-w-0"><span class="history-title block text-[13px] font-bold text-[#3B2B21] truncate">${esc(item.title || '新对话')}</span><span class="block text-xs text-[#9A8578] mt-0.5">${esc(describe(item))}</span></span><span class="shrink-0 text-xs text-[#9A8578] pt-0.5" data-history-time>${esc(formatTime(item.updatedAt))}</span></button>`).join('');
+    list.innerHTML = state.items.map((item, index) => `<button class="history-row ${item.id === current ? 'current' : ''}" data-history-item onclick="PetWorldHistory.pick(${index})"><span class="min-w-0"><span class="history-title block text-[15px] font-bold text-[#3B2B21] truncate">${esc(item.title || '新对话')}</span><span class="block text-sm text-[#9A8578] mt-0.5">${esc(describe(item))}</span></span><span class="shrink-0 text-sm text-[#9A8578] pt-0.5" data-history-time>${esc(formatTime(item.updatedAt))}</span></button>`).join('');
   }
 
   async function load() {

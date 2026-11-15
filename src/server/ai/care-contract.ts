@@ -24,9 +24,9 @@ type ServiceFamily = "VISIT" | "GROOMING" | "WALKING";
 const familyOf = (serviceType: unknown): ServiceFamily => serviceType === "PET_GROOMING" ? "GROOMING" : serviceType === "DOG_WALKING" ? "WALKING" : "VISIT";
 /** 洗护美容：每个项目一个任务，服务前后各拍一张，由视觉模型对比。 */
 const groomingTemplates: Record<"BATH" | "GROOM" | "TRIM", (typeof templates)[number]> = {
-  BATH: { code: "BATH", title: "洗澡", instruction: "按主人确认的方式洗澡并吹干：水温适中，只用主人认可的洗护用品，不使用主人禁忌的产品；宠物明显应激时先停下并联系主人。服务前、服务后各拍一张正面全身照，用于前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
-  GROOM: { code: "GROOM", title: "美容造型", instruction: "按主人确认的造型和项目（含剪指甲、梳毛等）操作，不做主人没有要求的造型；宠物明显应激时先停下并联系主人。服务前、服务后各拍一张正面全身照，用于前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
-  TRIM: { code: "TRIM", title: "剪毛", instruction: "按主人确认的长度和部位剪毛，不剃光主人没有要求的部位，避开皮肤异常处；宠物明显应激时先停下并联系主人。服务前、服务后各拍一张同角度全身照，用于前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+  BATH: { code: "BATH", title: "洗澡", instruction: "洗澡并吹干，用主人认可的洗护用品；服务前后各拍一张全身照。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+  GROOM: { code: "GROOM", title: "美容造型", instruction: "按主人确认的造型和项目操作；服务前后各拍一张全身照。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+  TRIM: { code: "TRIM", title: "剪毛", instruction: "按主人确认的长度和部位剪毛；服务前后各拍一张同角度全身照。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
 };
 const observeTemplate = templates.find((item) => item.code === "OBSERVE")!;
 function templatesFor(family: ServiceFamily, items: readonly string[], minutes: number | undefined): typeof templates {
@@ -35,12 +35,12 @@ function templatesFor(family: ServiceFamily, items: readonly string[], minutes: 
     const codes = new Set<"BATH" | "GROOM" | "TRIM">();
     for (const item of items.length ? items : ["洗澡"]) codes.add(/剪毛|剃毛|推毛/.test(item) ? "TRIM" : /洗澡|洗护|沐浴/.test(item) ? "BATH" : "GROOM");
     return [checkin, ...(["BATH", "GROOM", "TRIM"] as const).filter((code) => codes.has(code)).map((code) => groomingTemplates[code]),
-      { ...observeTemplate, instruction: "记录宠物在服务中的情绪和皮肤、毛发的实际情况；发现破皮、出血或明显应激立即停止并联系主人，不作疾病诊断或用药建议。" }, checkout];
+      { ...observeTemplate, instruction: "记录情绪和皮肤、毛发状况；有异常立即联系主人。" }, checkout];
   }
   if (family === "WALKING") {
     const planned = minutes ? ` 约定 ${minutes} 分钟。` : "";
     return [checkin, { code: "WALK", title: "遛狗（全程定位）", instruction: `牵好牵引绳遛狗，不松绳、不让狗接触陌生动物、不喂食路边食物。点“开始遛狗”后保持手机定位开启，结束时点“结束遛狗”；系统按轨迹核对时长和移动距离。${planned}`, evidence: ["WALK_TRACK_DATA"], roles: [] },
-      { ...observeTemplate, instruction: "遛狗结束后填写狗的状态、排泄情况和路上的异常；发现受伤、走失风险或事故立即联系主人并转人工，不作疾病诊断或用药建议。" }, checkout];
+      { ...observeTemplate, instruction: "记录狗的状态、排泄和路上异常；有异常立即联系主人。" }, checkout];
   }
   return templates;
 }
@@ -54,10 +54,10 @@ type TaskOverride = { title: string; instruction: string };
 const speciesProfiles: Record<SpeciesKind, { foodSubject: string; colorWord: string; litter: TaskOverride | null; water?: TaskOverride }> = {
   cat: { foodSubject: "盛好猫粮的猫碗", colorWord: "毛色", litter: { title: "清理猫砂", instruction: "清理猫砂，拍前后对比。" } },
   dog: { foodSubject: "盛好狗粮的食盆", colorWord: "毛色", litter: null },
-  bird: { foodSubject: "盛好饲料的食罐", colorWord: "羽色", litter: { title: "清理笼底粪盘", instruction: "按约定清理笼底粪盘并更换垫纸，分别记录前后情况；不强行抓握或放飞。" } },
+  bird: { foodSubject: "盛好饲料的食罐", colorWord: "羽色", litter: { title: "清理笼底粪盘", instruction: "清理笼底粪盘并换垫纸，拍前后对比。" } },
   fish: { foodSubject: "投喂后的鱼缸（需能看到饲料与鱼）", colorWord: "体色", litter: null,
-    water: { title: "检查水质并换水", instruction: "按约定记录水温与水质情况，并按主人确认的比例换水，分别记录前后情况；不自行投放药剂或水质调节剂。" } },
-  small: { foodSubject: "盛好食物的食盆", colorWord: "毛色", litter: { title: "清理笼具垫料", instruction: "按约定更换笼具垫料并清理排泄物，分别记录前后情况。" } },
+    water: { title: "检查水质并换水", instruction: "记录水温水质并换水，拍前后对比；不自行投放药剂。" } },
+  small: { foodSubject: "盛好食物的食盆", colorWord: "毛色", litter: { title: "清理笼具垫料", instruction: "更换垫料并清理，拍前后对比。" } },
   other: { foodSubject: "盛好食物的食盆", colorWord: "外观特征", litter: null },
 };
 const medical = /药|剂量|诊断|治疗|处方|注射/;

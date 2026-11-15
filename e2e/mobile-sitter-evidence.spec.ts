@@ -78,7 +78,7 @@ test("手机端宠托师可提交图片，核验记录（含图片内容检查�
     await expect(main).toContainText("补充上传（非站内相机）");
     await expect(main).toContainText("图片内容未经模型核验");
     await expect(main).toContainText("图片内容核验未启用");
-    await expect(main).toContainText(/核验 v\d+/);
+    await expect(main).toContainText(/核验：/);
 
     // 提交每个任务的记录（核验题按宠物名回答）
     for (const task of accepted.tasks.filter((item) => item.code !== "CHECKIN" && item.code !== "CHECKOUT")) {
