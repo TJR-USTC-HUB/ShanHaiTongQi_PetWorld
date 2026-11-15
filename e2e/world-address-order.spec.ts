@@ -28,7 +28,8 @@ for (const place of [
     await json(await page.request.post(`/api/conversations/${conversationId}/location`, { data: { addressId: saved.id } }), "选用地址");
     const order = (await json<{ order: { id: string; district: string } }>(await page.request.post("/api/orders/from-conversation", { data: { conversationId, petId: pet.id } }), "建单")).order;
     expect(order.district).toBe(place.district);
-    const candidates = await json<{ candidates: unknown[] }>(await page.request.get(`/api/orders/${order.id}/candidates`), "候选");
-    expect(candidates.candidates).toEqual([]);
+    // 北京的两位宠托师（A、B）服务半径几公里，够不着异地；全能宠托师（山野照护示例店）任何地区都能接
+    const candidates = await json<{ candidates: Array<{ providerName: string }> }>(await page.request.get(`/api/orders/${order.id}/candidates`), "候选");
+    expect(candidates.candidates.map((item) => item.providerName)).toEqual(["山野照护示例店"]);
   });
 }

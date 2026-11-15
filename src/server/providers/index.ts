@@ -1,4 +1,5 @@
 import { Prisma, ProviderStatus, ProviderType, type ProviderApplication } from "@prisma/client";
+import { ALL_SPECIES } from "@/lib/contracts/service-type";
 import { isDeepStrictEqual } from "node:util";
 import { prisma } from "@/server/db";
 import { getPublicPetsByIds, listOwnedPublicPets, type PublicPetView } from "@/server/pets/world";
@@ -16,6 +17,9 @@ export class ProviderError extends Error {
 }
 
 function arrayHas(value: string[] | undefined, item: string | undefined) { return !item || Boolean(value?.includes(item)); }
+/** 地区：服务方写“全国/全球”表示不限；物种：写“全部/所有/任意/全能”表示不限（演示的全能宠托师）。 */
+const areaHas = (value: string[] | undefined, item: string | undefined) => !item || Boolean(value?.some((area) => area === "全国" || area === "全球" || area === item));
+const speciesHas = (value: string[] | undefined, item: string | undefined) => !item || Boolean(value?.some((name) => ALL_SPECIES.test(name.trim()) || name === item));
 function normalizeServiceTypes(value: string[] | undefined) {
   const normalized = (value ?? []).map((item) => item === "home_feeding" || item === "boarding" || item === "CAT_HOME_VISIT" ? "PET_HOME_VISIT" : item);
   return [...new Set(normalized)];
@@ -43,14 +47,14 @@ function toCard(profile: { id: string; type: ProviderType; serviceTypes: string[
 /** Directory visibility is intentionally stricter than an admin list: approved and listed only. */
 export async function listListedProviders(filters: ProviderMarketFilters = {}): Promise<ProviderCard[]> {
   const profiles = await prisma.providerProfile.findMany({ where: { status: ProviderStatus.approved, isListed: true, ...(filters.type ? { type: filters.type } : {}) }, orderBy: [{ isExample: "desc" }, { createdAt: "asc" }] });
-  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), normalizeServiceTypes(filters.serviceType ? [filters.serviceType] : undefined)[0]) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
+  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), normalizeServiceTypes(filters.serviceType ? [filters.serviceType] : undefined)[0]) && areaHas(profile.districts, filters.district) && speciesHas(profile.species, filters.species)).map(toCard);
 }
 
 /** F4 uses this function for matching; unbound example merchants are not bookable matches. */
 export async function listBookableProviders(filters: ProviderMarketFilters = {}): Promise<ProviderCard[]> {
   if (filters.status && filters.status !== ProviderStatus.approved) return [];
   const profiles = await prisma.providerProfile.findMany({ where: { status: ProviderStatus.approved, isListed: true, userId: { not: null }, ...(filters.type ? { type: filters.type } : {}) }, orderBy: { createdAt: "asc" } });
-  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), normalizeServiceTypes(filters.serviceType ? [filters.serviceType] : undefined)[0]) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
+  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), normalizeServiceTypes(filters.serviceType ? [filters.serviceType] : undefined)[0]) && areaHas(profile.districts, filters.district) && speciesHas(profile.species, filters.species)).map(toCard);
 }
 
 export async function getProviderDetails(id: string) {

@@ -44,7 +44,8 @@ describe("A2 order domain foundations", () => {
     const candidates = await listCandidateProviders(order.id, ownerId);
     expect(candidates.map((candidate) => candidate.providerId)).toContain(nearProviderId);
     expect(candidates.map((candidate) => candidate.providerId)).not.toContain(farProviderId);
-    expect(candidates.every((candidate, index) => index === 0 || candidate.distanceM >= candidates[index - 1]!.distanceM)).toBe(true);
+    // 针对性推荐排序：专科优先、全能兜底；同类按距离从近到远
+    expect(candidates.every((candidate, index) => index === 0 || (candidates[index - 1]!.specialty === candidate.specialty ? candidate.distanceM >= candidates[index - 1]!.distanceM : candidates[index - 1]!.specialty === "SPECIALIST"))).toBe(true);
   });
 
   it("requires owner protocol approval and provider acceptance before confirmed/in progress", async () => {

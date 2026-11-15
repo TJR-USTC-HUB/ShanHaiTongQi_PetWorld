@@ -1,3 +1,12 @@
+## 2026-11-15  两位演示宠托师：全能（接单）+ 专科（针对性推荐）；修复保存资料丢地址坐标  [完成]
+- 做了什么：（1）**全能宠托师 C（山野照护示例店，13800000003）**：物种“全部”（`ALL_SPECIES` 通配）、地区“全国”、服务半径近似不限（20 亿米）、报价阶梯最后一档覆盖任意距离，三类服务全声明；任何宠物（含蛇、刺猬）、任何地区、喂养/洗护/遛狗订单都能看到并接。（2）**专科宠托师 B（海淀猫咪专科，13800000002）**：只接海淀区猫咪上门喂养，半径 5 公里，价格更低（2500/3000 起）。（3）**针对性推荐**：候选服务方新增 `specialty`（SPECIALIST/ALL）和推荐理由；排序“专科优先、全能兜底、同类按距离”；协议页的“可接单服务方”默认按“推荐”，带“专科/全能”标签、第一位“为你推荐”和理由，仍可切“距离/报价”。（4）**顺手修了一个真问题**：已选地址的订单，在协议页保存资料时若区名查不到区中心（外地的区、新区、县），订单上的坐标会被删掉，候选服务方变成 0 位；现在已选地址的订单保留地址坐标。（5）服务方列表接口的区域/物种筛选也认“全国/全球/全部”。
+- 验收结果：`npx tsc --noEmit` 无输出；`pnpm lint` 0 个错误；`pnpm test` 66 文件/422 测试通过；全量 `CI=1 pnpm e2e` 64 通过 / 1 跳过；新增 e2e：`all-capable-sitter`（上海浦东 + 蛇/刺猬/狗 + 三类服务都匹配到全能宠托师）、`recommendation`（猫：专科排在全能前、更便宜、带理由；狗：只剩全能）；更新：`world-address-order`、`a2.order-domain` 的排序断言。中途一次全量失败是电脑休眠（ERR_NETWORK_IO_SUSPENDED），单独重跑通过。
+- 改动：`prisma/seed.ts`、`src/lib/contracts/service-type.ts`、`src/server/orders/{state-machine,product-system}.ts`、`src/server/providers/index.ts`、`public/pet-world-owner.js`、测试与 `docs/完整演示剧本-从登录到完成.md`、`docs/演示脚本-手机端.md`。无迁移（要重跑 `pnpm db:seed`）。
+- 契约变更：候选服务方新增 `specialty`、`reason`；排序规则变化（专科优先）。
+- 遗留问题：推荐只按“专科/全能 + 距离”，还没用历史评分和好评；宠托师 B 的演示账号改了名（原“演示照护者 B”）；全能宠托师的距离不限导致异地订单报价是最远一档（4500 分）。
+- 需要决定：推荐是否要加入评分、历史完成数。
+- commit：见 git log。
+
 ## 2026-11-15  封面上滑进不了登录（cpolar 地址下）：开发服务拦了 /_next 脚本  [完成]
 - 做了什么：通过 cpolar 地址（`xxxx.r10.cpolar.top`，两级子域）打开时，封面上滑/点击没反应。根因：`next dev` 的 `allowedDevOrigins` 通配符 `*.cpolar.top` 只匹配一级子域，`/_next/*` 脚本请求被当作跨域拦截（日志 “Blocked cross-origin request … to /_next/* resource”，脚本 403），页面没有 hydrate，封面的手势代码不运行；纯静态的 `pet-world.html` 不受影响，所以只有封面、登录等 React 页面失效。修复：`next.config.ts` 对 cpolar/ngrok 域名写 1~3 级通配（`*.d`、`*.*.d`、`*.*.*.d`），重启开发服务。
 - 验收结果：隧道下 `/_next/static/chunks/webpack.js` 由 403 变 200，开发日志不再有 “Blocked cross-origin”；用内置浏览器（手机宽度）打开隧道地址，上滑和点击封面都进入 `/login?next=%2Fmobile`。没有在真机上验证。

@@ -1,5 +1,5 @@
 import { Prisma, OrderStatusV13, OrderSource } from "@prisma/client";
-import { providerCoversService, providerCoversSpecies } from "@/lib/contracts/service-type";
+import { ALL_SPECIES, providerCoversService, providerCoversSpecies } from "@/lib/contracts/service-type";
 import { providerServesArea } from "./area";
 import { prisma as defaultPrisma } from "@/server/db";
 
@@ -83,6 +83,8 @@ function locationFromJson(value: unknown): { latitude: number; longitude: number
   return { latitude, longitude };
 }
 
+const allRounder = (species: readonly string[]) => species.some((name) => ALL_SPECIES.test(name.trim()));
+
 /** Return only approved, listed and bound providers within their own radius. */
 export async function listCandidateProviders(orderId: string, actorId: string, db: Db = defaultPrisma) {
   const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { species: true } } } });
@@ -100,10 +102,13 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
       if (distanceM > provider.serviceRadiusM) return [];
       try {
         const quote = calculateDistanceTierQuote(distanceM, providerPriceTiers(provider.tierPricing));
-        return [{ providerId: provider.id, distanceM, serviceRadiusM: provider.serviceRadiusM, demo: provider.demoFlag, providerName: provider.businessName, providerType: provider.type, priceText: provider.priceText, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM }];
+        return [{ providerId: provider.id, distanceM, serviceRadiusM: provider.serviceRadiusM, demo: provider.demoFlag, providerName: provider.businessName, providerType: provider.type, priceText: provider.priceText, quoteCents: quote.priceCents, tierMaxDistanceM: quote.tierMaxDistanceM,
+          // 针对性推荐：专科（只接特定物种/地区）优先，全能兜底；同类按距离。理由写给主人看。
+          specialty: allRounder(provider.species) ? "ALL" as const : "SPECIALIST" as const,
+          reason: allRounder(provider.species) ? "全能：任何宠物、任何地区、三类服务都能接" : `专科：擅长${provider.species.join("、")}，更懂这类宠物，价格和距离都更合适` }];
       } catch { return []; }
     })
-    .sort((first, second) => first.distanceM - second.distanceM);
+    .sort((first, second) => (first.specialty === second.specialty ? 0 : first.specialty === "SPECIALIST" ? -1 : 1) || first.distanceM - second.distanceM);
 }
 
 type CreateOrderInput = {

@@ -58,7 +58,10 @@ export function speciesKind(value: string | null | undefined): SpeciesKind {
   return speciesRules.find((rule) => rule.pattern.test(text))?.kind ?? "other";
 }
 /** 服务方声明的物种是否覆盖宠物物种（同义词等价，如 猫咪=猫）。 */
+/** 服务方写“全部/所有/任意/全能”表示不限物种（演示用的全能宠托师）。 */
+export const ALL_SPECIES = /^(?:全部|所有|任意|全能)/;
 export function providerCoversSpecies(providerSpecies: readonly string[], petSpecies: string): boolean {
+  if (providerSpecies.some((item) => ALL_SPECIES.test(item.trim()))) return true;
   const target = normalizeSpecies(petSpecies);
   return providerSpecies.some((item) => normalizeSpecies(item) === target);
 }

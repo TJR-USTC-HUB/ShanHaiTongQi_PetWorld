@@ -502,7 +502,11 @@ export async function updateProductContractDetails(orderId: string, ownerId: str
     const parsed = parsedRequestSchema.parse({ ...existingRequest, requestId: order.requestId ?? `order:${order.id}`, known, sourceSpans, missingRequired: [], ownerQuestions: [] });
     const missing = missingForOrder(parsed);
     const district = typeof known.district === "string" ? known.district : undefined;
-    const location = district ? areaCentre(district) : undefined;
+    // 已选了地址的订单：保留地址的坐标（比“区中心”精确，也不依赖区名能不能查到中心点——外地的区、新区、县常常查不到，
+    // 以前保存资料会把坐标丢掉，候选服务方变成 0 位）。没选地址才按区名取区中心。
+    const keptLocation = record(order.pricingSnapshot).serviceLocation;
+    const addressBound = Boolean(addressIdFromReference(order.addressRef)) && keptLocation && typeof keptLocation === "object";
+    const location = addressBound ? keptLocation as { latitude: number; longitude: number } : district ? areaCentre(district) : undefined;
     const snapshot: Record<string, unknown> = { ...record(order.pricingSnapshot), contractReview: { details: merged }, ...(location ? { serviceLocation: location } : {}) };
     delete snapshot.quoteCents;
     delete snapshot.distanceM;
