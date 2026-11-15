@@ -34,6 +34,17 @@ async function banner(page: Page, stage: number) {
   }, { stage, names: STAGES });
 }
 
+/** 同步标记：左上角闪一个品红小方块（0.5 秒）。剪辑时在视频里找它来定位阶段，不依赖墙钟时间（录像时间轴会和墙钟有偏差）。 */
+async function flash(page: Page) {
+  await page.evaluate(() => {
+    const el = document.createElement("div");
+    el.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#ff00ff;z-index:2147483647;pointer-events:none";
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), 500);
+  });
+  await sleep(650);
+}
+
 type Frame = { target: Locator; caption: string };
 /** 同时画几个红框（每个框带一条说明），停 ms 毫秒；先滚到安全区并校验没被遮挡 */
 async function frames(page: Page, items: Frame[], ms: number, opts: { rounded?: number; scroll?: boolean; inside?: boolean } = {}) {
@@ -95,7 +106,7 @@ async function main() {
   const page = await context.newPage();
   const t0 = Date.now();
   const marks: Record<string, number> = {};
-  const mark = (name: string) => { marks[name] = (Date.now() - t0) / 1000; };
+  const mark = async (name: string) => { marks[name] = (Date.now() - t0) / 1000; await flash(page); };
   const main = page.locator("#main-content");
   try {
     // —— 准备：登录、进入发需求页（不进成片）——
@@ -112,13 +123,12 @@ async function main() {
 
     // —— ① 输入需求 ——
     console.log("▶ ① 输入需求");
-    mark("typeStart");
+    await mark("typeStart");
     await page.locator("#chat-input").click();
     await page.locator("#chat-input").pressSequentially(PROMPT, { delay: 28 });
-    mark("typeEnd");
     await sleep(500);
     await page.getByRole("button", { name: "发送" }).click();
-    mark("sent");
+    await mark("sent");
 
     // —— ② 完善档案：等两张档案出来，用红框同时框住两张卡 ——
     const cards = page.locator("section.scrap-card").filter({ hasText: "宠物档案草稿" });
@@ -131,9 +141,9 @@ async function main() {
     await cards.nth(0).evaluate((el) => el.scrollIntoView({ block: "start" }));
     await page.evaluate(() => { const m = document.getElementById("main-content"); if (m) m.scrollTop -= 135; });
     await sleep(500);
-    mark("cardsStart");
+    await mark("cardsStart");
     await frames(page, [{ target: cards.nth(0), caption: "奶牛：活泼爱玩 · 不要喂零食" }, { target: cards.nth(1), caption: "年糕：怕生慢热 · 肠胃敏感" }], 5200, { rounded: 22, scroll: false, inside: true });
-    mark("cardsEnd");
+    await mark("cardsEnd");
     await main.evaluate((el) => { (el as HTMLElement).style.zoom = ""; });
 
     // —— 中间步骤（不进成片）：确认两只猫、定位、建单 ——
@@ -154,7 +164,7 @@ async function main() {
     // —— ③ 个性化方案：计划里对应宠物特性的地方 ——
     console.log("▶ ③ 个性化方案");
     await banner(page, 2);
-    mark("planStart");
+    await mark("planStart");
     const pick = async (pattern: RegExp, caption: string, ms = 3900) => {
       const node = main.getByText(pattern).first();
       if (await node.count()) await frames(page, [{ target: node, caption }], ms, { rounded: 24 }); else console.log(`  （没找到：${caption}）`);
@@ -162,7 +172,7 @@ async function main() {
     // 计划里体现宠物特性的地方：奶牛的喂食任务写明“不要喂零食”；年糕的喂食任务写明“肠胃敏感不换粮”和“怕生保持距离”
     await pick(/主人禁忌：不要喂零食/, "奶牛：喂食任务 · 不要喂零食");
     await pick(/肠胃敏感：不换粮/, "年糕：肠胃敏感不换粮 · 怕生保持距离");
-    mark("planEnd");
+    await mark("planEnd");
     await sleep(600);
   } finally {
     const video = page.video();
@@ -172,10 +182,21 @@ async function main() {
     const rawTarget = path.join(OUT, "p8-raw.webm");
     renameSync(raw, rawTarget);
     console.log(`原始录像：${rawTarget}`);
-    // —— 剪辑：只留 ① 输入（加速）、② 档案红框、③ 个性化方案，拼成 ~20 秒 ——
-    const typing = { s: Math.max(0, marks.typeStart - 0.4), e: marks.sent + 1.6, speed: 2.5 };
-    const profile = { s: Math.max(0, marks.cardsStart - 0.3), e: marks.cardsEnd + 0.2, speed: 1 };
-    const plan = { s: Math.max(0, marks.planStart - 0.3), e: marks.planEnd + 0.6, speed: 1 };
+    // —— 剪辑：在视频里找品红标记（按出现顺序：typeStart、sent、cardsStart、cardsEnd、planStart、planEnd）——
+    const probe = spawnSync("ffmpeg", ["-v", "error", "-i", rawTarget, "-vf", "crop=10:10:2:2,scale=1:1,fps=20", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 64 * 1024 * 1024 });
+    const data = probe.stdout; const runs: Array<{ start: number; end: number }> = [];
+    let current: { start: number; end: number } | null = null;
+    for (let index = 0; index + 2 < data.length; index += 3) {
+      const magenta = data[index] > 200 && data[index + 1] < 70 && data[index + 2] > 200; const time = index / 3 / 20;
+      if (magenta) { if (!current) current = { start: time, end: time }; else current.end = time; }
+      else if (current) { if (current.end - current.start >= 0.2) runs.push(current); current = null; }
+    }
+    if (current && current.end - current.start >= 0.2) runs.push(current);
+    console.log(`找到同步标记 ${runs.length} 个：${runs.map((run) => `${run.start.toFixed(1)}-${run.end.toFixed(1)}`).join(" ")}`);
+    if (runs.length < 6) { console.log("同步标记不足 6 个，无法剪辑（保留原始录像）"); return; }
+    const typing = { s: runs[0].end + 0.1, e: runs[1].start - 0.05, speed: 2.5 };
+    const profile = { s: runs[2].end + 0.1, e: runs[3].start - 0.05, speed: 1 };
+    const plan = { s: runs[4].end + 0.1, e: runs[5].start - 0.05, speed: 1 };
     const parts = [typing, profile, plan];
     const filter = parts.map((part, index) => `[0:v]trim=start=${part.s.toFixed(2)}:end=${part.e.toFixed(2)},setpts=(PTS-STARTPTS)/${part.speed}[v${index}]`).join(";")
       + `;${parts.map((_, index) => `[v${index}]`).join("")}concat=n=${parts.length}:v=1:a=0,scale=540:-2:flags=lanczos,fps=30[out]`;
