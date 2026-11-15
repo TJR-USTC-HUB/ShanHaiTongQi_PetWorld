@@ -1,3 +1,11 @@
+## 2026-11-15  视频三（全流程概览）改为 6 段动态执行片段 + 综合测试  [完成]
+- 做了什么：`scripts/demo-video-overview.ts` 重写——真实走完整单（主人 → 宠托师 → 主人），剪出 6 个功能片段（约 21 秒，顶部只显示当前功能名，每段红框跟着动作走）：发送需求（逐字输入+点发送）、建立档案（逐只确认两只猫）、规划任务清单（红框依次标出“奶牛不喂零食”“年糕肠胃敏感不换粮”）、商家接单（勾选确认并接受）、跟踪进度（任务逐项提交，时间线打钩；提交等待 AI 核验的时间不进成片）、完成服务输出报告（AI 总结 + 逐项完成）。成片 `experiments/p8-demo/p8-overview-20s.mp4`（540×1168）。录制时发现主人报告页逐项任务显示 `SELF_REPORTED`/`EVIDENCE_SUPPORTED` 等内部状态码和“工单 OPEN”，已改成中文（`public/pet-world-owner.js`）。
+- 验收结果：`CI=1 pnpm verify:full`（lint、类型检查、全部单测、全部 e2e）退出码 0，e2e 75 通过、1 跳过（在报告页文案改动之前跑的）；改动后只重跑了录制流程（真实走完整单，6 段片段全部找到），没有再跑全量。浏览器人工走查没有单独做，以 e2e 和录制流程代替。
+- 改动：`scripts/demo-video-overview.ts`、`public/pet-world-owner.js`、`experiments/p8-demo/p8-overview-20s.mp4`、本记录。
+- 契约变更：无。
+- 遗留问题：成片约 21 秒（略超 20 秒）；`demo-video-sitter.ts` 仍按旧的宠托师卡片界面写，重录要适配新弹窗。
+- 需要决定：无。
+- commit：见 git log。
 ## 2026-11-15  宠托师端演示视频（AI 核验）：视觉模型换成 OpenDev 的 Qwen；空碗识别出问题，满碗审核通过  [完成]
 - 做了什么：（1）**视频二额度用完的原因**：库里“今日”调用数（按 UTC 日算）已到上限 2000，视觉调用被拦成 `MODEL_DAILY_LIMIT`，核验退回“只核对数量”；每日上限调到 6000（订单上限此前已调到 100）。DeepSeek 的文本接口不支持图片输入，识图必须走支持图片的模型。（2）**换成 OpenDev 里的 Qwen 视觉模型**：列出网关的可用模型，对空碗/满碗两张图各测多次——`qwen3-omni-flash` 16/16、`qwen3-vl-plus` 16/16 全对，`qwen-vl-max/plus`、`qwen3-vl-flash` 在该网关 404/过载；选**主模型 `qwen3-vl-plus`（专用视觉模型）+ 备用 `qwen3-omni-flash`**（主模型过载/超时/格式不对时第二次自动换备用，保证核验能正常反馈）。网关额度：账单接口显示上限 $500，已用约 13949（按分计约 $139），余量充足。（3）**Qwen 兼容修复**：OpenDev 网关对该模型开 `response_format` 会在 JSON 后多吐 ``` 破坏格式——provider 增加 `"response_format": false`；视觉解析改为容错（去掉 ``` 围栏、取第一个 { 到最后一个 }）。（4）**界面**：核验说明里偶尔漏出的工具名/字段名/任务编号（如 get_submission、requiredRoles）不再展示；同一任务有多条核验时展示最新且最具体的一条（不再展示 Agent 的“等待提交”占位）；宠托师详情页去掉“证据 SINGLE/BEFORE、AFTER”内部代码。（5）**视频**：`scripts/demo-video-sitter.ts` 约 20 秒——上传结果（空碗）→ 识别问题（红框框出 AI 提醒：照片里没有识别到食物，按空碗处理：尚未喂食，以及补正要求）→ 请求补正（重新拍满碗）→ AI 通过（识别到食物，核验通过）→ 订单完成；顶部三段标题。剪辑改用“每个片段一种颜色”的角落标记（按颜色在视频里找片段，不依赖时间）。`scripts/demo-video-combine.ts` 可拼接主人端和宠托师端；`docs/demo-assets/` 放两张演示照片。
 - 验收结果：`pnpm check:changed --e2e=mobile-sitter-evidence,mobile-camera-time`：类型检查、lint 通过；单测 37 文件/306 通过（新增 Qwen JSON 解析、主模型 429 切备用模型、核验文本不漏内部字样）；e2e 2 通过；视频逐帧缩略图和红框截图人工查看：空碗被识别并指出问题、满碗通过。
