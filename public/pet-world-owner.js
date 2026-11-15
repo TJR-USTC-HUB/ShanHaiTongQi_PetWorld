@@ -579,7 +579,7 @@
       ],
     };
     const select = (key, label) => `<label class="block text-base mt-2">${label}<select name="${key}" class="w-full rounded-lg border p-2 mt-1"><option value="">请选择</option>${options[key].map((value) => `<option value="${h(value)}" ${details[key] === value ? "selected" : ""}>${h(value)}</option>`).join("")}</select></label>`;
-    return `<section class="scrap-card p-4"><h3 class="font-hand text-lg">补充本次照护资料</h3><p class="text-sm text-[#9A8578]">保存后将重新生成草案；未填项目仍需双方确认。</p><form id="owner-details-form" onsubmit="ownerSaveDetails(event)">${scheduleFields(order, details)}${select("vaccinationStatus", "疫苗情况")}${order.serviceType === "PET_GROOMING" || order.serviceType === "DOG_WALKING" ? "" : `${select("waterType", "饮水类型")}<label class="block text-base mt-2">食物品牌（已知喂食量时需要）<input name="foodBrand" value="${h(details.foodBrand || "")}" placeholder="如：家里现有的主粮" class="w-full rounded-lg border p-2 mt-1"></label>${chipRow("foodBrand", ["家里现有的主粮", "家里现有的湿粮罐头", "家里现有的猫粮", "家里现有的狗粮"])}<label class="block text-base mt-2">用品位置<textarea name="suppliesLocation" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.suppliesLocation || "")}</textarea></label>${chipRow("suppliesLocation", ["客厅收纳柜", "玄关鞋柜上层", "厨房台面"])}`}<label class="block text-base mt-2">应急方案<textarea name="emergencyPlan" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.emergencyPlan || "")}</textarea></label>${chipRow("emergencyPlan", ["异常联系主人；失联时联系平台人工", "异常先联系主人，必要时联系平台人工并按已确认授权处理"])}${select("cancellationTerms", "取消条款建议提案（选择后仍须双方确认）")}<button ${owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-base">保存资料并生成新方案</button></form></section>`;
+    return `<section class="scrap-card p-4"><h3 class="font-hand text-lg">补充本次照护资料</h3><p class="text-sm text-[#9A8578]">保存后将重新生成草案；未填项目仍需双方确认。</p><form id="owner-details-form" onsubmit="ownerSaveDetails(event)">${scheduleFields(order, details)}${select("vaccinationStatus", "疫苗情况")}${order.serviceType === "PET_GROOMING" || order.serviceType === "DOG_WALKING" ? "" : `${select("waterType", "饮水类型")}<label class="block text-base mt-2">食物品牌（已知喂食量时需要）<input name="foodBrand" value="${h(details.foodBrand || "")}" placeholder="如：家里现有的主粮" class="w-full rounded-lg border p-2 mt-1"></label>${chipRow("foodBrand", ["家里现有的主粮", "家里现有的湿粮罐头", "家里现有的猫粮", "家里现有的狗粮"])}<label class="block text-base mt-2">用品位置<textarea name="suppliesLocation" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.suppliesLocation || "")}</textarea></label>${chipRow("suppliesLocation", ["客厅收纳柜", "玄关鞋柜上层", "厨房台面"])}`}<label class="block text-base mt-2">应急方案<textarea name="emergencyPlan" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.emergencyPlan || "")}</textarea></label>${chipRow("emergencyPlan", ["异常联系主人；失联时联系平台人工", "异常先联系主人，必要时联系平台人工并按已确认授权处理"])}${select("cancellationTerms", "取消条款建议提案（选择后仍须双方确认）")}<button ${owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-base">保存资料并生成新方案</button>${owner.detailsNote ? `<p class="mt-2 text-base ${owner.detailsNote.ok ? "text-[#3F6B37]" : "text-[#B5442E]"}" data-testid="details-note" role="status">${h(owner.detailsNote.text)}</p>` : ""}</form></section>`;
   }
   /** 协议页顶部的四步进度：现在在哪一步、下一步做什么、按钮在哪（点“去这一步”会滚到对应位置）。 */
   window.ownerGoto = (id) => { const el = document.getElementById(id); if (el) el.scrollIntoView({ behavior: "smooth", block: "center" }); };
@@ -608,8 +608,8 @@
     // 每条待办对应表单里的哪一项：点“去填”直接滚过去并高亮
     const fieldOf = (reason) => (BLOCKER_FIELDS.find(([pattern]) => pattern.test(reason)) || [])[1];
     const items = reasons.map((reason) => { const field = fieldOf(reason); return `<li>${h(reason)}${field ? ` <button type="button" onclick="ownerFocusField('${field}')" class="pw-btn pw-btn-blue pw-btn-sm ml-1" data-testid="goto-${field}">去填</button>` : ""}</li>`; }).join("");
-    const canQuickFill = !needInfo && reasons.some((reason) => /取消条款|应急/.test(reason));
-    return `<div class="scrap-card p-3 text-base" data-testid="blockers"><p class="font-bold text-[#B5442E]">还不能确认：还差 ${reasons.length} 项</p><ol class="list-decimal pl-4 mt-1 space-y-1">${items}</ol><p class="text-sm text-[#9A8578] mt-1.5">${h(hint)}</p>${canQuickFill ? `<button type="button" onclick="ownerFillRecommended()" ${owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary mt-2" data-testid="fill-recommended">一键填入取消条款和应急方案并保存</button><p class="text-sm text-[#9A8578] mt-1">疫苗、饮水、用品位置这些是你家的实际情况，需要你自己选。</p>` : ""}</div>`;
+    const canQuickFill = !needInfo && reasons.some((reason) => /取消条款|应急|疫苗|饮水/.test(reason));
+    return `<div class="scrap-card p-3 text-base" data-testid="blockers"><p class="font-bold text-[#B5442E]">还不能确认：还差 ${reasons.length} 项</p><ol class="list-decimal pl-4 mt-1 space-y-1">${items}</ol><p class="text-sm text-[#9A8578] mt-1.5">${h(hint)}</p>${canQuickFill ? `<button type="button" onclick="ownerFillRecommended()" ${owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary mt-2" data-testid="fill-recommended">一键填入推荐值并保存</button><p class="text-sm text-[#9A8578] mt-1">会填取消条款、应急方案；疫苗填“不确定，需双方确认”，饮水填“常温饮用水”（只填还没选的，保存后仍可改）。</p>` : ""}</div>`;
   }
   const BLOCKER_FIELDS = [[/取消条款/, "cancellationTerms"], [/疫苗/, "vaccinationStatus"], [/饮水/, "waterType"], [/应急/, "emergencyPlan"], [/用品/, "suppliesLocation"], [/食物品牌|品牌/, "foodBrand"], [/预算/, "budgetYuan"], [/开始时间|服务时间|时间/, "startLocal"], [/区域/, "district"]];
   /** 跳到资料表单里的某一项并高亮（待办清单里的“去填”）。 */
@@ -627,6 +627,9 @@
     if (cancel && !cancel.value && cancel.options.length > 1) cancel.selectedIndex = 1;
     const emergency = form.querySelector('[name="emergencyPlan"]');
     if (emergency && !emergency.value.trim()) emergency.value = "异常联系主人；失联时联系平台人工";
+    // 疫苗、饮水：没选时填“不确定，需双方确认”“常温饮用水”（填入后仍可改，宠托师接单前会核对）
+    const pick = (name, value) => { const select = form.querySelector(`select[name="${name}"]`); if (select && !select.value) { const option = [...select.options].find((item) => item.value === value); if (option) select.value = value; } };
+    pick("vaccinationStatus", "不确定，需双方确认"); pick("waterType", "常温饮用水");
     form.requestSubmit();
   };
   const pad2 = (value) => String(value).padStart(2, "0");
@@ -646,7 +649,13 @@
       details.preferredEnd = toIso(new Date(start.getTime() + Number(durationMin || 60) * 60000));
     }
     if (budgetYuan) { const yuan = Number(budgetYuan); if (!(yuan > 0)) { owner.error = "预算要大于 0"; renderCurrentPage(); return; } details.budgetCents = Math.round(yuan * 100); }
-    void act(async () => { await post(`/api/orders/${pathId(order.id)}/contract`, { action: "update_details", details }); });
+    const formEl = event.currentTarget;
+    const empty = [["vaccinationStatus", "疫苗情况"], ["waterType", "饮水类型"]].filter(([name]) => formEl.querySelector(`select[name="${name}"]`) && !details[name]).map(([, label]) => label);
+    owner.detailsNote = null;
+    void act(async () => {
+      await post(`/api/orders/${pathId(order.id)}/contract`, { action: "update_details", details });
+      owner.detailsNote = empty.length ? { ok: false, text: `已保存，但还没选：${empty.join("、")}。选好后再点一次“保存资料并生成新方案”。` } : { ok: true, text: "已保存。看上面的待办，还差的项点“去填”。" };
+    });
   };
   /** 确认过的宠物档案和服务地址并入规划：会话里不再保留这两张卡 */
   function basicsBlock(order) {

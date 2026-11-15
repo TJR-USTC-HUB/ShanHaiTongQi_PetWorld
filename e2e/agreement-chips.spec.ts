@@ -38,6 +38,8 @@ test("协议页：缺时间和预算 → 点选补全并保存，待办清单随
     // 保存后：服务方候选出现（订单进入“待确认方案”），时间/预算不再是待办
     // 缺资料时也会预览服务方（按钮是“先补资料”）；保存成功后按钮变成“选择”
     await expect(page.getByTestId("sitter-select").first()).toHaveText(/选择|已选/, { timeout: 60_000 });
+    // 保存结果就近显示在表单下方（不用滚到页面顶部看错误）
+    await expect(page.getByTestId("details-note")).toContainText("已保存");
     const order = (await json<{ order: { status: string; contractReview: { details: { budgetCents?: number; preferredStart?: string } } } }>(await page.request.get(`/api/orders/${orderId}`), "读订单")).order;
     expect(order.status).toBe("PLAN_REVIEW");
     expect(order.contractReview.details.budgetCents).toBe(8000);
