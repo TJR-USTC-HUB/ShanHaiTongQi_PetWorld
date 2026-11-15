@@ -22,7 +22,8 @@
     "demo:seed-stages": "tsx scripts/demo-seed-stages.ts",
     "demo:rehearse": "tsx scripts/demo-rehearse.ts",
     "demo:qr": "tsx scripts/demo-qr.ts",
-    "demo:https": "tsx scripts/demo-https.ts"
+    "demo:https": "tsx scripts/demo-https.ts",
+    "demo:tunnel": "tsx scripts/demo-tunnel.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

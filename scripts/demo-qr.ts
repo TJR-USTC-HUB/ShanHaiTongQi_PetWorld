@@ -12,12 +12,14 @@ import { lanAddress } from "./lan-ip";
 // pnpm demo:qr --https     → https://局域网IP:3443/（先 pnpm demo:https；手机定位和相机可用）
 const https = process.argv.includes("--https");
 const port = process.argv.find((arg) => /^\d+$/.test(arg)) ?? (https ? "3443" : process.env.PORT ?? "3000");
+// pnpm demo:qr --url=https://xxxx.cpolar.top/  → 给任意地址（如 cpolar 映射的公网 https）生成二维码
+const given = process.argv.find((arg) => arg.startsWith("--url="))?.slice(6);
 const lan = lanAddress();
-if (!lan) { console.error("没有找到局域网地址：请确认电脑已连接 Wi-Fi。"); process.exit(1); }
+if (!lan && !given) { console.error("没有找到局域网地址：请确认电脑已连接 Wi-Fi。"); process.exit(1); }
 
-const url = `${https ? "https" : "http"}://${lan.address}:${port}/`;
-console.log(`手机打开：${url}   （网卡 ${lan.name}）`);
-const out = path.resolve("experiments", "phone-entry-qr.png");
+const url = given ?? `${https ? "https" : "http"}://${lan!.address}:${port}/`;
+console.log(`手机打开：${url}${given ? "" : `   （网卡 ${lan!.name}）`}`);
+const out = path.resolve("experiments", given ? "phone-entry-qr-cpolar.png" : "phone-entry-qr.png");
 mkdirSync(path.dirname(out), { recursive: true });
 const result = spawnSync("osascript", ["-l", "JavaScript", path.resolve("scripts", "qr.jxa.js"), url, out], { encoding: "utf8" });
 const decoded = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
