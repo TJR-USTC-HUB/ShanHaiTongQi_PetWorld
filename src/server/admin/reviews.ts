@@ -3,6 +3,7 @@ import { Prisma, ProviderStatus, type ProviderApplication } from "@prisma/client
 import { prisma } from "@/server/db";
 import { recordAdminAction } from "./audit";
 import { isDemoSuper } from "./demo";
+import { areaCentre } from "@/lib/regions";
 
 export type ReviewStatus = "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
 export type ReviewAction = "APPROVE" | "REQUEST_MORE" | "REJECT";
@@ -127,6 +128,17 @@ export async function decideReviewApplication(input: {
     if (!demoAdmin && missing.length) throw new AdminReviewError("INVALID_INPUT", `请先补齐：${missing.join("、")}`, 400);
     if (!demoAdmin && profile?.suspendedAt) throw new AdminReviewError("CONFLICT", "此服务方已停用，需由超级管理员先恢复", 409);
   }
+  // 演示强制通过：缺出发点/服务半径的服务方原本永远进不了主人的候选名单（匹配要坐标和半径），
+  // 这里按已填的服务区域取中心点、半径默认 20 公里补上，让“强制通过”的服务方真能被匹配和接单；补了什么写进审核日志。
+  const demoFill: string[] = [];
+  const origin = (() => {
+    if (application.originLatitude != null && application.originLongitude != null) return { latitude: application.originLatitude, longitude: application.originLongitude };
+    if (!demoAdmin) return undefined;
+    const centre = application.districts.map((name) => areaCentre(name)).find(Boolean) ?? areaCentre("海淀区");
+    if (centre) demoFill.push("出发点（取服务区域中心）");
+    return centre;
+  })();
+  const radiusM = application.serviceRadiusM ?? (demoAdmin ? (demoFill.push("服务半径 20 公里"), 20_000) : null);
   const nextStatus = input.action === "APPROVE" ? ProviderStatus.approved : input.action === "REQUEST_MORE" ? ProviderStatus.needs_more_info : ProviderStatus.rejected;
   try {
     await prisma.$transaction(async (tx) => {
@@ -141,8 +153,8 @@ export async function decideReviewApplication(input: {
           data: {
             status: nextStatus, isListed: nextStatus === ProviderStatus.approved && canList,
             ...(nextStatus === ProviderStatus.approved ? {
-              latitude: application.originLatitude, longitude: application.originLongitude,
-              serviceRadiusM: application.serviceRadiusM,
+              latitude: origin?.latitude ?? null, longitude: origin?.longitude ?? null,
+              serviceRadiusM: radiusM,
               ...(application.tierPricing != null ? { tierPricing: application.tierPricing as Prisma.InputJsonValue } : {}),
             } : {}),
           },
@@ -151,7 +163,7 @@ export async function decideReviewApplication(input: {
       if (document) await tx.providerDocument.update({ where: { id: document.id }, data: { status: nextStatus === ProviderStatus.approved && !missing.includes("有效体检报告") ? "ACCEPTED" : "SUBMITTED" } });
       const log = await tx.providerReviewLog.create({
         data: { applicationId: application.id, applicationVersion: input.version, adminId: input.adminId, action: input.action,
-          checklist: { ...input.checklist, demoOverride: demoAdmin, missingRequirements: missing, applicationSnapshot: {
+          checklist: { ...input.checklist, demoOverride: demoAdmin, missingRequirements: missing, demoFilled: demoFill, applicationSnapshot: {
             serviceTypes: application.serviceTypes, species: application.species, districts: application.districts,
             priceText: application.priceText, bio: application.bio, originLatitude: application.originLatitude,
             originLongitude: application.originLongitude, serviceRadiusM: application.serviceRadiusM,
@@ -168,7 +180,7 @@ export async function decideReviewApplication(input: {
         traceId: randomUUID(),
       } });
       await recordAdminAction({ adminId: input.adminId, action: `PROVIDER_REVIEW_${input.action}`, targetType: "PROVIDER_APPLICATION", targetId: application.id,
-        detail: { version: input.version, reviewLogId: log.id, reason: effectiveReason || null, demoOverride: demoAdmin, missingRequirements: missing, canList } }, tx);
+        detail: { version: input.version, reviewLogId: log.id, reason: effectiveReason || null, demoOverride: demoAdmin, missingRequirements: missing, demoFilled: demoFill, canList } }, tx);
     });
   } catch (error) {
     const replay = await prisma.providerReviewLog.findUnique({ where: { applicationId_idempotencyKey: { applicationId: input.applicationId, idempotencyKey: input.idempotencyKey } } });

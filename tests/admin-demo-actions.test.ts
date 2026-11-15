@@ -53,7 +53,10 @@ describe("路演超级管理员操作", () => {
     const approved = await decideReviewApplication({ applicationId, adminId, action: "APPROVE", version: 1, checklist: blank, idempotencyKey: randomUUID() });
     expect(approved.application.status).toBe("APPROVED");
     expect(approved.application.missingRequirements.length).toBeGreaterThan(0);
-    expect((await prisma.providerProfile.findUniqueOrThrow({ where: { id: profileId } })).isListed).toBe(true);
+    const listed = await prisma.providerProfile.findUniqueOrThrow({ where: { id: profileId } });
+    expect(listed.isListed).toBe(true);
+    // 强制通过时补上缺的出发点和半径，才能真正被匹配到
+    expect(listed.latitude).not.toBeNull(); expect(listed.longitude).not.toBeNull(); expect(listed.serviceRadiusM).toBeGreaterThan(0);
     expect(await prisma.providerReviewLog.findFirst({ where: { applicationId }, select: { checklist: true } })).toMatchObject({ checklist: { demoOverride: true } });
     const rejected = await decideReviewApplication({ applicationId, adminId, action: "REJECT", version: 1, checklist: blank, idempotencyKey: randomUUID() });
     expect(rejected.application.status).toBe("REJECTED");
