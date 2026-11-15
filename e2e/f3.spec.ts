@@ -42,10 +42,10 @@ test("E04：照护者申请进入人工审核并收到补充材料决定", async
   await expect(page.getByText(/资料待补：出发点与服务半径/)).toBeVisible();
   await page.screenshot({ path: "experiments/admin-demo-review-gate-390.png", fullPage: true });
   await page.getByRole("button", { name: "仍要演示通过" }).click();
-  await expect(page.getByText("演示审核已通过；资料或清单未核实，暂不可接单", { exact: true })).toBeVisible();
+  await expect(page.getByText("演示强制通过：资料或清单未核实，已放行，可接单", { exact: true })).toBeVisible();
   await page.screenshot({ path: "experiments/admin-demo-review-390.png", fullPage: true });
   const approved = await page.request.get(`/api/admin/reviews/${encodeURIComponent(item!.id)}`);
-  expect((await approved.json()).data.application).toMatchObject({ status: "APPROVED", isListed: false });
+  expect((await approved.json()).data.application).toMatchObject({ status: "APPROVED", isListed: true });
   await page.getByRole("button", { name: "退回补充" }).click();
   await expect(page.getByText("已退回补充，演示操作已记录")).toBeVisible();
   await page.getByRole("button", { name: "不通过" }).click();

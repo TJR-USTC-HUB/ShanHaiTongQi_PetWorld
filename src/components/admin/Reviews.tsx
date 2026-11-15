@@ -95,7 +95,7 @@ export function ReviewDetail({ id, demoReviewEnabled = false }: { id: string; de
       const key = pendingKey.current.key;
       await adminRequest(`/api/admin/reviews/${encodeURIComponent(id)}/decision`, { ...writeRequest(payload), headers: { "content-type": "application/json", "Idempotency-Key": key } });
       pendingKey.current = null;
-      setNotice(action === "APPROVE" ? application.missingRequirements?.length || !Object.values(checks).every(Boolean) || application.suspendedAt ? "演示审核已通过；资料或清单未核实，暂不可接单" : "审核已通过" : action === "REQUEST_MORE" ? demoReviewEnabled && !reason.trim() ? "已退回补充，演示操作已记录" : "已退回补充，原因已保存" : "已记录不通过决定");
+      setNotice(action === "APPROVE" ? application.suspendedAt ? "演示审核已通过；该服务方已停用，暂不可接单" : application.missingRequirements?.length || !Object.values(checks).every(Boolean) ? "演示强制通过：资料或清单未核实，已放行，可接单" : "审核已通过" : action === "REQUEST_MORE" ? demoReviewEnabled && !reason.trim() ? "已退回补充，演示操作已记录" : "已退回补充，原因已保存" : "已记录不通过决定");
       setReason(""); setChecks(blankChecklist); await load(); router.refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "审核没有完成"); }
     finally { setBusy(false); }
@@ -108,7 +108,7 @@ export function ReviewDetail({ id, demoReviewEnabled = false }: { id: string; de
       <section className="admin-panel"><h3>审核记录</h3>{logs.length ? <div className="admin-timeline" style={{ marginTop: 14 }}>{logs.map((log) => <div className="admin-timeline-item" key={log.id}><strong>{reviewActionLabels[log.action] || "审核操作"} · 第{log.applicationVersion ?? "?"}</strong><small>{displayDate(log.createdAt)} · {log.admin?.displayName || "管理员"}</small>{log.reason && <p>{log.reason}</p>}</div>)}</div> : <p className="admin-empty">暂无审核记录。</p>}</section>
     </div><section className="admin-panel"><h2>人工审核决定</h2>
       <p className="admin-muted" style={{ marginBottom: 15 }}>{demoReviewEnabled ? "路演演示：按钮可点；通过前会提示正式审核条件，清单与原因可选；每次操作都会记录。" : "点击通过可查看缺少的条件；退回和不通过须填写原因。"}</p>
-      {demoReviewEnabled && application.status === "APPROVED" && !application.isListed && <p className="admin-alert" role="status">演示审核已通过；资料或清单未核实，暂不可接单。</p>}
+      {demoReviewEnabled && application.status === "APPROVED" && !application.isListed && <p className="admin-alert" role="status">演示审核已通过；该服务方已停用，暂不可接单。</p>}
       <div className="admin-checks">{checklist.map((item) => <label key={item.key}><input type="checkbox" checked={checks[item.key]} disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onChange={(event) => setChecks((current) => ({ ...current, [item.key]: event.target.checked }))} />{item.label}</label>)}</div>
       <label className="admin-field" style={{ margin: "18px 0" }}>处理原因<textarea value={reason} disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onChange={(event) => setReason(event.target.value)} placeholder={demoReviewEnabled ? "可选：记录路演处理说明" : "退回补充时写明缺什么；不通过时写明原因"} /></label>
       <div className="admin-actions"><button className="admin-button trust" disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onClick={() => void decide("APPROVE")}>通过</button><button className="admin-button" disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onClick={() => void decide("REQUEST_MORE")}>退回补充</button><button className="admin-button danger" disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onClick={() => void decide("REJECT")}>不通过</button></div>
@@ -116,7 +116,7 @@ export function ReviewDetail({ id, demoReviewEnabled = false }: { id: string; de
         {Boolean(application.missingRequirements?.length) && <p>资料待补：{application.missingRequirements?.join("、")}</p>}
         {checklist.some((item) => !checks[item.key]) && <p>清单未核：{checklist.filter((item) => !checks[item.key]).map((item) => item.label).join("、")}</p>}
         {application.suspendedAt && <p>服务账号已停用，正式通过前需恢复。</p>}
-        <p>{demoReviewEnabled ? "可继续演示审核；资料或清单未核实前不会进入接单目录。" : "请补齐资料并核对清单后再提交审核。"}</p>
+        <p>{demoReviewEnabled ? "路演演示：资料或清单未核实也可强制通过，通过后立即可接单；未核实的缺项会记录在审核日志里。" : "请补齐资料并核对清单后再提交审核。"}</p>
         <div className="admin-actions" style={{ marginTop: 10 }}><button type="button" className="admin-button" onClick={() => setApprovalPrompt(false)}>返回核对</button>{demoReviewEnabled && <button type="button" className="admin-button trust" disabled={busy} onClick={() => void decide("APPROVE", true)}>仍要演示通过</button>}</div>
       </div>}
       {!demoReviewEnabled && application.status !== "PENDING" && <p className="admin-muted" style={{ marginTop: 12 }}>当前申请版本不是待审核状态，不能重复决定。</p>}

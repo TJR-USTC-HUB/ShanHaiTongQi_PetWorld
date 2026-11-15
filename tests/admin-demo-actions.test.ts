@@ -49,18 +49,19 @@ afterAll(async () => {
 });
 
 describe("路演超级管理员操作", () => {
-  it("不勾清单也能审核，缺资料不进入接单目录，可改决定且留痕", async () => {
+  it("不勾清单也能强制通过，缺资料也放行接单，缺项留痕；可改决定", async () => {
     const approved = await decideReviewApplication({ applicationId, adminId, action: "APPROVE", version: 1, checklist: blank, idempotencyKey: randomUUID() });
     expect(approved.application.status).toBe("APPROVED");
     expect(approved.application.missingRequirements.length).toBeGreaterThan(0);
-    expect((await prisma.providerProfile.findUniqueOrThrow({ where: { id: profileId } })).isListed).toBe(false);
+    expect((await prisma.providerProfile.findUniqueOrThrow({ where: { id: profileId } })).isListed).toBe(true);
+    expect(await prisma.providerReviewLog.findFirst({ where: { applicationId }, select: { checklist: true } })).toMatchObject({ checklist: { demoOverride: true } });
     const rejected = await decideReviewApplication({ applicationId, adminId, action: "REJECT", version: 1, checklist: blank, idempotencyKey: randomUUID() });
     expect(rejected.application.status).toBe("REJECTED");
     expect(await prisma.providerReviewLog.count({ where: { applicationId } })).toBe(2);
     expect(await prisma.adminActionLog.count({ where: { adminId, targetId: applicationId } })).toBe(2);
   });
 
-  it("资料齐全但清单未核时，演示通过仍不开放接单", async () => {
+  it("资料齐全但清单未核时，演示强制通过也开放接单", async () => {
     const document = await prisma.providerDocument.create({ data: {
       applicantId: sitterId, applicationId, type: "HEALTH_REPORT", storageKey: `demo-review/${suffix}.pdf`,
       mimeType: "application/pdf", sizeBytes: 10, sha256: randomUUID().replaceAll("-", "").repeat(2), originalName: "demo.pdf",
@@ -74,7 +75,7 @@ describe("路演超级管理员操作", () => {
     } });
     const approved = await decideReviewApplication({ applicationId, adminId, action: "APPROVE", version: 2, checklist: blank, idempotencyKey: randomUUID() });
     expect(approved.application.missingRequirements).toEqual([]);
-    expect(approved.application.isListed).toBe(false);
+    expect(approved.application.isListed).toBe(true);
   });
 
   it("工单可直接模拟处理，但不伪造任务核验", async () => {

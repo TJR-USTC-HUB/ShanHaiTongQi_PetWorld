@@ -118,7 +118,10 @@ export async function decideReviewApplication(input: {
   const document = application.healthReportMediaId ? await prisma.providerDocument.findUnique({ where: { id: application.healthReportMediaId } }) : null;
   const missing = missingRequirements(application, document);
   const profile = application.profileId ? await prisma.providerProfile.findUnique({ where: { id: application.profileId } }) : null;
-  const canList = missing.length === 0 && checklistKeys.every((key) => input.checklist[key]) && !profile?.suspendedAt;
+  const verified = missing.length === 0 && checklistKeys.every((key) => input.checklist[key]);
+  // 路演演示（DEMO_MODE + 超级管理员）可强制通过：资料或清单未核实也放行，立即进入接单目录；
+  // 未核实的缺项仍写进审核日志和后台操作记录（demoOverride / missingRequirements）。已停用的服务方不在此列。
+  const canList = (verified || demoAdmin) && !profile?.suspendedAt;
   const effectiveReason = reason || (demoAdmin && input.action !== "APPROVE" ? "路演演示处理" : "");
   if (input.action === "APPROVE") {
     if (!demoAdmin && missing.length) throw new AdminReviewError("INVALID_INPUT", `请先补齐：${missing.join("、")}`, 400);
@@ -160,7 +163,7 @@ export async function decideReviewApplication(input: {
       });
       await tx.notificationV13.create({ data: {
         userId: application.applicantId, type: "PROVIDER_REVIEW", priority: "NORMAL",
-        message: nextStatus === ProviderStatus.approved ? !canList ? "演示审核已通过；资料或清单未核实，暂不可接单。" : "服务资料人工审核已通过。" :
+        message: nextStatus === ProviderStatus.approved ? !canList ? "演示审核已通过；该服务方已停用，暂不可接单。" : verified ? "服务资料人工审核已通过。" : "演示强制通过：资料或清单未核实，已放行，可接单。" :
           nextStatus === ProviderStatus.needs_more_info ? `服务资料需补充：${effectiveReason}` : `服务资料未通过：${effectiveReason}`,
         traceId: randomUUID(),
       } });
