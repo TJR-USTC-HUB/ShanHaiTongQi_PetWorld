@@ -13,12 +13,12 @@ import { type LlmAdapter } from "./llm";
 import { createProductLlmAdapter } from "./usage-store";
 
 const templates: Array<{ code: CareTaskCode; title: string; instruction: string; evidence: ContractEvidence[]; roles: Array<"BEFORE" | "AFTER" | "SINGLE"> }> = [
-  { code: "CHECKIN", title: "到场签到", instruction: "在约定区域附近提交定位、精度和签到记录；定位不代表已进入住宅。", evidence: ["LOCATION_EVENT"], roles: [] },
-  { code: "FEED", title: "按约定喂食", instruction: "仅按主人确认的饮食安排投喂，记录食物与实际投喂量；不据图片断言已进食。", evidence: ["IN_APP_IMAGE", "FEED_AMOUNT_TEXT"], roles: ["SINGLE"] },
-  { code: "WATER", title: "清洁并换水", instruction: "按约定清洁饮水容器、补充饮水，分别记录前后情况。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
-  { code: "LITTER", title: "清理猫砂", instruction: "按约定清理猫砂，分别记录前后情况。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
-  { code: "OBSERVE", title: "观察并记录", instruction: "填写实际看到的宠物状态；发现受伤、失联或事故立即联系主人并转人工，不作疾病诊断或用药建议。", evidence: ["OBSERVATION_TEXT"], roles: [] },
-  { code: "CHECKOUT", title: "终检并签退", instruction: "完成终检清单，记录定位与签退时间；未解决异常交人工处理。", evidence: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"], roles: [] },
+  { code: "CHECKIN", title: "到场签到", instruction: "到场签到。", evidence: ["LOCATION_EVENT"], roles: [] },
+  { code: "FEED", title: "按约定喂食", instruction: "喂食，记录实际投喂量。", evidence: ["IN_APP_IMAGE", "FEED_AMOUNT_TEXT"], roles: ["SINGLE"] },
+  { code: "WATER", title: "清洁并换水", instruction: "换水，拍前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+  { code: "LITTER", title: "清理猫砂", instruction: "清理猫砂，拍前后对比。", evidence: ["BEFORE_IMAGE", "AFTER_IMAGE"], roles: ["BEFORE", "AFTER"] },
+  { code: "OBSERVE", title: "观察并记录", instruction: "记录宠物状态；有异常立即联系主人。", evidence: ["OBSERVATION_TEXT"], roles: [] },
+  { code: "CHECKOUT", title: "终检并签退", instruction: "终检并签退。", evidence: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"], roles: [] },
 ];
 type ServiceFamily = "VISIT" | "GROOMING" | "WALKING";
 const familyOf = (serviceType: unknown): ServiceFamily => serviceType === "PET_GROOMING" ? "GROOMING" : serviceType === "DOG_WALKING" ? "WALKING" : "VISIT";
@@ -52,7 +52,7 @@ export function walkExpectation(durationMinutes: number | undefined): { minMinut
 type TaskOverride = { title: string; instruction: string };
 /** 按物种调整的任务模板：猫狗以外的宠物由同一套证据框架生成，不再被整体拒绝。 */
 const speciesProfiles: Record<SpeciesKind, { foodSubject: string; colorWord: string; litter: TaskOverride | null; water?: TaskOverride }> = {
-  cat: { foodSubject: "盛好猫粮的猫碗", colorWord: "毛色", litter: { title: "清理猫砂", instruction: "按约定清理猫砂，分别记录前后情况。" } },
+  cat: { foodSubject: "盛好猫粮的猫碗", colorWord: "毛色", litter: { title: "清理猫砂", instruction: "清理猫砂，拍前后对比。" } },
   dog: { foodSubject: "盛好狗粮的食盆", colorWord: "毛色", litter: null },
   bird: { foodSubject: "盛好饲料的食罐", colorWord: "羽色", litter: { title: "清理笼底粪盘", instruction: "按约定清理笼底粪盘并更换垫纸，分别记录前后情况；不强行抓握或放飞。" } },
   fish: { foodSubject: "投喂后的鱼缸（需能看到饲料与鱼）", colorWord: "体色", litter: null,
@@ -477,7 +477,7 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
     return draft.tasks.filter((task) => task.code !== "CHECKIN" && task.code !== "CHECKOUT").map((task) => ({
       ...task,
       title: multiTitle(task, index + 1, pet),
-      instruction: `【${pet.name}】${task.instruction}`,
+      instruction: task.instruction,
       subject: { petId: pet.petId, name: pet.name },
       ...(task.checks ? { checks: task.checks.map((check) => ({ ...check, id: `${check.id}@${key}` })) } : {}),
       ...(task.verificationQuestions ? { verificationQuestions: task.verificationQuestions.map((question) => ({ ...question, id: `${question.id}@${key}` })) } : {}),
