@@ -5,6 +5,9 @@ import { recordAdminAction } from "./audit";
 import { isDemoSuper } from "./demo";
 import { areaCentre } from "@/lib/regions";
 
+/** 与种子里的全能宠托师一致：服务半径近似不限（数据库 Int 上限内）。 */
+const ALL_RADIUS_M = 2_000_000_000;
+
 export type ReviewStatus = "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
 export type ReviewAction = "APPROVE" | "REQUEST_MORE" | "REJECT";
 export type ReviewChecklist = {
@@ -139,6 +142,10 @@ export async function decideReviewApplication(input: {
     return centre;
   })();
   const radiusM = application.serviceRadiusM ?? (demoAdmin ? (demoFill.push("服务半径 20 公里"), 20_000) : null);
+  // 强制通过（资料或清单未核实）的服务方一律设为“全能”：物种全部、区域全国、三类服务都接、半径近似不限，
+  // 这样演示里任何订单都能匹配到它（与种子里的全能宠托师一致）。完整核实后通过的不改，保留专科。
+  const forceAllRounder = demoAdmin && input.action === "APPROVE" && !verified;
+  if (forceAllRounder) demoFill.push("设为全能（全部宠物、全国、三类服务）");
   const nextStatus = input.action === "APPROVE" ? ProviderStatus.approved : input.action === "REQUEST_MORE" ? ProviderStatus.needs_more_info : ProviderStatus.rejected;
   try {
     await prisma.$transaction(async (tx) => {
@@ -154,7 +161,8 @@ export async function decideReviewApplication(input: {
             status: nextStatus, isListed: nextStatus === ProviderStatus.approved && canList,
             ...(nextStatus === ProviderStatus.approved ? {
               latitude: origin?.latitude ?? null, longitude: origin?.longitude ?? null,
-              serviceRadiusM: radiusM,
+              serviceRadiusM: forceAllRounder ? ALL_RADIUS_M : radiusM,
+              ...(forceAllRounder ? { species: ["全部"], districts: ["全国"], serviceTypes: ["PET_HOME_VISIT", "PET_GROOMING", "DOG_WALKING"] } : {}),
               ...(application.tierPricing != null ? { tierPricing: application.tierPricing as Prisma.InputJsonValue } : {}),
             } : {}),
           },

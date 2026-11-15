@@ -57,6 +57,9 @@ describe("路演超级管理员操作", () => {
     expect(listed.isListed).toBe(true);
     // 强制通过时补上缺的出发点和半径，才能真正被匹配到
     expect(listed.latitude).not.toBeNull(); expect(listed.longitude).not.toBeNull(); expect(listed.serviceRadiusM).toBeGreaterThan(0);
+    // 强制通过 = 全能：全部宠物、全国、三类服务
+    expect(listed.species).toEqual(["全部"]); expect(listed.districts).toEqual(["全国"]);
+    expect([...listed.serviceTypes].sort()).toEqual(["DOG_WALKING", "PET_GROOMING", "PET_HOME_VISIT"]);
     expect(await prisma.providerReviewLog.findFirst({ where: { applicationId }, select: { checklist: true } })).toMatchObject({ checklist: { demoOverride: true } });
     const rejected = await decideReviewApplication({ applicationId, adminId, action: "REJECT", version: 1, checklist: blank, idempotencyKey: randomUUID() });
     expect(rejected.application.status).toBe("REJECTED");
@@ -79,6 +82,8 @@ describe("路演超级管理员操作", () => {
     const approved = await decideReviewApplication({ applicationId, adminId, action: "APPROVE", version: 2, checklist: blank, idempotencyKey: randomUUID() });
     expect(approved.application.missingRequirements).toEqual([]);
     expect(approved.application.isListed).toBe(true);
+    // 资料齐全、清单未核时也属于强制通过 → 同样设为全能
+    expect((await prisma.providerProfile.findUniqueOrThrow({ where: { id: profileId } })).species).toEqual(["全部"]);
   });
 
   it("工单可直接模拟处理，但不伪造任务核验", async () => {
