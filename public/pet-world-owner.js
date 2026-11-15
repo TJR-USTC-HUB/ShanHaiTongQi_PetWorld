@@ -178,6 +178,19 @@
     owner.conversation = data.conversation;
     return data.conversation.conversationId;
   }
+  async function recoverChatResult(messageText) {
+    try {
+      const conversationId = owner.conversation?.conversationId; if (!conversationId) return false;
+      const data = await api(`/api/conversations/${pathId(conversationId)}`);
+      const messages = data.messages || [];
+      // 服务器保存了这条用户消息，并且它后面已经有助手回复，就说明处理完成
+      const at = messages.map((item) => item.role === "user" && item.text === messageText).lastIndexOf(true);
+      if (at < 0 || !messages.slice(at + 1).some((item) => item.role === "assistant")) return false;
+      owner.messages = messages; owner.conversation = data.conversation;
+      owner.cards = cardsFromConversation(owner.conversation, messages);
+      return true;
+    } catch { return false; }
+  }
   /** 等待时实时显示“正在做什么”（只显示步骤，不显示模型的思考内容）；完成后清空，只留结果。 */
   function progressCard() {
     const steps = owner.progress || [];
@@ -194,8 +207,11 @@
     renderCurrentPage(); scrollChatToBottom();
     try {
       const conversationId = await ensureConversation();
-      const response = await fetch(`/api/conversations/${pathId(conversationId)}/messages/stream`, { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify({ messageId, message }) });
-      if (!response.ok) { const data = await response.json().catch(() => null); throw new Error(data?.error?.message || "消息没有送达"); }
+      // 手机网络不稳时流可能中途不再有数据：25 秒没有任何新数据就放弃这条流，改去读服务器已经保存的结果
+      const controller = new AbortController(); let stall = setTimeout(() => controller.abort(), 25000);
+      const touch = () => { clearTimeout(stall); stall = setTimeout(() => controller.abort(), 25000); };
+      const response = await fetch(`/api/conversations/${pathId(conversationId)}/messages/stream`, { method: "POST", signal: controller.signal, headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify({ messageId, message }) });
+      if (!response.ok) { clearTimeout(stall); const data = await response.json().catch(() => null); throw new Error(data?.error?.message || "消息没有送达"); }
       if (!response.body) throw new Error("浏览器无法读取实时回复");
       let buffer = "", done = null;
       const reader = response.body.getReader(), decoder = new TextDecoder();
@@ -211,8 +227,10 @@
           if (event.type === "done") done = event.response;
         }
       };
-      while (true) { const chunk = await reader.read(); if (chunk.done) break; consume(decoder.decode(chunk.value, { stream: true })); }
-      consume(decoder.decode() + "\n\n");
+      try {
+        while (true) { const chunk = await reader.read(); if (chunk.done) break; touch(); consume(decoder.decode(chunk.value, { stream: true })); }
+        consume(decoder.decode() + "\n\n");
+      } finally { clearTimeout(stall); }
       if (!done) throw new Error("对话没有返回最终结果，请重试");
       owner.messages.push({ id: `assistant:${messageId}`, role: "assistant", text: done.text, replyMode: done.replyMode, card: done.cards });
       owner.cards = [...owner.cards.filter((card) => !done.cards.some((next) => next.kind === card.kind)), ...done.cards];
@@ -220,7 +238,12 @@
       const data = await api(`/api/conversations/${pathId(conversationId)}`);
       owner.conversation = data.conversation;
       owner.cards = cardsFromConversation(owner.conversation, data.messages || owner.messages);
-    } catch (cause) { owner.error = cause instanceof Error ? cause.message : "消息没有送达"; }
+    } catch (cause) {
+      // 服务器通常已经处理完并保存了结果，只是手机没收全：先去读一次，读到了就当作成功
+      const recovered = await recoverChatResult(message);
+      if (recovered) owner.pendingMessage = null;
+      else owner.error = cause instanceof Error && cause.name !== "AbortError" ? cause.message : "网络较慢，这条消息的结果没有收到，请点“重试”（不会重复处理）";
+    }
     finally { owner.busy = false; owner.progress = []; renderCurrentPage(); scrollChatToBottom(); }
   };
   sendChatMessage = function () { const input = document.getElementById("chat-input"); if (!input) return; const text = input.value; if (!text.trim()) return; input.value = ""; void submitChat(text); };

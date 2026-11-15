@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>网络诊断</title>
+<style>body{font:16px/1.6 system-ui;padding:16px;background:#fdf9f3;color:#3b2b21}button{padding:10px 18px;border-radius:12px;border:0;background:#e8674a;color:#fff;font-size:16px}pre{background:#fff;border:1px solid #e0cdb8;border-radius:10px;padding:10px;white-space:pre-wrap}</style></head>
+<body><h2>网络诊断</h2><p>点“开始”，服务器每秒推一条消息，共 8 条。正常情况下“到达”时间约 1 秒一条；如果几条一起到、或迟迟不到，就是手机到电脑之间的网络或代理慢，不是应用慢。</p>
+<button id="go">开始</button><pre id="out">（未开始）</pre>
+<script>
+document.getElementById('go').onclick = async () => {
+  const out = document.getElementById('out'); const t0 = performance.now(); const lines = [location.origin];
+  const show = () => { out.textContent = lines.join('\n'); };
+  try {
+    const response = await fetch('/api/demo/stream-test', { headers: { accept: 'text/event-stream' }, cache: 'no-store' });
+    lines.push('响应头到达 ' + Math.round(performance.now() - t0) + ' ms'); show();
+    const reader = response.body.getReader(), decoder = new TextDecoder(); let buffer = '';
+    while (true) {
+      const next = await reader.read(); if (next.done) break;
+      buffer += decoder.decode(next.value, { stream: true });
+      const parts = buffer.split('\n\n'); buffer = parts.pop();
+      for (const part of parts) { const n = JSON.parse(part.slice(6)).n; lines.push('第 ' + n + ' 条 到达 ' + Math.round(performance.now() - t0) + ' ms'); show(); }
+    }
+    lines.push('完成，共 ' + Math.round(performance.now() - t0) + ' ms（理想值约 8000 ms）'); show();
+  } catch (error) { lines.push('出错：' + error.message); show(); }
+};
+</script></body></html>
