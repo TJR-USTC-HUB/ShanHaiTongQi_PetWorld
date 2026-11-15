@@ -51,6 +51,23 @@ test("用户与人工后台会话隔离，售后流程经真实 HTTP 写入并�
     expect((await answered.json()).data.complaint.status).toBe("ANSWERED");
     const closed = await owner.request.post(`${base}/api/complaints/${complaintId}/confirm`, { data: { idempotencyKey: key() } });
     expect((await closed.json()).data.complaint.status).toBe("CLOSED");
+    const demoCase = await owner.request.post(`${base}/api/complaints`, { data: { orderId, category: "COMMUNICATION", description: "路演展示投诉", mediaIds: [], requestedResolution: "请说明", idempotencyKey: key() } });
+    expect(demoCase.ok()).toBe(true);
+    const demoId: string = (await demoCase.json()).data.complaint.id;
+    const adminPage = await admin.newPage();
+    await adminPage.goto(`${base}/admin/complaints/${demoId}`);
+    await expect(adminPage.getByRole("heading", { name: "人工处理" })).toBeVisible();
+    await adminPage.getByRole("button", { name: "提交人工结论" }).click();
+    await expect(adminPage.getByText("处理结论已保存并答复")).toBeVisible();
+    expect((await (await admin.request.get(`${base}/api/admin/complaints/${demoId}`)).json()).data.complaint.status).toBe("ANSWERED");
+    await adminPage.getByRole("button", { name: "受理投诉" }).click();
+    await expect(adminPage.getByText("已受理并指派给当前管理员")).toBeVisible();
+    const issue = await prisma.issueV13.create({ data: { orderId, type: "LOCATION_CONFLICT", severity: "MEDIUM", status: "OPEN", reason: "路演待核对" } });
+    await adminPage.goto(`${base}/admin/complaints?tab=issues&q=${orderId}`);
+    await adminPage.getByRole("button", { name: "查看证据与处理 →" }).click();
+    await adminPage.getByRole("button", { name: "记录已处理" }).click();
+    await expect(adminPage.getByText("演示工单已处理；任务核验未改变")).toBeVisible();
+    expect((await prisma.issueV13.findUniqueOrThrow({ where: { id: issue.id } })).status).toBe("RESOLVED");
   } finally {
     if (orderId) await prisma.order.deleteMany({ where: { id: orderId } });
     await Promise.all([owner.close(), sitter.close(), admin.close()]);

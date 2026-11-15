@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { adminRequest, displayDate, shortId, writeRequest } from "./client";
 
 type ReviewStatus = "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
-type Application = { id: string; applicantName?: string; districts?: string[]; species?: string[]; serviceTypes?: string[]; priceText?: string; bio?: string; status: ReviewStatus; version: number; createdAt: string; reviewReason?: string | null; serviceRadiusM?: number | null; district?: string | null; tierPricing?: unknown; missingRequirements?: string[]; healthReportIssuedAt?: string | null; healthReportExpiresAt?: string | null };
+type Application = { id: string; applicantName?: string; districts?: string[]; species?: string[]; serviceTypes?: string[]; priceText?: string; bio?: string; status: ReviewStatus; version: number; createdAt: string; reviewReason?: string | null; serviceRadiusM?: number | null; district?: string | null; tierPricing?: unknown; missingRequirements?: string[]; isListed?: boolean; suspendedAt?: string | null; healthReportIssuedAt?: string | null; healthReportExpiresAt?: string | null };
 type Document = { id: string; type: string; status: string; mediaId?: string; issuedAt?: string | null; expiresAt?: string | null; previewUrl?: string | null };
 type ReviewLog = { id: string; action: string; reason?: string | null; applicationVersion?: number; createdAt: string; admin?: { displayName?: string } | null };
 const statusLabels: Record<ReviewStatus, string> = { PENDING: "待审核", NEEDS_MORE_INFO: "待补充", APPROVED: "已通过", REJECTED: "未通过" };
@@ -55,7 +55,7 @@ export function ReviewsList() {
     </section></>;
 }
 
-export function ReviewDetail({ id }: { id: string }) {
+export function ReviewDetail({ id, demoReviewEnabled = false }: { id: string; demoReviewEnabled?: boolean }) {
   const router = useRouter();
   const pendingKey = useRef<{ signature: string; key: string } | null>(null);
   const [application, setApplication] = useState<Application | null>(null);
@@ -67,6 +67,7 @@ export function ReviewDetail({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [approvalPrompt, setApprovalPrompt] = useState(false);
   const load = useCallback(async () => {
     setLoading(true); setError("");
     try {
@@ -77,11 +78,12 @@ export function ReviewDetail({ id }: { id: string }) {
   }, [id]);
   useEffect(() => { void load(); }, [load]);
 
-  async function decide(action: "APPROVE" | "REQUEST_MORE" | "REJECT") {
+  async function decide(action: "APPROVE" | "REQUEST_MORE" | "REJECT", confirmedDemo = false) {
     if (!application || busy) return;
-    if (action === "APPROVE" && !Object.values(checks).every(Boolean)) { setError("通过前请逐项核对并勾选全部清单"); return; }
-    if (action !== "APPROVE" && !reason.trim()) { setError("退回补充或不通过时必须填写原因"); return; }
-    setBusy(true); setError(""); setNotice("");
+    if (action === "APPROVE" && !confirmedDemo && (application.missingRequirements?.length || !Object.values(checks).every(Boolean) || application.suspendedAt)) { setApprovalPrompt(true); setError(""); return; }
+    if (!demoReviewEnabled && action === "APPROVE" && !Object.values(checks).every(Boolean)) { setApprovalPrompt(true); return; }
+    if (!demoReviewEnabled && action !== "APPROVE" && !reason.trim()) { setError("退回补充或不通过时必须填写原因"); return; }
+    setApprovalPrompt(false); setBusy(true); setError(""); setNotice("");
     try {
       const payload = { action, version: application.version, checklist: checks, reason: reason.trim() || undefined };
       const signature = JSON.stringify(payload);
@@ -89,7 +91,7 @@ export function ReviewDetail({ id }: { id: string }) {
       const key = pendingKey.current.key;
       await adminRequest(`/api/admin/reviews/${encodeURIComponent(id)}/decision`, { ...writeRequest(payload), headers: { "content-type": "application/json", "Idempotency-Key": key } });
       pendingKey.current = null;
-      setNotice(action === "APPROVE" ? "审核已通过" : action === "REQUEST_MORE" ? "已退回补充，原因已保存" : "已记录不通过原因");
+      setNotice(action === "APPROVE" ? application.missingRequirements?.length || !Object.values(checks).every(Boolean) || application.suspendedAt ? "演示审核已通过；资料或清单未核实，暂不可接单" : "审核已通过" : action === "REQUEST_MORE" ? demoReviewEnabled && !reason.trim() ? "已退回补充，演示操作已记录" : "已退回补充，原因已保存" : "已记录不通过决定");
       setReason(""); setChecks(blankChecklist); await load(); router.refresh();
     } catch (reason) { setError(reason instanceof Error ? reason.message : "审核没有完成"); }
     finally { setBusy(false); }
@@ -98,8 +100,22 @@ export function ReviewDetail({ id }: { id: string }) {
   return <><div className="admin-page-heading"><div><Link className="admin-link-button" href="/admin/reviews">← 返回申请队列</Link><p className="admin-eyebrow">PROVIDER REVIEW</p><h1>注册审核详情</h1><p className="admin-muted">申请 {shortId(id)}；查看资料后逐项决定。</p></div>{application && statusBadge(application.status)}</div>
     {error && <p className="admin-alert error" role="alert">{error}</p>}{notice && <p className="admin-alert" role="status">{notice}</p>}
     {loading && !application ? <p className="admin-empty">正在加载申请…</p> : !application ? <button className="admin-button" onClick={() => void load()}>重试</button> : <div className="admin-workspace-grid"><div>
-      <section className="admin-panel"><div className="admin-panel-heading"><h2>{application.applicantName || "申请资料"}</h2><span className="admin-badge">v{application.version}</span></div>{Boolean(application.missingRequirements?.length) && <p className="admin-alert error" role="status">待补齐：{application.missingRequirements?.join("、")}</p>}<div className="admin-section"><h3>服务资料</h3><dl className="admin-kv"><dt>服务区域</dt><dd>{application.districts?.join("、") || application.district || "未填写"}</dd><dt>服务半径</dt><dd>{application.serviceRadiusM != null ? `${application.serviceRadiusM / 1000} 公里` : "未提供"}</dd><dt>服务宠物</dt><dd>{application.species?.join("、") || "未填写"}</dd><dt>服务类型</dt><dd>{application.serviceTypes?.join("、") || "未填写"}</dd><dt>经验说明</dt><dd>{application.bio || "未填写"}</dd></dl></div><div className="admin-section"><h3>阶梯报价</h3><p>{application.priceText || "申请尚未提供报价说明"}</p>{tiers(application.tierPricing).length ? <dl className="admin-kv" style={{ marginTop: 10 }}>{tiers(application.tierPricing).map((tier, index) => <div key={`${tier.maxDistanceM}-${index}`} style={{ display: "contents" }}><dt>{index === 0 ? "至" : "超过前一档，至"} {(tier.maxDistanceM / 1000).toFixed(1)} 公里</dt><dd>¥{(tier.priceCents / 100).toFixed(2)}</dd></div>)}</dl> : <p className="admin-muted">尚未提供阶梯报价。</p>}</div><div className="admin-section"><h3>私有材料</h3>{documents.length ? <div className="admin-list">{documents.map((doc) => <div className="admin-list-item" key={doc.id}><strong>{doc.type === "HEALTH_REPORT" ? "体检报告" : doc.type === "EXPERIENCE_PROOF" ? "经验材料" : "其他材料"} · {doc.status}</strong><small>出具：{displayDate(doc.issuedAt)}；到期：{displayDate(doc.expiresAt)}</small><div>{doc.previewUrl ? <a className="admin-link-button" href={doc.previewUrl} target="_blank" rel="noreferrer">授权查看文件</a> : <small>暂无可查看的文件预览</small>}</div></div>)}</div> : <p className="admin-muted">尚未提交可查看材料。</p>}</div>{application.reviewReason && <div className="admin-section"><h3>最近审核原因</h3><p>{application.reviewReason}</p></div>}</section>
+      <section className="admin-panel"><div className="admin-panel-heading"><h2>{application.applicantName || "申请资料"}</h2><span className="admin-badge">v{application.version}</span></div>{Boolean(application.missingRequirements?.length) && <p className={`admin-alert${demoReviewEnabled ? "" : " error"}`} role="status">{demoReviewEnabled ? "资料缺项（不影响演示审核）：" : "待补齐："}{application.missingRequirements?.join("、")}</p>}<div className="admin-section"><h3>服务资料</h3><dl className="admin-kv"><dt>服务区域</dt><dd>{application.districts?.join("、") || application.district || "未填写"}</dd><dt>服务半径</dt><dd>{application.serviceRadiusM != null ? `${application.serviceRadiusM / 1000} 公里` : "未提供"}</dd><dt>服务宠物</dt><dd>{application.species?.join("、") || "未填写"}</dd><dt>服务类型</dt><dd>{application.serviceTypes?.join("、") || "未填写"}</dd><dt>经验说明</dt><dd>{application.bio || "未填写"}</dd></dl></div><div className="admin-section"><h3>阶梯报价</h3><p>{application.priceText || "申请尚未提供报价说明"}</p>{tiers(application.tierPricing).length ? <dl className="admin-kv" style={{ marginTop: 10 }}>{tiers(application.tierPricing).map((tier, index) => <div key={`${tier.maxDistanceM}-${index}`} style={{ display: "contents" }}><dt>{index === 0 ? "至" : "超过前一档，至"} {(tier.maxDistanceM / 1000).toFixed(1)} 公里</dt><dd>¥{(tier.priceCents / 100).toFixed(2)}</dd></div>)}</dl> : <p className="admin-muted">尚未提供阶梯报价。</p>}</div><div className="admin-section"><h3>私有材料</h3>{documents.length ? <div className="admin-list">{documents.map((doc) => <div className="admin-list-item" key={doc.id}><strong>{doc.type === "HEALTH_REPORT" ? "体检报告" : doc.type === "EXPERIENCE_PROOF" ? "经验材料" : "其他材料"} · {doc.status}</strong><small>出具：{displayDate(doc.issuedAt)}；到期：{displayDate(doc.expiresAt)}</small><div>{doc.previewUrl ? <a className="admin-link-button" href={doc.previewUrl} target="_blank" rel="noreferrer">授权查看文件</a> : <small>暂无可查看的文件预览</small>}</div></div>)}</div> : <p className="admin-muted">尚未提交可查看材料。</p>}</div>{application.reviewReason && <div className="admin-section"><h3>最近审核原因</h3><p>{application.reviewReason}</p></div>}</section>
       <section className="admin-panel"><h3>审核记录</h3>{logs.length ? <div className="admin-timeline" style={{ marginTop: 14 }}>{logs.map((log) => <div className="admin-timeline-item" key={log.id}><strong>{log.action} · v{log.applicationVersion ?? "?"}</strong><small>{displayDate(log.createdAt)} · {log.admin?.displayName || "管理员"}</small>{log.reason && <p>{log.reason}</p>}</div>)}</div> : <p className="admin-empty">暂无审核记录。</p>}</section>
-    </div><section className="admin-panel"><h2>人工审核决定</h2><p className="admin-muted" style={{ marginBottom: 15 }}>通过前须核对全部清单；退回和不通过须填写原因。</p><div className="admin-checks">{checklist.map((item) => <label key={item.key}><input type="checkbox" checked={checks[item.key]} disabled={busy || application.status !== "PENDING"} onChange={(event) => setChecks((current) => ({ ...current, [item.key]: event.target.checked }))} />{item.label}</label>)}</div><label className="admin-field" style={{ margin: "18px 0" }}>处理原因<textarea value={reason} disabled={busy || application.status !== "PENDING"} onChange={(event) => setReason(event.target.value)} placeholder="退回补充时写明缺什么；不通过时写明原因" /></label><div className="admin-actions"><button className="admin-button trust" disabled={busy || application.status !== "PENDING" || Boolean(application.missingRequirements?.length) || !Object.values(checks).every(Boolean)} onClick={() => void decide("APPROVE")}>通过</button><button className="admin-button" disabled={busy || application.status !== "PENDING" || !reason.trim()} onClick={() => void decide("REQUEST_MORE")}>退回补充</button><button className="admin-button danger" disabled={busy || application.status !== "PENDING" || !reason.trim()} onClick={() => void decide("REJECT")}>不通过</button></div>{application.status !== "PENDING" && <p className="admin-muted" style={{ marginTop: 12 }}>当前申请版本不是待审核状态，不能重复决定。</p>}</section></div>}
+    </div><section className="admin-panel"><h2>人工审核决定</h2>
+      <p className="admin-muted" style={{ marginBottom: 15 }}>{demoReviewEnabled ? "路演演示：按钮可点；通过前会提示正式审核条件，清单与原因可选；每次操作都会记录。" : "点击通过可查看缺少的条件；退回和不通过须填写原因。"}</p>
+      {demoReviewEnabled && application.status === "APPROVED" && !application.isListed && <p className="admin-alert" role="status">演示审核已通过；资料或清单未核实，暂不可接单。</p>}
+      <div className="admin-checks">{checklist.map((item) => <label key={item.key}><input type="checkbox" checked={checks[item.key]} disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onChange={(event) => setChecks((current) => ({ ...current, [item.key]: event.target.checked }))} />{item.label}</label>)}</div>
+      <label className="admin-field" style={{ margin: "18px 0" }}>处理原因<textarea value={reason} disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onChange={(event) => setReason(event.target.value)} placeholder={demoReviewEnabled ? "可选：记录路演处理说明" : "退回补充时写明缺什么；不通过时写明原因"} /></label>
+      <div className="admin-actions"><button className="admin-button trust" disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onClick={() => void decide("APPROVE")}>通过</button><button className="admin-button" disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onClick={() => void decide("REQUEST_MORE")}>退回补充</button><button className="admin-button danger" disabled={busy || (!demoReviewEnabled && application.status !== "PENDING")} onClick={() => void decide("REJECT")}>不通过</button></div>
+      {approvalPrompt && <div className="admin-alert" role="status" style={{ marginTop: 14 }}><strong>正式审核通过还需满足这些条件</strong>
+        {Boolean(application.missingRequirements?.length) && <p>资料待补：{application.missingRequirements?.join("、")}</p>}
+        {checklist.some((item) => !checks[item.key]) && <p>清单未核：{checklist.filter((item) => !checks[item.key]).map((item) => item.label).join("、")}</p>}
+        {application.suspendedAt && <p>服务账号已停用，正式通过前需恢复。</p>}
+        <p>{demoReviewEnabled ? "可继续演示审核；资料或清单未核实前不会进入接单目录。" : "请补齐资料并核对清单后再提交审核。"}</p>
+        <div className="admin-actions" style={{ marginTop: 10 }}><button type="button" className="admin-button" onClick={() => setApprovalPrompt(false)}>返回核对</button>{demoReviewEnabled && <button type="button" className="admin-button trust" disabled={busy} onClick={() => void decide("APPROVE", true)}>仍要演示通过</button>}</div>
+      </div>}
+      {!demoReviewEnabled && application.status !== "PENDING" && <p className="admin-muted" style={{ marginTop: 12 }}>当前申请版本不是待审核状态，不能重复决定。</p>}
+    </section></div>}
   </>;
 }

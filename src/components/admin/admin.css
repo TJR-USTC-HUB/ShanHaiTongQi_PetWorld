@@ -8,10 +8,21 @@
 .admin-brand strong { font-size: 17px; }
 .admin-logo { width: 35px; height: 35px; display: inline-grid; place-items: center; border-radius: 11px; color: var(--surface); background: var(--brand); font-size: 19px; font-weight: 800; }
 .admin-account { color: var(--text-muted); font-size: 13px; }
-.admin-link-button { border: 0; background: transparent; color: var(--brand-strong); cursor: pointer; font-weight: 700; }
+.admin-link-button { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--brand-strong); cursor: pointer; font-weight: 700; }
+.admin-link-button::before { content: ""; width: 18px; height: 18px; background: url('/icons/admin/admin-logout.default.svg') center / contain no-repeat; }
 .admin-sidebar { display: flex; flex-direction: column; gap: 5px; padding: 25px 14px; border-right: 1px solid var(--line); background: var(--surface); }
 .admin-side-label { padding: 0 13px; color: var(--text-muted); font-size: 11px; letter-spacing: .1em; }
-.admin-nav { display: flex; align-items: center; min-height: 43px; padding: 0 14px; border-radius: 11px; color: var(--text-muted); }
+.admin-nav { display: flex; align-items: center; gap: 9px; min-height: 43px; padding: 0 14px; border-radius: 11px; color: var(--text-muted); }
+.admin-nav::before { content: ""; flex: 0 0 20px; width: 20px; height: 20px; background-position: center; background-size: contain; background-repeat: no-repeat; }
+.admin-nav[href="/admin/metrics"]::before { background-image: url('/icons/admin/admin-overview.default.svg'); }
+.admin-nav.active[href="/admin/metrics"]::before { background-image: url('/icons/admin/admin-overview.active.svg'); }
+.admin-nav[href="/admin/reviews"]::before { background-image: url('/icons/admin/admin-review-register.default.svg'); }
+.admin-nav.active[href="/admin/reviews"]::before { background-image: url('/icons/admin/admin-review-register.active.svg'); }
+.admin-nav[href="/admin/complaints"]::before { background-image: url('/icons/admin/admin-complaint.default.svg'); }
+.admin-nav.active[href="/admin/complaints"]::before { background-image: url('/icons/admin/admin-complaint.active.svg'); }
+.admin-nav[href^="/admin/complaints?"]::before { background-image: url('/icons/admin/admin-fulfill-ticket.default.svg'); }
+.admin-nav[href="/admin/orders"]::before { background-image: url('/icons/admin/admin-order-manage.default.svg'); }
+.admin-nav.active[href="/admin/orders"]::before { background-image: url('/icons/admin/admin-order-manage.active.svg'); }
 .admin-nav.active { background: var(--brand-soft); color: var(--brand-strong); font-weight: 800; }
 .admin-side-foot { margin-top: auto !important; padding: 0 13px; color: var(--text-muted); font-size: 11px; line-height: 1.6; }
 .admin-main { min-width: 0; padding: 26px 28px 40px; }

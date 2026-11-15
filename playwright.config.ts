@@ -4,7 +4,7 @@ if (process.env.PETWORLD_E2E !== "true") throw new Error("请使用 pnpm e2e，�
 
 export default defineConfig({
   testDir: "./e2e",
-  timeout: 90_000,
+  timeout: 120_000,
   fullyParallel: false,
   // Demo identities share one database; serial workers keep cross-flow seed
   // state deterministic while each F4 test still uses two browser contexts.

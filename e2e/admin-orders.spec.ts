@@ -35,6 +35,11 @@ test("后台按 Order ID 只读查询订单与时间线，普通用户不可访�
     await expect(orderLink).toBeVisible();
     await orderLink.click();
     await expect(page.getByRole("heading", { name: "订单详情" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "路演订单管理" })).toBeVisible();
+    await page.getByLabel("选择演示状态").selectOption("COMPLETED");
+    await page.getByRole("button", { name: "记录演示状态" }).click();
+    await expect(page.getByText(/当前演示状态：已完成/)).toBeVisible();
+    expect((await (await page.request.get(`/api/admin/orders/${order.id}`)).json()).data.order.status).toBe("DRAFT");
     await expect(page.getByText(`Order ID：${order.id}`)).toBeVisible();
     await expect(page.getByText("ORDER_CREATED", { exact: true })).toBeVisible();
     const detail = await page.request.get(`/api/admin/orders/${order.id}`);

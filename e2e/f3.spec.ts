@@ -35,11 +35,21 @@ test("E04：照护者申请进入人工审核并收到补充材料决定", async
   const item = ((await list.json()).data.items as Array<{ id: string; applicantId: string }>).find((entry) => entry.applicantId === applicant.id);
   expect(item).toBeDefined();
   await page.goto(`/admin/reviews/${encodeURIComponent(item!.id)}`);
-  await expect(page.getByText("待补齐：", { exact: false })).toBeVisible();
-  await expect(page.getByRole("button", { name: "通过", exact: true })).toBeDisabled();
-  await page.getByLabel("处理原因").fill("请补充体检报告与服务出发点。");
+  await expect(page.getByText("资料缺项（不影响演示审核）：", { exact: false })).toBeVisible();
+  await expect(page.getByRole("button", { name: "通过", exact: true })).toBeEnabled();
+  await page.getByRole("button", { name: "通过", exact: true }).click();
+  await expect(page.getByText("正式审核通过还需满足这些条件")).toBeVisible();
+  await expect(page.getByText(/资料待补：出发点与服务半径/)).toBeVisible();
+  await page.screenshot({ path: "experiments/admin-demo-review-gate-390.png", fullPage: true });
+  await page.getByRole("button", { name: "仍要演示通过" }).click();
+  await expect(page.getByText("演示审核已通过；资料或清单未核实，暂不可接单", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "experiments/admin-demo-review-390.png", fullPage: true });
+  const approved = await page.request.get(`/api/admin/reviews/${encodeURIComponent(item!.id)}`);
+  expect((await approved.json()).data.application).toMatchObject({ status: "APPROVED", isListed: false });
   await page.getByRole("button", { name: "退回补充" }).click();
-  await expect(page.getByText("已退回补充，原因已保存")).toBeVisible();
+  await expect(page.getByText("已退回补充，演示操作已记录")).toBeVisible();
+  await page.getByRole("button", { name: "不通过" }).click();
+  await expect(page.getByText("已记录不通过决定")).toBeVisible();
 });
 
 test("E07：旧服务方路径重定向且旧预约接口返回 404", async ({ page }) => {

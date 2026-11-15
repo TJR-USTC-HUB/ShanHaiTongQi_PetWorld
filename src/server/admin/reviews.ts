@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Prisma, ProviderStatus, type ProviderApplication } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { recordAdminAction } from "./audit";
+import { isDemoSuper } from "./demo";
 
 export type ReviewStatus = "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
 export type ReviewAction = "APPROVE" | "REQUEST_MORE" | "REJECT";
@@ -87,6 +88,7 @@ export async function getReviewApplication(id: string) {
       serviceRadiusM: application.serviceRadiusM, tierPricing: application.tierPricing,
       healthReportIssuedAt: application.healthReportIssuedAt, healthReportExpiresAt: application.healthReportExpiresAt,
       missingRequirements: missingRequirements(application, selected),
+      isListed: profile?.isListed ?? false,
       suspendedAt: profile?.suspendedAt ?? null, upheldComplaintCount: profile?.upheldComplaintCount ?? 0,
     },
     documents,
@@ -101,6 +103,7 @@ export async function decideReviewApplication(input: {
   applicationId: string; adminId: string; action: ReviewAction; version: number;
   checklist: ReviewChecklist; reason?: string; idempotencyKey: string;
 }) {
+  const demoAdmin = await isDemoSuper(input.adminId);
   const prior = await prisma.providerReviewLog.findUnique({ where: { applicationId_idempotencyKey: { applicationId: input.applicationId, idempotencyKey: input.idempotencyKey } } });
   if (prior) {
     if (prior.action !== input.action || prior.applicationVersion !== input.version) throw new AdminReviewError("CONFLICT", "幂等键已用于不同审核决定", 409);
@@ -108,42 +111,44 @@ export async function decideReviewApplication(input: {
   }
   const application = await prisma.providerApplication.findUnique({ where: { id: input.applicationId } });
   if (!application) throw new AdminReviewError("NOT_FOUND", "申请不存在", 404);
-  if (application.status !== ProviderStatus.pending || application.version !== input.version) throw new AdminReviewError("CONFLICT", "申请状态或版本已变更，请刷新后重试", 409);
+  if ((!demoAdmin && application.status !== ProviderStatus.pending) || application.version !== input.version) throw new AdminReviewError("CONFLICT", "申请状态或版本已变更，请刷新后重试", 409);
   const reason = input.reason?.trim() ?? "";
-  if (input.action !== "APPROVE" && !reason) throw new AdminReviewError("INVALID_INPUT", "退回补充或不通过必须填写原因", 400);
-  if (input.action === "APPROVE" && checklistKeys.some((key) => !input.checklist[key])) throw new AdminReviewError("INVALID_INPUT", "审核清单必须逐项确认", 400);
+  if (!demoAdmin && input.action !== "APPROVE" && !reason) throw new AdminReviewError("INVALID_INPUT", "退回补充或不通过必须填写原因", 400);
+  if (!demoAdmin && input.action === "APPROVE" && checklistKeys.some((key) => !input.checklist[key])) throw new AdminReviewError("INVALID_INPUT", "审核清单必须逐项确认", 400);
   const document = application.healthReportMediaId ? await prisma.providerDocument.findUnique({ where: { id: application.healthReportMediaId } }) : null;
+  const missing = missingRequirements(application, document);
+  const profile = application.profileId ? await prisma.providerProfile.findUnique({ where: { id: application.profileId } }) : null;
+  const canList = missing.length === 0 && checklistKeys.every((key) => input.checklist[key]) && !profile?.suspendedAt;
+  const effectiveReason = reason || (demoAdmin && input.action !== "APPROVE" ? "路演演示处理" : "");
   if (input.action === "APPROVE") {
-    const missing = missingRequirements(application, document);
-    if (missing.length) throw new AdminReviewError("INVALID_INPUT", `请先补齐：${missing.join("、")}`, 400);
-    const profile = application.profileId ? await prisma.providerProfile.findUnique({ where: { id: application.profileId } }) : null;
-    if (profile?.suspendedAt) throw new AdminReviewError("CONFLICT", "此服务方已停用，需由超级管理员先恢复", 409);
+    if (!demoAdmin && missing.length) throw new AdminReviewError("INVALID_INPUT", `请先补齐：${missing.join("、")}`, 400);
+    if (!demoAdmin && profile?.suspendedAt) throw new AdminReviewError("CONFLICT", "此服务方已停用，需由超级管理员先恢复", 409);
   }
   const nextStatus = input.action === "APPROVE" ? ProviderStatus.approved : input.action === "REQUEST_MORE" ? ProviderStatus.needs_more_info : ProviderStatus.rejected;
   try {
     await prisma.$transaction(async (tx) => {
       const updated = await tx.providerApplication.updateMany({
-        where: { id: application.id, version: input.version, status: ProviderStatus.pending },
-        data: { status: nextStatus, reviewReason: reason || null, reviewedBy: input.adminId, reviewedAt: new Date() },
+        where: { id: application.id, version: input.version, status: application.status },
+        data: { status: nextStatus, reviewReason: effectiveReason || null, reviewedBy: input.adminId, reviewedAt: new Date() },
       });
       if (updated.count !== 1) throw new AdminReviewError("CONFLICT", "申请状态或版本已变更，请刷新后重试", 409);
       if (application.profileId) {
         await tx.providerProfile.update({
           where: { id: application.profileId },
           data: {
-            status: nextStatus, isListed: nextStatus === ProviderStatus.approved,
+            status: nextStatus, isListed: nextStatus === ProviderStatus.approved && canList,
             ...(nextStatus === ProviderStatus.approved ? {
               latitude: application.originLatitude, longitude: application.originLongitude,
               serviceRadiusM: application.serviceRadiusM,
-              tierPricing: application.tierPricing as Prisma.InputJsonValue,
+              ...(application.tierPricing != null ? { tierPricing: application.tierPricing as Prisma.InputJsonValue } : {}),
             } : {}),
           },
         });
       }
-      if (document) await tx.providerDocument.update({ where: { id: document.id }, data: { status: nextStatus === ProviderStatus.approved ? "ACCEPTED" : "SUBMITTED" } });
+      if (document) await tx.providerDocument.update({ where: { id: document.id }, data: { status: nextStatus === ProviderStatus.approved && !missing.includes("有效体检报告") ? "ACCEPTED" : "SUBMITTED" } });
       const log = await tx.providerReviewLog.create({
         data: { applicationId: application.id, applicationVersion: input.version, adminId: input.adminId, action: input.action,
-          checklist: { ...input.checklist, applicationSnapshot: {
+          checklist: { ...input.checklist, demoOverride: demoAdmin, missingRequirements: missing, applicationSnapshot: {
             serviceTypes: application.serviceTypes, species: application.species, districts: application.districts,
             priceText: application.priceText, bio: application.bio, originLatitude: application.originLatitude,
             originLongitude: application.originLongitude, serviceRadiusM: application.serviceRadiusM,
@@ -151,16 +156,16 @@ export async function decideReviewApplication(input: {
             healthReportIssuedAt: application.healthReportIssuedAt?.toISOString() ?? null,
             healthReportExpiresAt: application.healthReportExpiresAt?.toISOString() ?? null,
           } } as Prisma.InputJsonValue,
-          reason: reason || null, idempotencyKey: input.idempotencyKey },
+          reason: effectiveReason || null, idempotencyKey: input.idempotencyKey },
       });
       await tx.notificationV13.create({ data: {
         userId: application.applicantId, type: "PROVIDER_REVIEW", priority: "NORMAL",
-        message: nextStatus === ProviderStatus.approved ? "服务资料人工审核已通过。" :
-          nextStatus === ProviderStatus.needs_more_info ? `服务资料需补充：${reason}` : `服务资料未通过：${reason}`,
+        message: nextStatus === ProviderStatus.approved ? !canList ? "演示审核已通过；资料或清单未核实，暂不可接单。" : "服务资料人工审核已通过。" :
+          nextStatus === ProviderStatus.needs_more_info ? `服务资料需补充：${effectiveReason}` : `服务资料未通过：${effectiveReason}`,
         traceId: randomUUID(),
       } });
       await recordAdminAction({ adminId: input.adminId, action: `PROVIDER_REVIEW_${input.action}`, targetType: "PROVIDER_APPLICATION", targetId: application.id,
-        detail: { version: input.version, reviewLogId: log.id, reason: reason || null } }, tx);
+        detail: { version: input.version, reviewLogId: log.id, reason: effectiveReason || null, demoOverride: demoAdmin, missingRequirements: missing, canList } }, tx);
     });
   } catch (error) {
     const replay = await prisma.providerReviewLog.findUnique({ where: { applicationId_idempotencyKey: { applicationId: input.applicationId, idempotencyKey: input.idempotencyKey } } });

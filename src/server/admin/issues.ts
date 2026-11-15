@@ -3,6 +3,7 @@ import { Prisma, type IssueStatusV13 } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { OrderError } from "@/server/orders/state-machine";
 import { recordAdminAction } from "@/server/admin/audit";
+import { isDemoSuper } from "@/server/admin/demo";
 
 const visibleStatuses: IssueStatusV13[] = ["OPEN", "WAITING_RESUBMISSION", "RECHECKING", "HUMAN_REVIEW", "RESOLVED", "UNRESOLVED"];
 type Decision = "RESOLVED" | "WAITING_RESUBMISSION";
@@ -23,8 +24,9 @@ export async function listAdminIssues(input: { status?: string; q?: string }) {
 }
 
 export async function decideAdminIssue(input: { issueId: string; adminId: string; decision: Decision; reason: string; idempotencyKey: string }) {
-  const reason = input.reason.trim();
-  if (reason.length < 4 || reason.length > 1000) throw new OrderError("CONFLICT", "请填写 4–1000 字的人工处理依据");
+  const demoAdmin = await isDemoSuper(input.adminId);
+  const reason = input.reason.trim() || (demoAdmin ? "路演演示操作" : "");
+  if ((!demoAdmin && reason.length < 4) || reason.length > 1000) throw new OrderError("CONFLICT", "请填写 4–1000 字的人工处理依据");
   if (!input.idempotencyKey || input.idempotencyKey.length > 120) throw new OrderError("CONFLICT", "处理请求缺少幂等标识");
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "IssueV13" WHERE "id" = ${input.issueId} FOR UPDATE`;
@@ -32,11 +34,11 @@ export async function decideAdminIssue(input: { issueId: string; adminId: string
     if (!issue) throw new OrderError("NOT_FOUND", "工单不存在");
     const previous = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: issue.orderId, idempotencyKey: input.idempotencyKey } } });
     if (previous) return tx.issueV13.findUniqueOrThrow({ where: { id: issue.id } });
-    if (!["HUMAN_REVIEW", "WAITING_RESUBMISSION", "OPEN", "UNRESOLVED"].includes(issue.status)) throw new OrderError("CONFLICT", "工单状态已经变化，请刷新后重试");
+    if (!demoAdmin && !["HUMAN_REVIEW", "WAITING_RESUBMISSION", "OPEN", "UNRESOLVED"].includes(issue.status)) throw new OrderError("CONFLICT", "工单状态已经变化，请刷新后重试");
     const traceId = `tr_${randomUUID()}`;
-    const updated = await tx.issueV13.update({ where: { id: issue.id }, data: { status: input.decision, assignedTo: input.adminId, resolution: { decision: input.decision, reason, adminId: input.adminId, decidedAt: new Date().toISOString(), previousStatus: issue.status } } });
+    const updated = await tx.issueV13.update({ where: { id: issue.id }, data: { status: input.decision, assignedTo: input.adminId, resolution: { decision: input.decision, reason, adminId: input.adminId, decidedAt: new Date().toISOString(), previousStatus: issue.status, demoOverride: demoAdmin } } });
     const otherOpenIssues = input.decision === "RESOLVED" && issue.task ? await tx.issueV13.count({ where: { taskId: issue.task.id, id: { not: issue.id }, status: { not: "RESOLVED" } } }) : 0;
-    if (input.decision === "RESOLVED" && issue.task && otherOpenIssues === 0) {
+    if (!demoAdmin && input.decision === "RESOLVED" && issue.task && otherOpenIssues === 0) {
       const latest = await tx.verificationV13.findFirst({ where: { taskId: issue.task.id }, orderBy: { version: "desc" }, select: { version: true, evidenceIds: true } });
       await tx.verificationV13.create({ data: { orderId: issue.orderId, visitId: issue.task.visitId, taskId: issue.task.id, contractVersion: issue.task.contractVersion, version: (latest?.version ?? 0) + 1, evidenceIds: latest?.evidenceIds ?? [], ruleFindings: ["HUMAN_DECISION"], fulfillmentState: "HUMAN_CONFIRMED", reason, recommendedAction: "ACCEPT", traceId } });
       await tx.taskV13.update({ where: { id: issue.task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED" } });
@@ -44,9 +46,9 @@ export async function decideAdminIssue(input: { issueId: string; adminId: string
     if (input.decision === "WAITING_RESUBMISSION" && issue.order.sitterId) {
       await tx.notificationV13.create({ data: { userId: issue.order.sitterId, orderId: issue.orderId, issueId: issue.id, type: "HUMAN_RESUBMISSION_REQUESTED", priority: issue.severity === "HIGH" ? "HIGH" : "NORMAL", message: `工单需要补充材料：${reason}`, traceId } });
     }
-    if (input.decision === "RESOLVED") await tx.notificationV13.create({ data: { userId: issue.order.ownerId, orderId: issue.orderId, issueId: issue.id, type: "HUMAN_ISSUE_RESOLVED", priority: "NORMAL", message: "订单工单已由人工处理，请查看记录", traceId } });
-    await tx.orderEventV13.create({ data: { orderId: issue.orderId, actorId: input.adminId, eventType: "ISSUE_HUMAN_DECISION", payload: { issueId: issue.id, decision: input.decision, reason }, traceId, idempotencyKey: input.idempotencyKey } });
-    await recordAdminAction({ adminId: input.adminId, action: "ISSUE_HUMAN_DECISION", targetType: "IssueV13", targetId: issue.id, detail: { decision: input.decision, previousStatus: issue.status, reason, traceId } }, tx);
+    if (input.decision === "RESOLVED") await tx.notificationV13.create({ data: { userId: issue.order.ownerId, orderId: issue.orderId, issueId: issue.id, type: "HUMAN_ISSUE_RESOLVED", priority: "NORMAL", message: demoAdmin ? "工单已作路演演示处理，履约核验不受此操作影响" : "订单工单已由人工处理，请查看记录", traceId } });
+    await tx.orderEventV13.create({ data: { orderId: issue.orderId, actorId: input.adminId, eventType: "ISSUE_HUMAN_DECISION", payload: { issueId: issue.id, decision: input.decision, reason, demoOverride: demoAdmin }, traceId, idempotencyKey: input.idempotencyKey } });
+    await recordAdminAction({ adminId: input.adminId, action: "ISSUE_HUMAN_DECISION", targetType: "IssueV13", targetId: issue.id, detail: { decision: input.decision, previousStatus: issue.status, reason, traceId, demoOverride: demoAdmin } }, tx);
     return updated;
   });
 }
