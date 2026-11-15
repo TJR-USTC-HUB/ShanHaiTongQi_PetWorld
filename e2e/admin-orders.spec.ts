@@ -25,7 +25,7 @@ test("后台按 Order ID 只读查询订单与时间线，普通用户不可访�
     await page.getByLabel("用户名").fill(process.env.ADMIN_BOOTSTRAP_USERNAME!);
     await page.getByLabel("密码").fill(process.env.ADMIN_BOOTSTRAP_PASSWORD!);
     await page.getByRole("button", { name: "登录后台" }).click();
-    const orderNavigation = page.getByRole("link", { name: "订单查询" });
+    const orderNavigation = page.getByRole("link", { name: "订单管理" });
     await expect(orderNavigation).toBeVisible({ timeout: 15_000 });
     await orderNavigation.click();
     await expect(page.getByRole("heading", { name: "订单查询" })).toBeVisible();

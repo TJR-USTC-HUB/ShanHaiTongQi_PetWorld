@@ -97,7 +97,7 @@ export async function getCurrentAdmin(): Promise<AdminIdentity | null> {
 export async function requireAdmin(allowed?: AdminRole[]): Promise<AdminIdentity> {
   const admin = await getCurrentAdmin();
   if (!admin) throw new AdminAuthError("UNAUTHORIZED", "请先登录人工后台", 401);
-  if (allowed && !allowed.includes(admin.role)) throw new AdminAuthError("FORBIDDEN", "当前管理员无此权限", 403);
+  if (allowed && admin.role !== AdminRole.SUPER && !allowed.includes(admin.role)) throw new AdminAuthError("FORBIDDEN", "当前管理员无此权限", 403);
   return admin;
 }
 

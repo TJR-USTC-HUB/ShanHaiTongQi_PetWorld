@@ -26,9 +26,16 @@ test("用户会话不能进入独立人工后台；管理员可审核并查看�
   await expect(page).toHaveURL(/\/admin\/reviews$/);
   await expect(page.getByRole("heading", { name: "注册审核", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "售后投诉" })).toBeVisible();
-  await page.getByRole("link", { name: "岗位看板" }).click();
-  await expect(page.getByRole("heading", { name: "岗位看板", level: 2 })).toBeVisible();
-  await expect(page.getByText("工具调用", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "运营总览" }).click();
+  await expect(page.getByRole("heading", { name: "运营总览" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "近 7 日新增订单" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("link", { name: /待审核申请/ })).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "experiments/admin-dashboard-390.png" });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.screenshot({ path: "experiments/admin-dashboard-1440.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
 
   await page.goto(`/admin/reviews/${encodeURIComponent(applicationId)}`);
   await expect(page.getByRole("heading", { name: "注册审核详情" })).toBeVisible();
