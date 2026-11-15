@@ -1,10 +1,11 @@
 "use client";
 
+import { serviceDistricts } from "@/lib/contracts/service-address";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CandidateSelector } from "@/components/providers/ServiceDirectory";
 import { Button, Card, StatusCard } from "@/components/ui";
 
-type Details = { serviceType?: "CAT_HOME_VISIT"; vaccinationStatus?: string; waterType?: string; suppliesLocation?: string; emergencyPlan?: string; cancellationTerms?: string; foodBrand?: string; feedingAmountG?: number; preferredStart?: string; preferredEnd?: string; durationMinutes?: number; district?: string; budgetCents?: number };
+type Details = { serviceType?: "PET_HOME_VISIT" | "CAT_HOME_VISIT"; vaccinationStatus?: string; waterType?: string; suppliesLocation?: string; emergencyPlan?: string; cancellationTerms?: string; foodBrand?: string; feedingAmountG?: number; preferredStart?: string; preferredEnd?: string; durationMinutes?: number; district?: string; budgetCents?: number };
 type PlanTask = { code: string; title: string; instruction?: string; evidenceRequirements?: string[]; requiredEvidence?: string[]; verificationQuestions?: Array<{ id: string; prompt: string; options?: string[] }> };
 export type ContractReviewData = {
   details: Details; budgetCents: number | null; quoteCents: number | null; providerId: string | null;
@@ -80,11 +81,11 @@ export function ContractReview({ id, status, role, review, refresh }: { id: stri
       {fields.map(([key, label]) => <label className="form-label" key={key}>{label}<textarea aria-label={label} className="ui-input" rows={2} value={details[key] ?? ""} onChange={(event) => { dirtyFields.current.add(key); setDetails((old) => ({ ...old, [key]: event.target.value })); }} /></label>)}
       <label className="form-label">每次喂食量（克，可选）<input aria-label="每次喂食量（克，可选）" className="ui-input" type="number" min="0.01" step="any" value={amount} onChange={(event) => { dirtyFields.current.add("feedingAmountG"); setAmount(event.target.value); }} /></label>
       <p className="muted">已有的服务类型、时间、区域和预算会沿用；需要补充或修改时填写以下项目。</p>
-      <label className="form-label">服务类型<select aria-label="服务类型" className="ui-input" value={details.serviceType ?? ""} onChange={(event) => { dirtyFields.current.add("serviceType"); setDetails((old) => ({ ...old, serviceType: event.target.value === "CAT_HOME_VISIT" ? "CAT_HOME_VISIT" : undefined })); }}><option value="">请选择服务类型</option><option value="CAT_HOME_VISIT">猫咪上门基础照护</option></select></label>
+      <label className="form-label">服务类型<select aria-label="服务类型" className="ui-input" value={details.serviceType ?? ""} onChange={(event) => { dirtyFields.current.add("serviceType"); setDetails((old) => ({ ...old, serviceType: event.target.value === "PET_HOME_VISIT" || event.target.value === "CAT_HOME_VISIT" ? event.target.value : undefined })); }}><option value="">请选择服务类型</option><option value="PET_HOME_VISIT">宠物上门基础照护</option><option value="CAT_HOME_VISIT">猫咪上门基础照护</option></select></label>
       <label className="form-label">服务开始时间<input aria-label="服务开始时间" className="ui-input" type="datetime-local" value={details.preferredStart ? new Date(new Date(details.preferredStart).getTime() - new Date(details.preferredStart).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ""} onChange={(event) => { dirtyFields.current.add("preferredStart"); setDetails((old) => ({ ...old, preferredStart: event.target.value ? new Date(event.target.value).toISOString() : undefined })); }} /></label>
       <label className="form-label">服务结束时间<input aria-label="服务结束时间" className="ui-input" type="datetime-local" value={details.preferredEnd ? new Date(new Date(details.preferredEnd).getTime() - new Date(details.preferredEnd).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : ""} onChange={(event) => { dirtyFields.current.add("preferredEnd"); setDetails((old) => ({ ...old, preferredEnd: event.target.value ? new Date(event.target.value).toISOString() : undefined })); }} /></label>
       <label className="form-label">服务时长（分钟）<input aria-label="服务时长（分钟）" className="ui-input" type="number" min="1" step="1" value={duration} onChange={(event) => { dirtyFields.current.add("durationMinutes"); setDuration(event.target.value); }} /></label>
-      <label className="form-label">服务区域<select aria-label="服务区域" className="ui-input" value={details.district ?? ""} onChange={(event) => { dirtyFields.current.add("district"); setDetails((old) => ({ ...old, district: event.target.value || undefined })); }}><option value="">沿用已有区域</option><option value="海淀区">海淀区</option><option value="朝阳区">朝阳区</option></select></label>
+      <label className="form-label">服务区域<select aria-label="服务区域" className="ui-input" value={details.district ?? ""} onChange={(event) => { dirtyFields.current.add("district"); setDetails((old) => ({ ...old, district: event.target.value || undefined })); }}><option value="">沿用已有区域</option>{serviceDistricts.map((district) => <option key={district} value={district}>{district}</option>)}</select></label>
       <label className="form-label">预算（元）<input aria-label="预算（元）" className="ui-input" type="number" min="0" step="0.01" value={budget} onChange={(event) => { dirtyFields.current.add("budgetCents"); setBudget(event.target.value); }} /></label>
       <Button type="submit" disabled={busy}>保存资料并生成方案</Button>
       </fieldset>

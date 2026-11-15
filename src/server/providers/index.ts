@@ -17,7 +17,7 @@ export class ProviderError extends Error {
 
 function arrayHas(value: string[] | undefined, item: string | undefined) { return !item || Boolean(value?.includes(item)); }
 function normalizeServiceTypes(value: string[] | undefined) {
-  const normalized = (value ?? []).map((item) => item === "home_feeding" || item === "boarding" ? "CAT_HOME_VISIT" : item);
+  const normalized = (value ?? []).map((item) => item === "home_feeding" || item === "boarding" || item === "CAT_HOME_VISIT" ? "PET_HOME_VISIT" : item);
   return [...new Set(normalized)];
 }
 
@@ -43,14 +43,14 @@ function toCard(profile: { id: string; type: ProviderType; serviceTypes: string[
 /** Directory visibility is intentionally stricter than an admin list: approved and listed only. */
 export async function listListedProviders(filters: ProviderMarketFilters = {}): Promise<ProviderCard[]> {
   const profiles = await prisma.providerProfile.findMany({ where: { status: ProviderStatus.approved, isListed: true, ...(filters.type ? { type: filters.type } : {}) }, orderBy: [{ isExample: "desc" }, { createdAt: "asc" }] });
-  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), filters.serviceType === "home_feeding" || filters.serviceType === "boarding" ? "CAT_HOME_VISIT" : filters.serviceType) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
+  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), normalizeServiceTypes(filters.serviceType ? [filters.serviceType] : undefined)[0]) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
 }
 
 /** F4 uses this function for matching; unbound example merchants are not bookable matches. */
 export async function listBookableProviders(filters: ProviderMarketFilters = {}): Promise<ProviderCard[]> {
   if (filters.status && filters.status !== ProviderStatus.approved) return [];
   const profiles = await prisma.providerProfile.findMany({ where: { status: ProviderStatus.approved, isListed: true, userId: { not: null }, ...(filters.type ? { type: filters.type } : {}) }, orderBy: { createdAt: "asc" } });
-  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), filters.serviceType === "home_feeding" || filters.serviceType === "boarding" ? "CAT_HOME_VISIT" : filters.serviceType) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
+  return profiles.filter((profile) => arrayHas(normalizeServiceTypes(profile.serviceTypes), normalizeServiceTypes(filters.serviceType ? [filters.serviceType] : undefined)[0]) && arrayHas(profile.districts, filters.district) && arrayHas(profile.species, filters.species)).map(toCard);
 }
 
 export async function getProviderDetails(id: string) {
@@ -78,7 +78,7 @@ export type ProviderApplicationInput = {
 function sameSubmission(row: Awaited<ReturnType<typeof prisma.providerApplication.findFirst>>, input: ProviderApplicationInput, linkedPublicPetIds: string[]) {
   if (!row) return false;
   const same = (left: unknown, right: unknown) => isDeepStrictEqual(left, right);
-  return same(normalizeServiceTypes(row.serviceTypes), ["CAT_HOME_VISIT"]) && same(row.species, input.species) &&
+  return same(normalizeServiceTypes(row.serviceTypes), ["PET_HOME_VISIT"]) && same(row.species, input.species) &&
     same(row.districts, input.districts) && same(linkedPublicPetIds, input.linkedPublicPetIds) &&
     row.priceText === input.priceText && row.bio === input.bio &&
     (input.originLatitude == null || row.originLatitude === input.originLatitude) &&
@@ -93,7 +93,7 @@ function sameSubmission(row: Awaited<ReturnType<typeof prisma.providerApplicatio
 export async function createProviderApplication(input: ProviderApplicationInput) {
   const ownedPublicPets = await getPublicPetsByIds(input.linkedPublicPetIds, input.applicantId);
   if (ownedPublicPets.length !== input.linkedPublicPetIds.length) throw new ProviderError("FORBIDDEN", "只能关联自己已公开的宠物主页");
-  const serviceTypes = ["CAT_HOME_VISIT"];
+  const serviceTypes = ["PET_HOME_VISIT"];
   if ((input.originLatitude == null) !== (input.originLongitude == null)) throw new ProviderError("CONFLICT", "出发点经纬度需要一并填写");
   if (input.originLatitude != null && (input.originLatitude < -90 || input.originLatitude > 90 ||
     input.originLongitude! < -180 || input.originLongitude! > 180)) throw new ProviderError("CONFLICT", "出发点坐标不合法");

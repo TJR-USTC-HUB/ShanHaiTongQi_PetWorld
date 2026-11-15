@@ -1,4 +1,6 @@
 import { Prisma, OrderStatusV13, OrderSource } from "@prisma/client";
+import { providerCoversService, providerCoversSpecies } from "@/lib/contracts/service-type";
+import { providerServesArea } from "./area";
 import { prisma as defaultPrisma } from "@/server/db";
 
 export class OrderError extends Error {
@@ -91,7 +93,7 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
   const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true, tierPricing: true } });
   return providers
     .filter((provider) => provider.userId !== order.ownerId)
-    .filter((provider) => provider.serviceTypes.includes(order.serviceType) && provider.species.includes(order.pet.species) && (!order.district || provider.districts.includes(order.district)))
+    .filter((provider) => providerCoversService(provider.serviceTypes, order.serviceType) && providerCoversSpecies(provider.species, order.pet.species) && providerServesArea(provider.districts, order))
     .flatMap((provider) => {
       if (provider.latitude === null || provider.longitude === null || provider.serviceRadiusM === null) return [];
       const distanceM = Math.round(haversineDistanceM(location, { latitude: provider.latitude, longitude: provider.longitude }));
@@ -133,7 +135,7 @@ export async function createOrder(input: CreateOrderInput, db: Db = defaultPrism
     requestParsed: input.requestParsed, addressRef: input.addressRef ?? null,
     serviceAddressSnapshot: input.serviceAddressSnapshot, priceCents: input.priceCents ?? null,
     pricingSnapshot: input.pricingSnapshot, providerId: input.providerId ?? null,
-    sourceLockedAt: new Date(), status: "DRAFT",
+    sourceLockedAt: new Date(), status: "DRAFT", serviceType: "PET_HOME_VISIT",
   } });
 }
 
@@ -144,8 +146,12 @@ function contractTasks(content: unknown) {
     if (!task || typeof task !== "object" || Array.isArray(task)) return [];
     const item = task as Record<string, unknown>;
     if (typeof item.code !== "string" || typeof item.title !== "string" || typeof item.instruction !== "string") return [];
+    const subject = item.subject && typeof item.subject === "object" && !Array.isArray(item.subject) ? item.subject as Record<string, unknown> : undefined;
     return [{
       code: item.code,
+      // 多只宠物的订单里，同一代码的任务每只宠物一条，靠宠物 id 区分
+      subjectKey: typeof subject?.petId === "string" ? subject.petId : "",
+      subjectName: typeof subject?.name === "string" ? subject.name : null,
       title: item.title,
       instruction: item.instruction,
       sequenceNo,
@@ -165,7 +171,7 @@ async function createVisitAndTasksInTransaction(tx: Prisma.TransactionClient, in
   const visit = await tx.visitV13.create({ data: { orderId: input.orderId, sitterId: input.sitterId } });
   const taskInputs = contractTasks(input.contractContent);
   if (taskInputs.length === 0) throw new OrderError("CONFLICT", "已确认协议没有可执行任务");
-  const tasks = await Promise.all(taskInputs.map((task) => tx.taskV13.create({ data: { orderId: input.orderId, visitId: visit.id, contractVersion: input.contractVersion, code: task.code, sequenceNo: task.sequenceNo, title: task.title, instruction: task.instruction, requiredEvidence: task.requiredEvidence as Prisma.InputJsonValue, verificationQuestions: task.verificationQuestions as Prisma.InputJsonValue } })));
+  const tasks = await Promise.all(taskInputs.map((task) => tx.taskV13.create({ data: { orderId: input.orderId, visitId: visit.id, contractVersion: input.contractVersion, code: task.code, subjectKey: task.subjectKey, subjectName: task.subjectName, sequenceNo: task.sequenceNo, title: task.title, instruction: task.instruction, requiredEvidence: task.requiredEvidence as Prisma.InputJsonValue, verificationQuestions: task.verificationQuestions as Prisma.InputJsonValue } })));
   await tx.orderEventV13.create({ data: { orderId: input.orderId, eventType: "TASKS_GENERATED", actorId: input.actorId, payload: { visitId: visit.id, taskIds: tasks.map((task) => task.id), contractVersion: input.contractVersion }, traceId: `tr_${crypto.randomUUID()}`, idempotencyKey: `${input.idempotencyKey}:tasks` } });
   return { visit, tasks };
 }

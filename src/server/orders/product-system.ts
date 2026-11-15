@@ -1,11 +1,15 @@
 import { Prisma, OrderSource, OrderStatusV13 } from "@prisma/client";
 import { z } from "zod";
+import { providerCoversService, providerCoversSpecies } from "@/lib/contracts/service-type";
+import { areaCentre } from "@/lib/regions";
+import { providerServesArea } from "./area";
+import { getOrderPayment } from "./wallet";
 import { conversationStateSchema, parsedRequestSchema, type ConversationState } from "@/lib/contracts";
 import { contractConsentSchema, contractReviewDetailsSchema, type ContractConsent, type ContractReviewDetails } from "@/lib/contracts/contract-review";
 import { generateCareContract } from "@/server/ai/care-contract";
 import { sanitizeConversationText } from "@/server/ai/conversation-extractor";
 import { prisma as defaultPrisma } from "@/server/db";
-import { addressIdFromReference, addressReference, districtCentres, markServiceAddressUsed, readOwnedServiceAddress } from "@/server/addresses";
+import { addressIdFromReference, addressReference, markServiceAddressUsed, readOwnedServiceAddress } from "@/server/addresses";
 import { assertCurrentConsent, buildProductContractInput, contractReview, fingerprint, makeConsentPayload, readReviewOrder, reviewDetails, reviewInputFingerprint } from "./contract-review";
 import {
   acceptOrderByProvider, calculateDistanceTierQuote, providerPriceTiers, createCareContractVersion,
@@ -55,10 +59,11 @@ function requestFromState(state: ConversationState) {
   return parsedRequestSchema.parse({ requestId: `conversation:${state.conversationId}`, known, missingRequired: state.requestDraft.missingRequired, ownerQuestions: state.requestDraft.ownerQuestions, sourceSpans });
 }
 
-function missingForOrder(request: ReturnType<typeof requestFromState>) {
+/** hasLocation：已经从所选地址拿到坐标时，区名不要求在已收录列表里（支持全国、全球各地）。 */
+function missingForOrder(request: ReturnType<typeof requestFromState>, hasLocation = false) {
   const known = request.known as Record<string, unknown>;
   const missing = ["serviceType", "petId", "preferredStart", "budgetCents"].filter((field) => known[field] === undefined);
-  if (typeof known.district !== "string" || !Object.hasOwn(districtCentres, known.district)) missing.push("district");
+  if (typeof known.district !== "string" || (!hasLocation && !areaCentre(known.district))) missing.push("district");
   return missing;
 }
 
@@ -68,7 +73,7 @@ const requestCoreFields = ["serviceType", "preferredStart", "preferredEnd", "dur
  * contact routes and supplies positions remain in the order review store. */
 async function syncBoundConversationCore(tx: Prisma.TransactionClient, orderId: string, ownerId: string, details: ContractReviewDetails) {
   const updates: Record<string, unknown> = Object.fromEntries(requestCoreFields.filter((field) => details[field] !== undefined).map((field) => [field, details[field]]));
-  if (details.district && Object.hasOwn(districtCentres, details.district)) {
+  if (details.district && areaCentre(details.district)) {
     const order = await tx.order.findUnique({ where: { id: orderId }, select: { addressRef: true, district: true } });
     if (!addressIdFromReference(order?.addressRef)) updates.serviceAddressRef = `preset:${details.district}`;
     else if (order?.district !== details.district) throw new OrderError("CONFLICT", "服务区域与已选地址不一致，请先确认地址");
@@ -123,10 +128,18 @@ function distanceM(first: { latitude: number; longitude: number }, second: { lat
   return 6_371_000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-function providerOffer(order: { ownerId: string; serviceType: string; district: string | null; pet: { species: string }; pricingSnapshot: Prisma.JsonValue | null; requestParsed: Prisma.JsonValue | null }, provider: ProviderProfileForMatching) {
-  if (!provider.userId || provider.serviceTypes.length && !provider.serviceTypes.includes(order.serviceType)) return null;
-  if (provider.species.length && !provider.species.includes(order.pet.species)) return null;
-  if (order.district && provider.districts.length && !provider.districts.includes(order.district)) return null;
+/** 地址自带的坐标（手机定位或按地区估算）；没有就返回 undefined，由调用方按区名估算。 */
+function addressLocation(address: { latitude: number | null; longitude: number | null } | null | undefined): { latitude: number; longitude: number } | undefined {
+  return address && typeof address.latitude === "number" && typeof address.longitude === "number" ? { latitude: address.latitude, longitude: address.longitude } : undefined;
+}
+function locationModeOf(address: { latitude: number | null; locationSource?: string | null } | null | undefined): string {
+  return address && typeof address.latitude === "number" ? (address.locationSource === "DEVICE" ? "ADDRESS_DEVICE" : "ADDRESS_ESTIMATE") : "DISTRICT_CENTER_ESTIMATE";
+}
+
+function providerOffer(order: { ownerId: string; serviceType: string; district: string | null; serviceAddressSnapshot?: Prisma.JsonValue | null; pet: { species: string }; pricingSnapshot: Prisma.JsonValue | null; requestParsed: Prisma.JsonValue | null }, provider: ProviderProfileForMatching) {
+  if (!provider.userId || provider.serviceTypes.length && !providerCoversService(provider.serviceTypes, order.serviceType)) return null;
+  if (provider.species.length && !providerCoversSpecies(provider.species, order.pet.species)) return null;
+  if (!providerServesArea(provider.districts, order)) return null;
   const location = serviceLocation(order.pricingSnapshot) ?? serviceLocation(order.requestParsed);
   if (!location || provider.latitude === null || provider.longitude === null || provider.serviceRadiusM === null) {
     // Older demo orders can lack coordinates. Keep them discoverable after
@@ -161,7 +174,7 @@ export async function listProviderTaskOffers(providerUserId: string, db: Db = de
       ],
     },
     orderBy: { updatedAt: "asc" },
-    select: { id: true, ownerId: true, status: true, updatedAt: true, providerId: true, priceCents: true, district: true, serviceType: true, pricingSnapshot: true, requestParsed: true, pet: { select: { name: true, species: true } } },
+    select: { id: true, ownerId: true, status: true, updatedAt: true, providerId: true, priceCents: true, district: true, serviceAddressSnapshot: true, serviceType: true, pricingSnapshot: true, requestParsed: true, pet: { select: { name: true, species: true } } },
   });
   const withOffer = orders.flatMap((order) => {
     const offer = providerOffer(order, profile);
@@ -199,25 +212,34 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
     const pet = await tx.pet.findUnique({ where: { id: petId }, select: { id: true, ownerId: true } });
     if (!pet || pet.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只能为自己的宠物建单");
     if (existing && existing.petId !== petId) throw new OrderError("CONFLICT", "本次需求已绑定另一只宠物，请重新确认服务对象");
+    // 一次发布多只宠物：全部必须是这位主人的；主宠物排第一
+    const requestedPetIds = Array.isArray((request.known as Record<string, unknown>).petIds) ? ((request.known as Record<string, unknown>).petIds as string[]) : [];
+    const allPetIds = requestedPetIds.length ? [...new Set([petId, ...requestedPetIds])] : [];
+    if (allPetIds.length) {
+      const owned = await tx.pet.count({ where: { id: { in: allPetIds }, ownerId } });
+      if (owned !== allPetIds.length) throw new OrderError("FORBIDDEN", "只能为自己的宠物建单");
+    }
     // A retry after plan review returns the saved order. It must not replace
     // a protocol's input or create another order from the same session.
     if (existing && !["DRAFT", "NEEDS_INFO"].includes(existing.status)) return { order: existing, missingRequired: [] };
     const selectedAddressId = addressIdFromReference(request.known.serviceAddressRef);
     const selectedAddress = selectedAddressId ? await readOwnedServiceAddress(ownerId, selectedAddressId, tx) : null;
     const district = selectedAddress?.district ?? request.known.district;
-    const serviceLocation = district && Object.hasOwn(districtCentres, district) ? districtCentres[district as keyof typeof districtCentres] : undefined;
-    const known = { ...request.known, petId };
+    const serviceLocation = addressLocation(selectedAddress) ?? (district ? areaCentre(district) : undefined);
+    const locationMode = locationModeOf(selectedAddress);
+    const known = { ...request.known, petId, ...(allPetIds.length >= 2 ? { petIds: allPetIds } : {}) };
+    if (allPetIds.length < 2) delete (known as Record<string, unknown>).petIds;
     if (selectedAddress) known.district = selectedAddress.district;
-    const missing = missingForOrder({ ...request, known });
+    const missing = missingForOrder({ ...request, known }, Boolean(serviceLocation));
     const snapshot = parsedRequestSchema.parse({ ...request, known, missingRequired: missing });
-    const pricingSnapshot: Record<string, unknown> = { ...record(existing?.pricingSnapshot), ...(serviceLocation ? { serviceLocation, locationMode: "DISTRICT_CENTER_ESTIMATE" } : {}) };
+    const pricingSnapshot: Record<string, unknown> = { ...record(existing?.pricingSnapshot), ...(serviceLocation ? { serviceLocation, locationMode } : {}) };
     // Completing a request invalidates its old derived quote, not the care
     // details and provenance the owner has already saved through the form.
     delete pricingSnapshot.quoteCents;
     delete pricingSnapshot.distanceM;
     delete pricingSnapshot.tierMaxDistanceM;
     if (!serviceLocation) delete pricingSnapshot.serviceLocation;
-    const addressSnapshot = selectedAddress ? { label: selectedAddress.label, city: selectedAddress.city, district: selectedAddress.district, detail: selectedAddress.detail } : null;
+    const addressSnapshot = selectedAddress ? { label: selectedAddress.label, country: selectedAddress.country, province: selectedAddress.province, city: selectedAddress.city, district: selectedAddress.district, detail: selectedAddress.detail } : null;
     const orderInput = { district: district ?? null, addressRef: request.known.serviceAddressRef ?? null, serviceAddressSnapshot: addressSnapshot ? addressSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, requestRaw: JSON.stringify(snapshot), requestParsed: snapshot as Prisma.InputJsonValue, pricingSnapshot: Object.keys(pricingSnapshot).length ? pricingSnapshot as Prisma.InputJsonValue : Prisma.JsonNull, priceCents: null };
     let order;
     if (existing) {
@@ -227,7 +249,7 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
         await appendOrderEvent({ orderId: order.id, actorId: ownerId, eventType: "REQUEST_UPDATED", payload: { conversationId: sessionId, revision: state.revision, missingRequired: missing }, idempotencyKey: `conversation-request:${sessionId}:${state.revision}` }, tx);
       } else order = existing;
     } else {
-      order = await createOrder({ ownerId, petId, source: OrderSource.PLATFORM_MATCHED, ...orderInput, district, priceCents: undefined, pricingSnapshot: serviceLocation ? { serviceLocation, locationMode: "DISTRICT_CENTER_ESTIMATE" } : undefined,
+      order = await createOrder({ ownerId, petId, source: OrderSource.PLATFORM_MATCHED, ...orderInput, district, priceCents: undefined, pricingSnapshot: serviceLocation ? { serviceLocation, locationMode } : undefined,
         serviceAddressSnapshot: addressSnapshot ?? undefined }, tx);
       await tx.agentSession.update({ where: { id: sessionId }, data: { orderId: order.id, revision: { increment: 1 } } });
       await appendOrderEvent({ orderId: order.id, actorId: ownerId, eventType: "REQUEST_CONFIRMED", payload: { conversationId: sessionId, revision: state.revision, missingRequired: missing }, idempotencyKey: `conversation-order:${sessionId}:created` }, tx);
@@ -261,9 +283,10 @@ export async function selectProductOrderAddress(orderId: string, ownerId: string
       { field: "district", text: selected.district, source: "owner_message" }];
     const parsed = parsedRequestSchema.parse({ ...raw, requestId: order.requestId ?? `order:${orderId}`, known,
       sourceSpans, missingRequired: [], ownerQuestions: [] });
-    const missing = missingForOrder(parsed);
+    const selectedLocation = addressLocation(selected) ?? areaCentre(selected.district) ?? areaCentre(selected.city);
+    const missing = missingForOrder(parsed, Boolean(selectedLocation));
     const request = parsedRequestSchema.parse({ ...parsed, missingRequired: missing });
-    const pricing: Record<string, unknown> = { ...record(order.pricingSnapshot), serviceLocation: districtCentres[selected.district as keyof typeof districtCentres], locationMode: "DISTRICT_CENTER_ESTIMATE" };
+    const pricing: Record<string, unknown> = { ...record(order.pricingSnapshot), ...(selectedLocation ? { serviceLocation: selectedLocation } : {}), locationMode: locationModeOf(selected) };
     delete pricing.quoteCents; delete pricing.distanceM; delete pricing.tierMaxDistanceM;
     await tx.order.update({ where: { id: orderId }, data: { addressRef: reference, serviceAddressSnapshot: addressSnapshot,
       district: selected.district, requestRaw: JSON.stringify(request), requestParsed: request as Prisma.InputJsonValue,
@@ -341,7 +364,7 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
           return parsed.success ? [parsed.data] : [];
         })
         : [],
-      evidences: task.evidences.map((evidence) => ({ id: evidence.id, evidenceRole: evidence.evidenceRole, sourceState: evidence.sourceState, duplicateFlag: evidence.duplicateFlag, receivedAt: evidence.receivedAt })),
+      evidences: task.evidences.map((evidence) => ({ id: evidence.id, evidenceRole: evidence.evidenceRole, sourceState: evidence.sourceState, duplicateFlag: evidence.duplicateFlag, receivedAt: evidence.receivedAt, capturedAt: evidence.capturedAt, capturedAtSource: evidence.capturedAtSource })),
       verifications: task.verifications.map((verification) => ({ id: verification.id, version: verification.version, fulfillmentState: verification.fulfillmentState, reason: verification.reason, ruleFindings: verification.ruleFindings, createdAt: verification.createdAt })),
       issues: task.issues.map((issue) => ({ id: issue.id, type: issue.type, status: issue.status, reason: issue.reason, resubmissionCount: issue.resubmissionCount })),
     })),
@@ -350,7 +373,8 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
   const serviceAddress = typeof addressData.detail === "string" && typeof addressData.district === "string"
     ? { label: String(addressData.label ?? "服务地址"), city: String(addressData.city ?? "北京市"), district: addressData.district, detail: addressData.detail }
     : null;
-  return { ...order, viewerRole: isOwner ? "owner" as const : "provider" as const,
+  const payment = isOwner ? await getOrderPayment(order.id, db) : undefined;
+  return { ...order, ...(payment ? { payment } : {}), viewerRole: isOwner ? "owner" as const : "provider" as const,
     pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species },
     requestRaw: isOwner ? order.requestRaw : null, requestParsed: isOwner ? order.requestParsed : null,
     addressRef: isOwner || providerHasAccepted ? order.addressRef : null,
@@ -478,7 +502,7 @@ export async function updateProductContractDetails(orderId: string, ownerId: str
     const parsed = parsedRequestSchema.parse({ ...existingRequest, requestId: order.requestId ?? `order:${order.id}`, known, sourceSpans, missingRequired: [], ownerQuestions: [] });
     const missing = missingForOrder(parsed);
     const district = typeof known.district === "string" ? known.district : undefined;
-    const location = district && Object.hasOwn(districtCentres, district) ? districtCentres[district as keyof typeof districtCentres] : undefined;
+    const location = district ? areaCentre(district) : undefined;
     const snapshot: Record<string, unknown> = { ...record(order.pricingSnapshot), contractReview: { details: merged }, ...(location ? { serviceLocation: location } : {}) };
     delete snapshot.quoteCents;
     delete snapshot.distanceM;
@@ -573,6 +597,6 @@ export async function createMerchantOrder(input: { merchantUserId: string; owner
   if (input.merchantUserId === input.ownerId) throw new OrderError("FORBIDDEN", "商家不能代替宠主成为自有单的责任主体");
   const provider = await db.providerProfile.findFirst({ where: { id: input.providerId, userId: input.merchantUserId, type: "business", status: "approved", isListed: true }, select: { id: true } });
   if (!provider) throw new OrderError("FORBIDDEN", "只有绑定商家账号可以创建自有单");
-  const districtCentre = input.district === "海淀区" ? { latitude: 39.983, longitude: 116.307 } : input.district === "朝阳区" ? { latitude: 39.93, longitude: 116.45 } : undefined;
+  const districtCentre = input.district ? areaCentre(input.district) : undefined;
   return createOrder({ ownerId: input.ownerId, petId: input.petId, providerId: input.providerId, district: input.district, requestRaw: input.requestRaw, requestParsed: input.requestParsed, pricingSnapshot: districtCentre ? { serviceLocation: districtCentre } : undefined, source: OrderSource.MERCHANT_OWNED }, db);
 }

@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { normalizeSpecies } from "@/lib/contracts/service-type";
 import {
   conversationContextSchema,
   conversationStateSchema,
@@ -13,7 +14,8 @@ import {
   type ParsedRequest,
 } from "@/lib/contracts";
 import { prisma as defaultPrisma } from "@/server/db";
-import { addressIdFromReference, readOwnedServiceAddress, districtCentres } from "@/server/addresses";
+import { addressIdFromReference, readOwnedServiceAddress } from "@/server/addresses";
+import { areaCentre } from "@/lib/regions";
 import { suggestPetProfileUpdate } from "./profile-update";
 import type { LlmAdapter } from "@/server/ai/llm";
 
@@ -112,18 +114,12 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
   }
 
   /**
-   * Conversations are owner-scoped. The assistant page must reopen the same
-   * owner conversation instead of creating one for each pet or each mount.
-   * Prefer an unbound conversation because order-bound sessions are retained
-   * for the order timeline; fall back to the most recently updated session
-   * when an owner has no unbound session yet.
+   * 当前会话 = 最近更新的、没有归档的会话。主人付款后会话归档（phase = ARCHIVED）进入历史，
+   * 之后没有进行中的会话，下一个需求会开启新的会话。
    */
   async readLatestConversation(ownerId: string): Promise<ConversationState | null> {
     const row = await this.db.agentSession.findFirst({
-      where: { ownerId, orderId: null },
-      orderBy: { updatedAt: "desc" },
-    }) ?? await this.db.agentSession.findFirst({
-      where: { ownerId },
+      where: { ownerId, phase: { not: "ARCHIVED" } },
       orderBy: { updatedAt: "desc" },
     });
     return row ? this.refreshPetContext(asState(row)) : null;
@@ -271,7 +267,7 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     if (!request || request.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权读取该需求");
     const session = await this.db.agentSession.findFirst({ where: { ownerId: actorId, order: { is: { requestId } } }, orderBy: { updatedAt: "desc" } });
     const context = conversationContextSchema.parse({ referenceTime: new Date().toISOString(), known: {
-      serviceType: request.type === "home_feeding" ? "CAT_HOME_VISIT" : undefined,
+      serviceType: request.type === "home_feeding" ? "PET_HOME_VISIT" : undefined,
       petId: request.petId,
       district: request.district,
       preferredStart: request.startAt.toISOString(),
@@ -305,7 +301,7 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     if (addressId) {
       const address = await readOwnedServiceAddress(input.actorId, addressId, this.db);
       if (address.district !== input.district) throw new ConversationPersistenceError("INVALID_INPUT", "服务地址所在区域不一致");
-    } else if (!input.district || input.serviceAddressRef !== `preset:${input.district}` || !Object.hasOwn(districtCentres, input.district)) {
+    } else if (!input.district || input.serviceAddressRef !== `preset:${input.district}` || !areaCentre(input.district)) {
       throw new ConversationPersistenceError("INVALID_INPUT", "请选择已保存的服务地址");
     }
     if (current.orderId) {
@@ -383,10 +379,16 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       if (row.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权确认该草稿");
       const state = asState(row);
       const draft = state.petDrafts.find((item) => item.draftId === input.draftId);
-      if (!draft || draft.revision !== input.draftRevision || !draft.fields.name || !["猫", "猫咪"].includes(draft.fields.species ?? "")) throw new ConversationPersistenceError("INVALID_INPUT", "宠物草稿尚未达到确认条件");
+      if (!draft || draft.revision !== input.draftRevision || !normalizeSpecies(draft.fields.species)) throw new ConversationPersistenceError("INVALID_INPUT", "宠物草稿尚未达到确认条件");
       if (draft.confirmedPetId) return { petId: draft.confirmedPetId };
+      const species = normalizeSpecies(draft.fields.species)!;
+      // 名字不是必填项：没取名时按“毛色+种类”自动称呼（如“黑色狗”），重名加序号，保证任务标题能区分每只宠物
+      if (!draft.fields.name?.trim()) {
+        const base = draft.fields.color?.trim() ? `${draft.fields.color.trim()}${species}` : `${species}宝宝`;
+        const same = await tx.pet.count({ where: { ownerId: actorId, name: { startsWith: base } } });
+        draft.fields.name = same ? `${base}${same + 1}` : base;
+      }
       const slug = `${draft.fields.name}-${randomUUID().slice(0, 8)}`;
-      const species = draft.fields.species!;
       const pet = await tx.pet.create({ data: { ownerId: actorId, slug, name: draft.fields.name, species, birthApprox: draft.fields.birthApprox ?? null,
         profile: petProfileFieldsSchema.parse(draft.fields) as unknown as Prisma.InputJsonValue,
         publicPrefs: { isPublic: false } as Prisma.InputJsonValue,

@@ -32,7 +32,7 @@ type OrderView = {
 type Source = { field?: string; text?: string; source?: string; kind?: string; displayLabel?: string };
 type ConversationState = { conversationId: string; orderId?: string; petDrafts: Array<{ draftId: string; confirmedPetId?: string } & Record<string, unknown>>; requestDraft?: { draftId: string } & Record<string, unknown> };
 type PendingInteraction = { id: string; toolName: string; stage: string; input: Record<string, unknown>; expiresAt: string };
-const labels: Record<string, string> = { name: "名字", species: "种类", color: "毛色", birthApprox: "年龄", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康备注", careNotes: "照护备注", serviceType: "服务类型", petId: "服务宠物", preferredStart: "开始时间", preferredEnd: "结束时间", district: "服务区域", serviceAddressRef: "服务地点", durationMinutes: "时长（分钟）", budgetCents: "预算", feedingAmountG: "喂食量（克）", specialRequirements: "特殊要求", LOCATION_EVENT: "位置记录", IN_APP_IMAGE: "现场照片", FEED_AMOUNT_TEXT: "喂食量文字", BEFORE_IMAGE: "服务前照片", AFTER_IMAGE: "服务后照片", OBSERVATION_TEXT: "观察记录", CHECKOUT_EVENT: "签退记录", FINAL_CHECKLIST: "终检清单", CAT_HOME_VISIT: "猫咪上门基础照护", owner_message: "主人原话", USER_MESSAGE: "主人原话", pet_profile: "宠物档案", provider_offer: "服务方报价", request: "照护需求", service_history: "服务历史", general_guidance: "通用指引" };
+const labels: Record<string, string> = { name: "名字", species: "种类", color: "毛色", birthApprox: "年龄", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康备注", careNotes: "照护备注", serviceType: "服务类型", petId: "服务宠物", preferredStart: "开始时间", preferredEnd: "结束时间", district: "服务区域", serviceAddressRef: "服务地点", durationMinutes: "时长（分钟）", budgetCents: "预算", feedingAmountG: "喂食量（克）", specialRequirements: "特殊要求", LOCATION_EVENT: "位置记录", IN_APP_IMAGE: "现场照片", FEED_AMOUNT_TEXT: "喂食量文字", BEFORE_IMAGE: "服务前照片", AFTER_IMAGE: "服务后照片", OBSERVATION_TEXT: "观察记录", CHECKOUT_EVENT: "签退记录", FINAL_CHECKLIST: "终检清单", CAT_HOME_VISIT: "猫咪上门基础照护", PET_HOME_VISIT: "宠物上门基础照护", owner_message: "主人原话", USER_MESSAGE: "主人原话", pet_profile: "宠物档案", provider_offer: "服务方报价", request: "照护需求", service_history: "服务历史", general_guidance: "通用指引" };
 function missingFields(data: Record<string, unknown>): string[] {
   return Array.isArray(data.missingRequired) ? data.missingRequired.filter((value): value is string => typeof value === "string") : [];
 }
@@ -174,7 +174,8 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
       setCards((current) => [...current.filter((item) => !result.cards.some((card) => card.id === item.id || (card.kind === "REQUEST_CONFIRM" && item.kind === "REQUEST_CONFIRM"))), ...result.cards]);
       if (textRef.current.trim() === message) setText("");
       setPending(undefined);
-      setProgressSteps((current) => current.includes("已完成") ? current : [...current, "已完成"]);
+      // 处理完成后不保留“思维链”：直接展示结果，用户发现问题可以继续补充。
+      setProgressSteps([]);
     } catch (reason) {
       setPending(attempt); setError(reason instanceof Error ? reason.message : "消息没有送达");
       setProgressSteps((current) => current.includes("处理未完成") ? current : [...current, "处理未完成"]);
@@ -265,14 +266,15 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
   const ratedService = Boolean(order?.eventsV13.some((event) => event.eventType === "SERVICE_RATED"));
   const stars = (kind: "plan" | "service", rated: boolean) => <div className="rating-row" aria-label={kind === "plan" ? "规划评分" : "服务评分"}>{[1, 2, 3, 4, 5].map((score) => <button className="rating-star" key={score} disabled={busy || rated} onClick={() => void rateOrder(kind, score)} aria-label={`${score} 分`}>{rated ? "★" : "☆"}</button>)}</div>;
   const previousContract = activeContract && order?.contracts.find((contract) => contract.version === activeContract.version - 1);
-  const previousCodes = new Set((previousContract?.content.tasks ?? []).map((task) => task.code));
+  const taskKey = (task: { code: string; subject?: { petId: string } }) => `${task.code}:${task.subject?.petId ?? ""}`;
+  const previousCodes = new Set((previousContract?.content.tasks ?? []).map(taskKey));
   const planCard = order && order.status !== "NEEDS_INFO" && activeContract ? <Card>
     <div className="section-heading"><h2>照护方案 v{activeContract.version}</h2><span className="tag tag-soft">{activeContract.approvalStatus === "ACTIVE" ? "双方已确认" : activeContract.approvalStatus === "OWNER_CONFIRMED" ? "等待服务方确认" : "草案"}</span></div>
     <p className="muted">{activeContract.approvalStatus === "ACTIVE" ? "双方已确认，方案已生效。" : "以下内容由 AI 整理，双方确认前不会用于执行。"}</p>
     <div className="stack" style={{ marginTop: 12 }}>{(activeContract.content.tasks ?? []).map((task) => {
       const personalized = (task.sources ?? []).some((source) => source.kind && source.kind !== "general_guidance");
-      const added = Boolean(previousContract && !previousCodes.has(task.code));
-      return <div className={`action-card${personalized || added ? " contract-highlight" : ""}`} key={task.code}>
+      const added = Boolean(previousContract && !previousCodes.has(taskKey(task)));
+      return <div className={`action-card${personalized || added ? " contract-highlight" : ""}`} key={taskKey(task)}>
         <strong>{task.title}{added ? " · 本次新增" : personalized ? " · 个性化" : ""}</strong>
         <span>{task.instruction ?? "按主人确认的安排执行"}</span>
         {Boolean(task.evidenceRequirements?.length) && <span>必需证据：{display(task.evidenceRequirements)}</span>}

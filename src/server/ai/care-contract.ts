@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
-  careContractInputSchema, careContractResultSchema, personalizedCareContractSchema,
+  careContractInputSchema, careContractResultSchema, isHomeVisitService, normalizeSpecies, speciesKind, type SpeciesKind, personalizedCareContractSchema,
   type CareContractInput, type CareContractResult, type CareTaskCode, type ContractEvidence, type ContractSource, type PersonalizedCareContract,
 } from "@/lib/contracts";
 import {
@@ -20,6 +20,17 @@ const templates: Array<{ code: CareTaskCode; title: string; instruction: string;
   { code: "OBSERVE", title: "观察并记录", instruction: "填写实际看到的宠物状态；发现受伤、失联或事故立即联系主人并转人工，不作疾病诊断或用药建议。", evidence: ["OBSERVATION_TEXT"], roles: [] },
   { code: "CHECKOUT", title: "终检并签退", instruction: "完成终检清单，记录定位与签退时间；未解决异常交人工处理。", evidence: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"], roles: [] },
 ];
+type TaskOverride = { title: string; instruction: string };
+/** 按物种调整的任务模板：猫狗以外的宠物由同一套证据框架生成，不再被整体拒绝。 */
+const speciesProfiles: Record<SpeciesKind, { foodSubject: string; colorWord: string; litter: TaskOverride | null; water?: TaskOverride }> = {
+  cat: { foodSubject: "盛好猫粮的猫碗", colorWord: "毛色", litter: { title: "清理猫砂", instruction: "按约定清理猫砂，分别记录前后情况。" } },
+  dog: { foodSubject: "盛好狗粮的食盆", colorWord: "毛色", litter: null },
+  bird: { foodSubject: "盛好饲料的食罐", colorWord: "羽色", litter: { title: "清理笼底粪盘", instruction: "按约定清理笼底粪盘并更换垫纸，分别记录前后情况；不强行抓握或放飞。" } },
+  fish: { foodSubject: "投喂后的鱼缸（需能看到饲料与鱼）", colorWord: "体色", litter: null,
+    water: { title: "检查水质并换水", instruction: "按约定记录水温与水质情况，并按主人确认的比例换水，分别记录前后情况；不自行投放药剂或水质调节剂。" } },
+  small: { foodSubject: "盛好食物的食盆", colorWord: "毛色", litter: { title: "清理笼具垫料", instruction: "按约定更换笼具垫料并清理排泄物，分别记录前后情况。" } },
+  other: { foodSubject: "盛好食物的食盆", colorWord: "外观特征", litter: null },
+};
 const medical = /药|剂量|诊断|治疗|处方|注射/;
 const privateText = /\[REDACTED[^\]]*\]/;
 const usable = (text: string | undefined): text is string => Boolean(text?.trim() && !privateText.test(text));
@@ -93,7 +104,7 @@ function templateChecks(task: CareTaskCode, input: CareContractInput, amountG: n
   if (task === "CHECKOUT") return can("LOCATION_CHECK") ? [check("CHECKOUT-LOCATION", "LOCATION_CHECK", { phase: "DEPARTURE", label: "离开" }, "能说明定位是否在约定服务地点附近。", undefined)] : [check("CHECKOUT-NOTE", "TEXT_NOTE", { label: "签退记录" }, "能说明服务者是否提交了签退记录。")];
   if (task === "FEED") {
     const result: CapabilityCheck[] = [];
-    if (can("PHOTO_CAPTURE")) result.push(check("FEED-PHOTO", "PHOTO_CAPTURE", { role: "SINGLE", subject: "盛好猫粮的猫碗" }, "能说明已提交一张与喂食任务对应的照片。"));
+    if (can("PHOTO_CAPTURE")) result.push(check("FEED-PHOTO", "PHOTO_CAPTURE", { role: "SINGLE", subject: speciesProfiles[speciesKind(input.pet.species)].foodSubject }, "能说明已提交一张与喂食任务对应的照片。"));
     if (amountG !== undefined && can("NUMERIC_INPUT")) {
       const sourcePath = input.request.known.feedingAmountG !== undefined ? "request.known.feedingAmountG" : "pet.feeding.amountG";
       result.push(check("FEED-AMOUNT", "NUMERIC_INPUT", { label: "实际投喂克数", unit: "g" }, "能说明填写的投喂量是否与已确认约定值一致。", { op: "eq", value: amountG, source: sourcePath }));
@@ -101,7 +112,8 @@ function templateChecks(task: CareTaskCode, input: CareContractInput, amountG: n
     return result.length ? result : [check("FEED-NOTE", "TEXT_NOTE", { label: "喂食记录" }, "能说明服务者是否提交了喂食记录。")];
   }
   if (task === "WATER" || task === "LITTER") {
-    const title = task === "WATER" ? "换水" : "清理猫砂";
+    const profile = speciesProfiles[speciesKind(input.pet.species)];
+    const title = task === "WATER" ? (profile.water ? "检查水质并换水" : "换水") : (profile.litter?.title ?? "清理猫砂");
     if (can("PHOTO_CAPTURE")) return [
       check(`${task}-BEFORE`, "PHOTO_CAPTURE", { role: "BEFORE", subject: `${title}前的容器` }, "能说明已提交操作前的照片。"),
       check(`${task}-AFTER`, "PHOTO_CAPTURE", { role: "AFTER", subject: `${title}后的容器` }, "能说明已提交操作后的照片。"),
@@ -118,11 +130,11 @@ function photoCount(tasks: Array<{ checks?: CapabilityCheck[] }>): number {
 /** Apply a lower owner burden without removing objective checks. Optional
  * observation photos are dropped first; if necessary an entire before/after
  * pair is replaced with a text record. */
-function applyPhotoLimit(tasks: Array<{ code: CareTaskCode; checks?: CapabilityCheck[]; evidenceRequirements?: ContractEvidence[]; requiredEvidence: Array<"BEFORE" | "AFTER" | "SINGLE"> }>, limit: number): void {
+function applyPhotoLimit(tasks: Array<{ code: CareTaskCode; title?: string; checks?: CapabilityCheck[]; evidenceRequirements?: ContractEvidence[]; requiredEvidence: Array<"BEFORE" | "AFTER" | "SINGLE"> }>, limit: number): void {
   const dropPhotos = (code: CareTaskCode) => {
     const task = tasks.find((item) => item.code === code);
     if (!task || !(task.checks ?? []).some((item) => item.capability === "PHOTO_CAPTURE")) return;
-    task.checks = [check(`${code}-NOTE`, "TEXT_NOTE", { label: `${code === "WATER" ? "换水" : code === "LITTER" ? "清理猫砂" : "记录"}` }, "能说明服务者是否提交了操作记录。")];
+    task.checks = [check(`${code}-NOTE`, "TEXT_NOTE", { label: `${code === "WATER" ? "换水" : code === "LITTER" ? (task.title || "清理猫砂") : "记录"}` }, "能说明服务者是否提交了操作记录。")];
     task.evidenceRequirements = (task.evidenceRequirements ?? []).filter((item) => !/IMAGE/.test(item));
     task.requiredEvidence = task.requiredEvidence.filter((role) => role !== "BEFORE" && role !== "AFTER" && role !== "SINGLE");
   };
@@ -203,7 +215,7 @@ function resolveExpectedValue(sourcePath: string, input: CareContractInput): unk
 
 /** All facts, evidence and actions come from authenticated input and fixed rules.
  * The model can only order the already-approved text fragments, never author actions. */
-export function buildCareContractTemplate(raw: unknown, options: CareContractGenerationOptions = {}): PersonalizedCareContract {
+function buildSingleTemplate(raw: unknown, options: CareContractGenerationOptions = {}): PersonalizedCareContract {
   const input = cleanInput(raw);
   const enabled = new Set(getEnabledCapabilities(options.capabilities).map((item) => item.id));
   const { pet, request, provider } = input;
@@ -222,7 +234,9 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
   }
   for (const field of Object.keys(known)) if (field !== "serviceAddressRef" && !requestSource(field)) problem("UNSOURCED_REQUEST_FIELD", [field], `请确认需求字段 ${field} 的原始来源。`);
   const trusted = <K extends keyof typeof known>(field: K): (typeof known)[K] => requestSource(field) ? known[field] : undefined;
-  if (pet.species !== "猫" && pet.species !== "猫咪" || known.serviceType !== "CAT_HOME_VISIT") problem("UNSUPPORTED_SERVICE", ["serviceType", "species"], "当前仅支持猫咪上门基础照护，请确认服务对象与类型。");
+  const petSpecies = normalizeSpecies(pet.species);
+  const profile = speciesProfiles[speciesKind(pet.species)];
+  if (!petSpecies || !isHomeVisitService(known.serviceType)) problem("UNSUPPORTED_SERVICE", ["serviceType", "species"], "请确认宠物的种类和服务类型（宠物上门基础照护）。");
 
   const start = trusted("preferredStart");
   const duration = trusted("durationMinutes");
@@ -251,7 +265,7 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
 
   const shy = usable(pet.personality) && /怕生|胆小|不亲人/.test(pet.personality) && !/不怕生|不胆小/.test(pet.personality);
   if (shy) {
-    const text = "不强行抱起、追赶或触碰；非侵入取证，避免打扰；若猫躲藏，如实记录躲藏和未能观察的情况。";
+    const text = `怕生，保持距离：不强行抱起、追赶或触碰；非侵入取证，避免打扰；若${petSpecies ?? "宠物"}躲藏，如实记录躲藏和未能观察的情况。`;
     const sources = [petSource("personality", pet.personality!)];
     note("shy", text, sources); prohibitions.push({ id: "shy-no-force", text: "禁止强行抱起、追赶或强迫接触。", sources });
   }
@@ -311,17 +325,19 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
       else omittedTasks.push({ code, sources });
     }
   }
-  const general = source("general_guidance", "V1.3.5.3", "猫咪上门基础照护固定任务与证据模板");
-  const tasks = templates.filter((task) => !omittedTasks.some((omitted) => omitted.code === task.code)).map((task) => ({
+  const general = source("general_guidance", "V1.3.5.3", petSpecies === "猫" ? "猫咪上门基础照护固定任务与证据模板" : `宠物上门基础照护固定任务与证据模板（${petSpecies ?? "宠物"}）`);
+  const tasks = templates.filter((task) => !(task.code === "LITTER" && !profile.litter) && !omittedTasks.some((omitted) => omitted.code === task.code)).map((base) => {
+    const task = base.code === "LITTER" && profile.litter ? { ...base, ...profile.litter } : base.code === "WATER" && profile.water ? { ...base, ...profile.water } : base;
+    return {
     code: task.code, title: task.title,
-    instruction: task.instruction + (task.code === "FEED" ? (amountConflict ? "投喂量冲突，须先由主人确认。" : `${foodBrand ? `指定品牌：${foodBrand}。` : ""}${amountG !== undefined ? `本次投喂${amountG}g。` : ""}${usable(pet.taboos) ? `主人禁忌：${pet.taboos}。` : ""}`) : "") + (task.code === "OBSERVE" && shy ? "不强行抱起、追赶或触碰，远距离观察，取证不打扰；若猫躲藏则如实记录，未看到的状态不猜测。" : ""),
+    instruction: task.instruction + (task.code === "FEED" ? (amountConflict ? "投喂量冲突，须先由主人确认。" : `${foodBrand ? `指定品牌：${foodBrand}。` : ""}${amountG !== undefined ? `本次投喂${amountG}g。` : ""}${usable(pet.taboos) ? `主人禁忌：${pet.taboos}。` : ""}`) : "") + (task.code === "FEED" && shy ? "怕生：投喂时保持距离，放好食物后退开观察，不强行靠近或抚摸。" : "") + (task.code === "OBSERVE" && shy ? "不强行抱起、追赶或触碰，远距离观察，取证不打扰；若猫躲藏则如实记录，未看到的状态不猜测。" : ""),
     required: true,
     requiredEvidence: enabled.has("PHOTO_CAPTURE") ? [...task.roles] : task.roles.filter((role) => role === "SINGLE" && task.code === "FEED" && enabled.has("PHOTO_CAPTURE")),
     evidenceRequirements: enabled.has("PHOTO_CAPTURE") ? [...task.evidence] : task.evidence.filter((item) => !/IMAGE/.test(item)),
     sources: [general, ...(task.code === "FEED" ? instructions.filter((item) => ["diet", "food-brand", "feed-amount", "taboos"].includes(item.id)).flatMap((item) => item.sources) : []), ...(task.code === "OBSERVE" && shy ? [petSource("personality", pet.personality!)] : [])],
     verificationQuestions: [] as PersonalizedCareContract["tasks"][number]["verificationQuestions"],
     checks: templateChecks(task.code, input, amountG, enabled),
-  }));
+    }; });
   const extraRequests = trusted("specialRequirements") ?? [];
   const appendExtraTask = (code: CareTaskCode, title: string, instruction: string, match: RegExp) => {
     const quote = extraRequests.find((text) => match.test(text));
@@ -342,16 +358,16 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
   }
   applyPhotoLimit(tasks, effectiveLimits(options).photos);
   if ((trusted("specialRequirements") ?? []).some((text) => /不要拍照|不拍照|禁止拍照/.test(text)) && tasks.some((task) => task.evidenceRequirements.some((kind) => /IMAGE/.test(kind)))) problem("EVIDENCE_PREFERENCE_CONFLICT", ["specialRequirements", "evidenceRequirements"], "禁止拍照与必需影像证据有冲突，请主人和服务方确认。");
-  if (!provider || !provider.serviceTypes.includes("CAT_HOME_VISIT")) problem("PROVIDER_SERVICE_SCOPE", ["provider.serviceTypes"], "请确认服务方提供猫咪上门基础照护。");
+  if (!provider || !provider.serviceTypes.some(isHomeVisitService)) problem("PROVIDER_SERVICE_SCOPE", ["provider.serviceTypes"], "请确认服务方提供宠物上门基础照护。");
   for (const task of tasks) if (provider && !provider.taskCodes.includes(task.code) && !["VENTILATE", "PICKUP"].includes(task.code)) problem("PROVIDER_TASK_SCOPE", [task.code, "provider.taskCodes"], `服务方未声明可执行${task.title}，请双方确认。`);
   const observe = tasks.find((task) => task.code === "OBSERVE");
-  if (observe) for (const [field, prompt] of [["catCount", "档案中本次照护的猫有几只？"], ["color", "你看到的照护对象是什么毛色？"], ["breed", "档案中的照护对象是什么品种？"], ["name", "本次照护对象的名字是什么？"]] as const) {
+  if (observe) for (const [field, prompt] of [["catCount", "档案中本次照护的猫有几只？"], ["color", `你看到的照护对象是什么${profile.colorWord}？`], ["breed", "档案中的照护对象是什么品种？"], ["name", "本次照护对象的名字是什么？"]] as const) {
     if (observe.verificationQuestions!.length >= 2) break;
     const answer = pet[field];
     if (typeof answer === "number" && !enabled.has("NUMBER_QUESTION") || typeof answer === "string" && !enabled.has("CHOICE_QUESTION")) continue;
     if (typeof answer === "number" || usable(answer)) observe.verificationQuestions!.push({ id: `verify-${field}`, prompt, kind: typeof answer === "number" ? "number" : "choice", ...(typeof answer === "string" ? { options: [answer, "未能确认"].filter((item, index, values) => values.indexOf(item) === index) } : {}), expectedAnswer: answer, expectedSource: { ...petSource(field, String(answer)), kind: "pet_profile", recordId: pet.petId } });
   }
-  const draft = { orderId: input.order.orderId, version: input.nextVersion, schemaVersion: "1.0", serviceType: "CAT_HOME_VISIT" as const, petId: pet.petId,
+  const draft = { orderId: input.order.orderId, version: input.nextVersion, schemaVersion: "1.0", serviceType: (isHomeVisitService(known.serviceType) ? known.serviceType : "PET_HOME_VISIT") as "PET_HOME_VISIT" | "CAT_HOME_VISIT", petId: pet.petId,
     visitWindow: { start, end }, ...(duration !== undefined ? { durationMinutes: duration } : {}), pricing: { budgetCents, offeredPriceCents, state: "SIMULATED" as const },
     ...(!cancellationConflict && ownerCancellationTerms && providerCancellationTerms && ownerCancellationTerms === providerCancellationTerms ? { cancellationTerms: ownerCancellationTerms } : {}),
     commercialTerms: { ownerCancellationTerms, providerCancellationTerms, ...(usable(provider?.pricingTerms) ? { providerPricingTerms: provider.pricingTerms } : {}) },
@@ -361,14 +377,90 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
   return personalizedCareContractSchema.parse({ ...draft, contentHash: hashCareContract(draft) });
 }
 
+
+const speciesWord = (species: string | undefined) => normalizeSpecies(species) ?? "宠物";
+/** 多只宠物时的任务标题：喂狗1（斑点）、换水1（斑点）、观察2（黑色）… */
+function multiTitle(task: { code: string; title: string }, index: number, pet: { name: string; species?: string }): string {
+  const base = task.code === "FEED" ? `喂${speciesWord(pet.species)}` : task.code === "WATER" ? "换水" : task.code === "OBSERVE" ? "观察" : task.title;
+  return `${base}${index}（${pet.name}）`;
+}
+const petKey = (petId: string) => petId.slice(-8);
+/** 协议里“宠物档案”一栏的要点：确认过的档案原样列出，随协议一起保存 */
+function petFacts(pet: { color?: string; personality?: string; diet?: string; taboos?: string; healthNotes?: string; careNotes?: string }): string[] {
+  const labels: Array<[keyof typeof pet, string]> = [["color", "毛色"], ["personality", "性格"], ["diet", "饮食"], ["taboos", "禁忌"], ["healthNotes", "健康"], ["careNotes", "照护提醒"]];
+  return labels.flatMap(([key, label]) => (pet[key]?.trim() ? [`${label}：${pet[key]!.trim()}`] : [])).slice(0, 8);
+}
+
+/** 订单级冲突（价格、取消条款、时间窗口、需求字段来源）与宠物无关，多只宠物只列一次；其余冲突按宠物各列一条并标注名字。 */
+const PET_LEVEL_CONFLICTS = new Set(["AMBIGUOUS_FEED_AMOUNT", "DIET_TABOO_CONFLICT", "FEED_AMOUNT_CONFLICT", "FEED_TASK_CONFLICT", "FOOD_BRAND_CONFLICT", "MEDICAL_REVIEW", "MISSING_FOOD_BRAND", "TASK_PREFERENCE_CONFLICT", "REQUIRED_TASK_CONFLICT", "UNSUPPORTED_SERVICE", "PROVIDER_TASK_SCOPE"]);
+function mergeConflicts(drafts: PersonalizedCareContract[], pets: Array<{ petId: string; name: string }>): PersonalizedCareContract["conflicts"] {
+  const seen = new Set<string>();
+  return drafts.flatMap((draft, index) => (draft.conflicts ?? []).flatMap((item) => {
+    if (PET_LEVEL_CONFLICTS.has(item.code)) return [{ ...item, code: `${item.code}@${petKey(pets[index].petId)}`, question: item.question.replace("待双方确认：", `待双方确认：（${pets[index].name}）`) }];
+    const key = `${item.code}:${item.fields.join(",")}`;
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [item];
+  }));
+}
+
+/**
+ * 一次发布、一份规划：每只宠物各生成一组任务（喂食、换水、清洁、观察），到场签到和终检签退共用；
+ * 每组任务只读取这只宠物自己的档案（性格、饮食、禁忌），所以怕生的那只会多出“保持距离、不强行接触”。
+ * 订单级的食物品牌、克数覆盖不适用于多只宠物，各用各的档案。
+ */
+export function buildCareContractTemplate(raw: unknown, options: CareContractGenerationOptions = {}): PersonalizedCareContract {
+  const input = cleanInput(raw);
+  const extras = input.extraPets ?? [];
+  if (!extras.length) return buildSingleTemplate(input, options);
+  const pets = [input.pet, ...extras];
+  const known = { ...input.request.known };
+  delete (known as Record<string, unknown>).feedingAmountG; delete (known as Record<string, unknown>).petIds;
+  const request = { ...input.request, known, sourceSpans: input.request.sourceSpans.filter((span) => span.field !== "feedingAmountG" && span.field !== "petIds") };
+  // 每只宠物按“单只宠物”的输入各生成一遍：订单、请求里的宠物与来源都换成这只宠物自己的
+  // 疫苗、饮水等订单级细节的来源如果指向宠物档案，换成当前这只宠物（订单级内容对每只宠物都适用）
+  const careDetailsFor = (pet: { petId: string }) => input.careDetails ? Object.fromEntries(Object.entries(input.careDetails).map(([key, detail]) => [key, detail && detail.source.kind === "pet_profile" ? { ...detail, source: { ...detail.source, recordId: pet.petId } } : detail])) : undefined;
+  const drafts = pets.map((pet) => buildSingleTemplate({ ...input, pet, order: { ...input.order, petId: pet.petId }, extraPets: undefined, feedingOverride: undefined, careDetails: careDetailsFor(pet),
+    request: { ...request, known: { ...known, petId: pet.petId }, sourceSpans: request.sourceSpans.map((span) => span.field === "petId" ? { ...span, text: pet.name } : span) } }, options));
+  const base = drafts[0];
+  const boundary = (code: string) => base.tasks.find((task) => task.code === code)!;
+  const perPet = drafts.flatMap((draft, index) => {
+    const pet = pets[index]; const key = petKey(pet.petId);
+    return draft.tasks.filter((task) => task.code !== "CHECKIN" && task.code !== "CHECKOUT").map((task) => ({
+      ...task,
+      title: multiTitle(task, index + 1, pet),
+      instruction: `【${pet.name}】${task.instruction}`,
+      subject: { petId: pet.petId, name: pet.name },
+      ...(task.checks ? { checks: task.checks.map((check) => ({ ...check, id: `${check.id}@${key}` })) } : {}),
+      ...(task.verificationQuestions ? { verificationQuestions: task.verificationQuestions.map((question) => ({ ...question, id: `${question.id}@${key}` })) } : {}),
+    }));
+  });
+  const tag = (index: number, text: string) => `${pets[index].name}：${text}`;
+  const merged = {
+    ...base,
+    tasks: [boundary("CHECKIN"), ...perPet, boundary("CHECKOUT")],
+    pets: pets.map((pet, index) => ({ petId: pet.petId, name: pet.name, species: pet.species, details: petFacts(pet),
+      highlights: drafts[index].specialInstructions.filter((item) => ["shy", "feed-amount", "taboos"].includes(item.id)).map((item) => item.text).slice(0, 3) })),
+    specialInstructions: drafts.flatMap((draft, index) => draft.specialInstructions.map((item) => ({ ...item, id: `${petKey(pets[index].petId)}:${item.id}`, text: tag(index, item.text) }))),
+    prohibitions: drafts.flatMap((draft, index) => (draft.prohibitions ?? []).map((item) => ({ ...item, id: `${petKey(pets[index].petId)}:${item.id}`, text: tag(index, item.text) }))),
+    conflicts: mergeConflicts(drafts, pets),
+    omittedTasks: [...new Map(drafts.flatMap((draft) => draft.omittedTasks ?? []).map((item) => [item.code, item])).values()],
+  };
+  // 任务总数、核验题总数在每只宠物内各自受限；整体哈希按合并后的内容计算
+  const { contentHash: _ignored, ...content } = merged; void _ignored;
+  return personalizedCareContractSchema.parse({ ...content, contentHash: hashCareContract(content) });
+}
+
 /** Shared check for A's draft write/edit boundary: expected answers must still match its authorized snapshot. */
 export function validateCareContractSnapshot(rawDraft: unknown, rawInput: unknown): PersonalizedCareContract {
   const input = cleanInput(rawInput);
   const draft = personalizedCareContractSchema.parse(rawDraft);
   if (draft.orderId !== input.order.orderId || draft.petId !== input.pet.petId || draft.contentHash !== hashCareContract(draft)) throw new Error("CARE_CONTRACT_CONTENT_MISMATCH");
+  const pets = [input.pet, ...(input.extraPets ?? [])];
   for (const task of draft.tasks) for (const question of task.verificationQuestions ?? []) {
     const field = question.expectedSource.field;
-    if (question.expectedSource.recordId !== input.pet.petId || field !== "name" && field !== "color" && field !== "catCount" && field !== "breed" || question.expectedAnswer !== input.pet[field] || question.expectedSource.text !== String(input.pet[field])) throw new Error("CARE_QUESTION_SOURCE_MISMATCH");
+    const owner = pets.find((item) => item.petId === question.expectedSource.recordId);
+    if (!owner || field !== "name" && field !== "color" && field !== "catCount" && field !== "breed" || question.expectedAnswer !== owner[field] || question.expectedSource.text !== String(owner[field])) throw new Error("CARE_QUESTION_SOURCE_MISMATCH");
   }
   return draft;
 }
@@ -382,6 +474,7 @@ function sameIds(actual: string[], expected: string[]): boolean { return actual.
 export async function generateCareContract(raw: unknown, adapter?: LlmAdapter, options: CareContractGenerationOptions = {}): Promise<CareContractResult> {
   const input = cleanInput(raw);
   const template = buildCareContractTemplate(input, options);
+  if ((input.extraPets?.length ?? 0) > 0) return careContractResultSchema.parse({ draft: template, mode: "fake", modelAttempts: 0, fallbackReason: "MULTI_PET_RULES" });
   let model: LlmAdapter;
   try { model = adapter ?? createProductLlmAdapter(); } catch { return careContractResultSchema.parse({ draft: template, mode: "fake", modelAttempts: 0, fallbackReason: "MODEL_CONFIGURATION_ERROR" }); }
   if (model.mode === "fake") return careContractResultSchema.parse({ draft: template, mode: "fake", modelAttempts: 0, fallbackReason: model.fallbackReason ?? "FAKE_MODE" });

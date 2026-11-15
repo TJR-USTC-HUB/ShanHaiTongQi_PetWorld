@@ -1,17 +1,18 @@
 import { expect, test } from "@playwright/test";
+import { loginDemoViaForm } from "./support/demo-login";
 
 test("未登录的个人页面回登录，保留原页面和会话目标", async ({ page }) => {
   for (const target of ["/pets", "/calendar", "/me", "/assistant?conversationId=history-session"] ) {
     await page.goto(target);
     await expect(page).toHaveURL(/\/login\?next=/);
     expect(new URL(page.url()).searchParams.get("next")).toBe(target);
-    await expect(page.getByRole("button", { name: "进入 A", exact: true })).toBeVisible();
+    await expect(page.getByLabel("手机号", { exact: true })).toBeVisible();
   }
 });
 
 test("重新登录后回原页面，我的显示真实账号且退出使会话失效", async ({ page }) => {
   await page.goto("/pets");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await loginDemoViaForm(page, "A", { goto: false });
   await expect(page).toHaveURL(/\/pets$/);
   await page.getByRole("link", { name: "我的", exact: true }).click();
   await expect(page.getByRole("heading", { name: "演示用户 A", exact: true })).toBeVisible();
@@ -28,7 +29,7 @@ test("重新登录后回原页面，我的显示真实账号且退出使会话�
 
 test("历史加载失败展示重试，成功后才展示历史或真实空态", async ({ page }) => {
   await page.goto("/login?next=%2Fme");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await loginDemoViaForm(page, "A", { goto: false });
   await expect(page).toHaveURL(/\/me$/);
   let reads = 0;
   await page.route("**/api/me/history?mode=owner", async (route) => {
@@ -49,9 +50,9 @@ test("历史加载失败展示重试，成功后才展示历史或真实空态",
 test("旧目录引导回对话，会话在页面打开期间失效时回登录", async ({ page }) => {
   await page.goto("/service");
   await expect(page).toHaveURL(/\/login\?next=%2Fassistant$/);
-  await expect(page.getByRole("button", { name: "进入 A", exact: true })).toBeVisible();
+  await expect(page.getByLabel("手机号", { exact: true })).toBeVisible();
   await page.goto("/login?next=%2Fme");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await loginDemoViaForm(page, "A", { goto: false });
   await expect(page).toHaveURL(/\/me$/);
   const historyButton = page.getByRole("button", { name: "历史会话", exact: true });
   await expect(historyButton).toBeEnabled();

@@ -7,6 +7,7 @@
     pendingMessage: null, score: 0, quoteAccepted: false, termsAccepted: false, consentProposalKey: "",
     editingPetId: "", petEditMode: "", petAiDraft: null, showAllOrders: false,
     sitterFilter: "distance",
+    wallet: null, viewMessages: [], viewSessionId: "", pinnedConversationId: "",
   };
   window.petWorldOwner = owner;
   appState.pets = [];
@@ -39,7 +40,11 @@
   const activePet = () => owner.pets.find((p) => p.id === owner.selectedPetId) || owner.pets[0] || null;
   const activeOrder = () => owner.orders.find((o) => o.id === owner.selectedOrderId) || owner.order;
   const petName = (order) => order?.pet?.name || activePet()?.name || "毛孩子";
-  const icon = (pet) => pet?.species === "狗" || pet?.species === "dog" ? "🐶" : "🐱";
+  const icon = (pet) => {
+    const species = String(pet?.species || "");
+    return /狗|犬|dog/i.test(species) ? "🐶" : /鸟|雀|鹦鹉/.test(species) ? "🐦" : /鱼/.test(species) ? "🐟" : /兔/.test(species) ? "🐰"
+      : /仓鼠|鼠|豚/.test(species) ? "🐹" : /龟/.test(species) ? "🐢" : "🐱";
+  };
 
   async function api(path, options) {
     const response = await fetch(path, { cache: "no-store", credentials: "same-origin", ...options });
@@ -88,9 +93,12 @@
     owner.quoteAccepted = false;
     owner.termsAccepted = false;
   }
+  let orderLoadSeq = 0;
   async function loadOrder(orderId) {
+    const seq = ++orderLoadSeq;
     if (!orderId) { owner.order = null; owner.candidates = []; owner.reportDetails = null; syncConsent(null); return; }
     const data = await api(`/api/orders/${pathId(orderId)}`);
+    if (seq !== orderLoadSeq) return; // 已经有更新的选择，丢弃这次较早发出的结果
     owner.order = data.order;
     syncConsent(owner.order);
     owner.selectedOrderId = orderId;
@@ -100,6 +108,7 @@
       api(`/api/orders/${pathId(orderId)}/candidates`),
       api(`/api/orders/${pathId(orderId)}/reports/details`),
     ]);
+    if (seq !== orderLoadSeq) return;
     owner.candidates = optional[0].status === "fulfilled" ? optional[0].value.candidates || [] : [];
     owner.reportDetails = optional[1].status === "fulfilled" ? optional[1].value.details : null;
   }
@@ -107,16 +116,20 @@
     owner.loading = true; owner.error = "";
     renderCurrentPage();
     try {
+      await window.PetWorldDistricts.ready;
       const me = await api("/api/auth/me"); owner.user = me.user;
-      const [pets, conversation, addresses, orders] = await Promise.allSettled([
-        api("/api/pets"), api("/api/conversations"), api("/api/addresses"), listAllOrders(),
+      const [pets, conversation, addresses, orders, wallet] = await Promise.allSettled([
+        api("/api/pets"), owner.pinnedConversationId ? api(`/api/conversations/${pathId(owner.pinnedConversationId)}`) : api("/api/conversations"), api("/api/addresses"), listAllOrders(), api("/api/wallet"),
       ]);
+      owner.wallet = wallet.status === "fulfilled" ? wallet.value.wallet || null : null;
       if (pets.status === "rejected") throw pets.reason;
-      if (conversation.status === "rejected") throw conversation.reason;
+      if (conversation.status === "rejected") { owner.pinnedConversationId = ""; throw conversation.reason; }
       owner.pets = pets.value.pets || [];
       if (!owner.pets.some((pet) => pet.id === owner.selectedPetId)) owner.selectedPetId = owner.pets[0]?.id || "";
       owner.conversation = conversation.value.conversation;
       owner.messages = conversation.value.messages || [];
+      // 看较早的草稿会话只是临时的：一旦它建了订单或已归档，就回到“最近一次进行中的会话”
+      if (owner.pinnedConversationId && (owner.conversation?.orderId || owner.conversation?.phase === "ARCHIVED")) owner.pinnedConversationId = "";
       owner.cards = cardsFromConversation(owner.conversation, owner.messages);
       owner.addresses = addresses.status === "fulfilled" ? addresses.value.addresses || [] : [];
       if (addresses.status === "rejected") owner.error = `常用地址暂时无法加载：${addresses.reason instanceof Error ? addresses.reason.message : "请求失败"}`;
@@ -134,7 +147,8 @@
   async function act(task) {
     if (owner.busy) return;
     owner.busy = true; owner.error = ""; renderCurrentPage();
-    try { await task(); await reload(); }
+    // 先释放 busy 再重载：reload 会重绘页面，若仍是 busy，按钮会一直保持禁用（连续确认两张宠物卡会卡住）。
+    try { await task(); owner.busy = false; await reload(); }
     catch (cause) { owner.error = cause instanceof Error ? cause.message : "操作没有完成"; owner.busy = false; renderCurrentPage(); }
     finally { owner.busy = false; }
   }
@@ -150,11 +164,15 @@
   renderChatMessages = function () {
     const messages = owner.messages.filter((message) => message.role === "user" || message.role === "assistant");
     if (!messages.length) return `<div class="scrap-card p-3 text-xs text-[#6B4F3A]">先说说宠物和这次照护需求，小栖会整理草案并追问缺的信息。</div>`;
-    return messages.map((message) => message.role === "user" ? `<div class="chat-msg flex justify-end"><div class="max-w-[86%] bg-[#FFEBD6] border border-[#C7AC92]/55 rounded-2xl rounded-br-[7px] px-3 py-2"><p class="font-note text-[15px] leading-relaxed">${h(message.text)}</p></div></div>` : `<div class="chat-msg flex items-end gap-1.5"><div class="w-6 h-6 rounded-full bg-[#FFEBD6] flex items-center justify-center text-[11px]">🐱</div><div class="max-w-[80%] bg-[#FFFDF9] border border-[#C7AC92]/50 rounded-2xl rounded-bl-[7px] px-3 py-2"><p class="text-[11.5px] leading-relaxed">${h(message.text)}</p>${message.replyMode ? `<span class="text-[9px] text-[#9A8578]">${message.replyMode === "real" ? "模型回复" : "规则回退"}</span>` : ""}</div></div>`).join("");
+    return chatMessagesHtml(messages);
+  };
+  function chatMessagesHtml(messages) {
+    return messages.filter((message) => message.role === "user" || message.role === "assistant").map((message) => message.role === "user" ? `<div class="chat-msg flex justify-end"><div class="max-w-[86%] bg-[#FFEBD6] border border-[#C7AC92]/55 rounded-2xl rounded-br-[7px] px-3 py-2"><p class="font-note text-[15px] leading-relaxed">${h(message.text)}</p></div></div>` : `<div class="chat-msg flex items-end gap-1.5"><div class="w-6 h-6 rounded-full bg-[#FFEBD6] flex items-center justify-center text-[11px]">🐱</div><div class="max-w-[80%] bg-[#FFFDF9] border border-[#C7AC92]/50 rounded-2xl rounded-bl-[7px] px-3 py-2"><p class="text-[11.5px] leading-relaxed">${h(message.text)}</p>${message.replyMode ? `<span class="text-[9px] text-[#9A8578]">${message.replyMode === "real" ? "模型回复" : "规则回退"}</span>` : ""}</div></div>`).join("");
   };
 
   async function ensureConversation() {
     if (owner.conversation?.conversationId) return owner.conversation.conversationId;
+    owner.pinnedConversationId = "";
     const data = await post("/api/conversations", {});
     owner.conversation = data.conversation;
     return data.conversation.conversationId;
@@ -211,15 +229,22 @@
   setSitterFilter = (key) => { owner.sitterFilter = key; renderCurrentPage(); };
   selectSitter = (id) => { const order = activeOrder(); if (!order) return; void act(async () => { await post(`/api/orders/${pathId(order.id)}/select-provider`, { providerId: id }); await loadOrder(order.id); }); };
 
+  const PET_FIELD_LABELS = { name: "名字", species: "种类", color: "毛色", birthApprox: "年龄", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康备注", careNotes: "照护提醒" };
   function petDraftCard(card) {
     const fields = record(card.data?.fields);
-    const details = Object.entries(fields).map(([key, value]) => `<p class="text-xs text-[#5A4638]">${h({ name: "名字", species: "种类", color: "毛色", personality: "性格", diet: "饮食", taboos: "禁忌", careNotes: "照护提醒" }[key] || key)}：${h(value)}</p>`).join("");
-    return `<section class="scrap-card p-4"><h3 class="font-hand text-base">宠物档案草稿</h3><div class="space-y-1 mt-2">${details}</div><p class="text-[10px] text-[#9A8578] mt-2">请核对原话；点击确认后才会保存档案。</p><button onclick="ownerConfirmPet('${h(card.data.draftId)}', ${Number(card.data.revision)})" ${owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 px-4 py-2 rounded-xl text-sm">确认这只宠物</button></section>`;
+    const details = Object.entries(fields).map(([key, value]) => `<p class="text-xs text-[#5A4638]">${h(PET_FIELD_LABELS[key] || key)}：${h(value)}</p>`).join("");
+    const missingPet = (Array.isArray(card.data?.missingFields) ? card.data.missingFields : []).map((key) => PET_FIELD_LABELS[key] || key);
+    // 名字和种类是保存档案的最低要求；缺了就不让点“确认”，提示去对话里补
+    const blockedBy = ["species"].filter((key) => !fields[key]).map((key) => PET_FIELD_LABELS[key]);
+    const blocked = blockedBy.length > 0;
+    return `<section class="scrap-card p-4"><h3 class="font-hand text-base">宠物档案草稿</h3><div class="space-y-1 mt-2">${details}</div><p class="text-[10px] text-[#9A8578] mt-2">${missingPet.length ? `<p class="text-[11px] text-[#B5442E] mt-2" data-testid="pet-card-missing">还缺：${h(missingPet.join("、"))}（继续在对话里告诉小栖即可补充）</p>` : ""}请核对原话；点击确认后才会保存档案。${fields.name ? "" : "名字可以不填，会先按毛色和种类称呼它。"}</p><button onclick="ownerConfirmPet('${h(card.data.draftId)}', ${Number(card.data.revision)})" ${owner.busy || blocked ? "disabled" : ""} class="coral-sticker-btn mt-3 px-4 py-2 rounded-xl text-sm" ${blocked ? 'data-testid="pet-confirm-blocked" style="opacity:.55"' : ""}>${blocked ? `先告诉小栖它是什么动物` : "确认这只宠物"}</button></section>`;
   }
   function requestDraftCard(card) {
     const known = record(card.data?.known);
     const lines = [
-      ["服务类型", known.serviceType], ["开始时间", known.preferredStart ? date(known.preferredStart) : ""],
+      ["服务类型", known.serviceType],
+      ["照护对象", Array.isArray(known.petIds) ? `${known.petIds.map((id) => owner.pets.find((pet) => pet.id === id)?.name || "宠物").join("、")}（共 ${known.petIds.length} 只，一份规划）` : ""],
+      ["开始时间", known.preferredStart ? date(known.preferredStart) : ""],
       ["结束时间", known.preferredEnd ? date(known.preferredEnd) : ""],
       ["服务区域", known.district], ["预算", typeof known.budgetCents === "number" ? money(known.budgetCents) : ""],
     ].filter(([, value]) => value).map(([label, value]) => `<p class="text-xs text-[#5A4638]">${h(label)}：${h(value)}</p>`).join("");
@@ -228,14 +253,40 @@
   }
   function addressSelector() {
     const selected = owner.conversation?.context?.serviceAddressRef;
-    const options = owner.addresses.map((address) => `<option value="${h(address.id)}" ${selected === `address:${address.id}` ? "selected" : ""}>${h(address.label)} · ${h(address.city)}${h(address.district)}${h(address.detail)}</option>`).join("");
-    return `<section class="scrap-card p-3.5"><h3 class="font-hand text-base">本次服务地址</h3><p class="text-[10px] text-[#9A8578] mt-1">地址单独保存，不进入模型对话。</p>${owner.addresses.length ? `<div class="flex gap-2 mt-2"><select id="owner-address" aria-label="选择服务地址" class="w-full rounded-lg border p-2 text-xs"><option value="">请选择已保存地址</option>${options}</select><button onclick="ownerChooseAddress()" class="coral-sticker-btn px-3 rounded-xl text-xs">使用</button></div>` : `<p class="text-xs mt-2">还没有保存服务地址。</p>`}<details class="mt-2 text-xs"><summary class="text-[#E8674A] cursor-pointer">新增常用地址</summary><form onsubmit="ownerCreateAddress(event)" class="space-y-2 mt-2"><select name="label" aria-label="地址标签" class="w-full rounded-lg border p-2"><option>家</option><option>公司</option><option>其他</option></select><select name="district" aria-label="服务区域" class="w-full rounded-lg border p-2"><option>海淀区</option><option>朝阳区</option></select><textarea name="detail" aria-label="详细地址" minlength="5" required rows="2" placeholder="街道、楼栋、门牌号" class="w-full rounded-lg border p-2"></textarea><button class="coral-sticker-btn px-3 py-2 rounded-xl">保存地址</button></form></details><a href="/addresses?conversationId=${pathId(owner.conversation?.conversationId)}" class="inline-block mt-2 text-xs text-[#E8674A] underline">管理常用地址 →</a></section>`;
+    const options = owner.addresses.map((address) => `<option value="${h(address.id)}" ${selected === `address:${address.id}` ? "selected" : ""}>${h(address.label)} · ${address.country && address.country !== "中国" ? h(address.country) : ""}${h(address.city)}${address.district && address.district !== address.city ? h(address.district) : ""}${h(address.detail)}</option>`).join("");
+    return `<section class="scrap-card p-3.5"><h3 class="font-hand text-base">本次服务地址</h3><p class="text-[10px] text-[#9A8578] mt-1">地址单独保存，不进入模型对话。</p>${owner.addresses.length ? `<div class="flex gap-2 mt-2"><select id="owner-address" aria-label="选择服务地址" class="w-full rounded-lg border p-2 text-xs"><option value="">请选择已保存地址</option>${options}</select><button onclick="ownerChooseAddress()" class="coral-sticker-btn px-3 rounded-xl text-xs">使用</button></div>` : `<p class="text-xs mt-2">还没有保存服务地址。</p>`}<details class="mt-2 text-xs" ${owner.pendingLocation ? "open" : ""}><summary class="text-[#E8674A] cursor-pointer">新增常用地址</summary><form id="owner-address-form" onsubmit="ownerCreateAddress(event)" class="space-y-2 mt-2">${owner.pendingLocation ? `<input type="hidden" name="latitude" value="${h(owner.pendingLocation.latitude)}"><input type="hidden" name="longitude" value="${h(owner.pendingLocation.longitude)}"><p class="text-[11px] text-[#4F7F4A]">已取得定位坐标，请确认下面的国家、城市后保存。</p>` : ""}<select name="label" aria-label="地址标签" class="w-full rounded-lg border p-2"><option>家</option><option>公司</option><option>其他</option></select><div id="owner-region-fields" class="space-y-2">${regionFields(owner.addressForm)}</div><textarea name="detail" aria-label="详细地址" minlength="5" required rows="2" placeholder="街道、楼栋、门牌号" class="w-full rounded-lg border p-2"></textarea><button class="coral-sticker-btn px-3 py-2 rounded-xl">保存地址</button></form></details><button type="button" onclick="ownerUseCurrentLocation()" class="mt-2 mr-3 text-xs text-[#5C87A8] underline">使用当前位置</button><a href="/addresses?conversationId=${pathId(owner.conversation?.conversationId)}" class="inline-block mt-2 text-xs text-[#E8674A] underline">管理常用地址 →</a></section>`;
+  }
+
+  /** 会话里最终只留四样：对话、AI 的照护规划、进度卡片（点开看进度详情）、结果摘要。草稿卡、地址卡确认后都不再出现。 */
+  function planPets(order) {
+    const plan = order.contractReview?.current?.plan || record(order.contracts?.[0]?.content);
+    if (Array.isArray(plan.pets) && plan.pets.length) return plan.pets;
+    const profile = record(order.pet?.profile);
+    const labels = [["color", "毛色"], ["personality", "性格"], ["diet", "饮食"], ["taboos", "禁忌"], ["healthNotes", "健康"], ["careNotes", "照护提醒"]];
+    return [{ petId: order.pet?.id, name: order.pet?.name || "毛孩子", species: order.pet?.species, details: labels.filter(([key]) => typeof profile[key] === "string" && profile[key]).map(([key, label]) => `${label}：${profile[key]}`) }];
+  }
+  function orderChatCards(order) {
+    if (!order) return "";
+    const review = order.contractReview || {}, plan = review.current?.plan || record(order.contracts?.[0]?.content);
+    const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
+    const pets = planPets(order);
+    const titles = tasks.filter((task) => task.code !== "CHECKIN" && task.code !== "CHECKOUT").map((task) => task.title);
+    const planCard = `<section onclick="navigateTo('agreement')" class="scrap-card p-3.5 cursor-pointer" data-testid="chat-plan-card"><h3 class="font-hand text-base">照护规划${review.current?.version ? ` v${h(review.current.version)}` : ""}</h3><p class="text-xs text-[#5A4638] mt-1">${h(pets.map((pet) => pet.name).join("、"))} · ${titles.length} 项任务${titles.length ? `：${h(titles.slice(0, 4).join("、"))}${titles.length > 4 ? "…" : ""}` : "（生成中）"}</p><p class="text-[10px] text-[#9A8578] mt-1">${review.providerConfirmed ? "双方已确认" : "双方确认前仅是草案"} · 宠物档案与服务地址已并入规划，点击查看或修改 →</p></section>`;
+    const started = !["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(order.status);
+    const progressCard = started ? `<section onclick="navigateTo('progress')" class="scrap-card p-3.5 cursor-pointer" data-testid="chat-progress-card"><h3 class="font-hand text-base">进度 · ${h(orderStatus[order.status] || order.status)}</h3><p class="text-xs text-[#5A4638] mt-1">点击查看任务线、时间线和每项任务的进展 →</p></section>` : "";
+    const done = ["ACCEPTANCE_PENDING", "COMPLETED", "ARCHIVED"].includes(order.status);
+    const visitTasks = (Array.isArray(order.visitsV13) ? order.visitsV13 : []).flatMap((visit) => visit.tasks || []);
+    const submitted = visitTasks.filter((task) => task.submittedAt).length;
+    const resultCard = done ? `<section onclick="navigateTo('report')" class="scrap-card p-3.5 cursor-pointer" data-testid="chat-result-card"><h3 class="font-hand text-base">结果摘要</h3><p class="text-xs text-[#5A4638] mt-1">${h(pets.map((pet) => pet.name).join("、"))} · 已提交 ${submitted}/${visitTasks.length} 项任务${typeof order.priceCents === "number" ? ` · 服务费 ${h(money(order.priceCents))}` : ""} · ${h(orderStatus[order.status] || order.status)}</p><p class="text-[10px] text-[#9A8578] mt-1">点击查看存档报告 →</p></section>` : "";
+    return planCard + progressCard + resultCard;
   }
   renderPublishPage = function () {
     if (owner.loading) return loadingCard("正在打开对话");
     const cards = owner.cards.map((card) => card.kind === "PET_PROFILE_CONFIRM" ? petDraftCard(card) : card.kind === "REQUEST_CONFIRM" ? requestDraftCard(card) : "").join("");
     const order = activeOrder();
-    return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#9A8578]">对话生成草稿，确认由你决定</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">先返回</button></header>${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-xs">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="text-[#E8674A] underline" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}<div id="chat-thread" class="space-y-2.5 pt-1">${renderChatMessages()}</div>${owner.busy ? loadingCard("小栖正在整理") : ""}${cards}${addressSelector()}${order ? `<section onclick="navigateTo('agreement')" class="scrap-card p-3.5 cursor-pointer"><h3 class="font-hand text-base">当前订单 · ${h(orderStatus[order.status] || order.status)}</h3><p class="text-xs text-[#5A4638]">查看报价与照护协议 →</p></section>` : ""}<div class="pt-2"><button onclick="navigateTo('agreement')" class="coral-sticker-btn w-full py-3 rounded-2xl font-hand text-lg">查看本次照护方案 →</button></div></div>`;
+    // 服务地址一旦确认（选好地址或已建单）就从会话里退出，内容并入“照护规划”里的基础信息
+    const addressDone = Boolean(order || owner.conversation?.context?.serviceAddressRef);
+    return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#9A8578]">对话生成草稿，确认由你决定</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">先返回</button></header>${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-xs">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="text-[#E8674A] underline" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}<div id="chat-thread" class="space-y-2.5 pt-1">${renderChatMessages()}</div>${owner.busy ? loadingCard("小栖正在整理") : ""}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}</div>`;
   };
   window.ownerConfirmPet = (draftId, revision) => { const conversationId = owner.conversation?.conversationId; if (!conversationId) return; void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/confirm-pet`, { draftId, draftRevision: revision }); }); };
   window.ownerChooseAddress = () => {
@@ -243,10 +294,76 @@
     if (!conversationId || !addressId) { owner.error = "请先选择已保存地址"; renderCurrentPage(); return; }
     void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/location`, { addressId }); });
   };
+  // 浏览器定位用来找到最近的已收录地点（区/城市/国家）；坐标只保存在你自己的这条地址里，用于匹配附近的宠托师，不发给对话模型。手机需要 HTTPS，电脑用 localhost 打开。
+  const CURRENT_LOCATION_DETAIL = "当前位置（浏览器定位）";
+  window.ownerUseCurrentLocation = () => {
+    const conversationId = owner.conversation?.conversationId;
+    if (!conversationId) { owner.error = "请先与小栖对话，形成需求草稿"; renderCurrentPage(); return; }
+    // http://局域网IP 不是安全上下文：浏览器直接拒绝定位，授权框也不会弹，要说清楚原因
+    if (!window.isSecureContext) { owner.error = "当前是 http 局域网地址，浏览器不允许定位（不是权限没开，授权框也不会弹）。请用手机 Chrome 打开 chrome://flags，把本页地址加入“Insecure origins treated as secure”并重启，或改用 HTTPS；也可以先手动新增地址。"; renderCurrentPage(); return; }
+    if (!navigator.geolocation) { owner.error = "当前浏览器不支持定位，请手动新增地址"; renderCurrentPage(); return; }
+    navigator.geolocation.getCurrentPosition((position) => {
+      const latitude = Number(position.coords.latitude.toFixed(5)), longitude = Number(position.coords.longitude.toFixed(5));
+      const place = window.PetWorldDistricts.nearest(latitude, longitude);
+      if (!place) { owner.error = "没有取得有效的定位，请手动选择地区"; renderCurrentPage(); return; }
+      if (place.precision === "COUNTRY") {
+        // 附近没有已收录的城市：保留坐标，让用户确认国家和城市后保存
+        owner.pendingLocation = { latitude, longitude };
+        owner.addressForm = { country: place.country, province: "", city: "", district: "" };
+        owner.error = "定位在「" + place.country + "」附近，但没有收录具体城市。已取得坐标，请在下方确认国家并填写城市后保存。";
+        renderCurrentPage(); return;
+      }
+      void act(async () => {
+        const district = place.district || place.city;
+        let saved = owner.addresses.find((item) => item.detail === CURRENT_LOCATION_DETAIL && item.city === place.city && item.district === district && item.locationSource === "DEVICE");
+        if (!saved) saved = (await post("/api/addresses", { label: "其他", country: place.country, province: place.province, city: place.city, district, detail: CURRENT_LOCATION_DETAIL, isDefault: false, latitude, longitude, locationSource: "DEVICE" })).address;
+        await post(`/api/conversations/${pathId(conversationId)}/location`, { addressId: saved.id });
+      });
+    }, (failure) => {
+      owner.error = failure.code === failure.PERMISSION_DENIED ? "没有获得定位权限，请在浏览器里允许定位，或手动新增地址" : "没有取得定位（手机需 HTTPS，电脑请用 localhost 打开），请手动新增地址";
+      renderCurrentPage();
+    }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
+  };
+  // 地址地区：国家 → 省 → 市 → 区。中国用下拉（北京有区列表），其他国家填写州/城市/区。数据见 /regions.json
+  owner.addressForm = { country: "中国", province: "北京市", city: "北京市", district: "海淀区" };
+  const OTHER_CITY = "其他城市（手动填写）";
+  const field = "w-full rounded-lg border p-2";
+  function regionFields(v) {
+    const D = window.PetWorldDistricts;
+    const countrySelect = `<select name="country" aria-label="国家或地区" onchange="ownerRegionChange()" class="${field}">${D.countryOptions(v.country)}</select>`;
+    if (v.country && v.country !== "中国") {
+      return `${countrySelect}<input name="province" aria-label="州或省（可选）" placeholder="州/省（可选）" value="${h(v.province || "")}" class="${field}"><input name="city" aria-label="城市" required placeholder="城市" value="${h(v.city || "")}" class="${field}"><input name="district" aria-label="区或街区（可选）" placeholder="区/街区（可选，不填则按城市）" value="${h(v.district || "")}" class="${field}">`;
+    }
+    const customCity = v.city === OTHER_CITY;
+    const districtField = !customCity && D.hasDistrictList(v.province, v.city)
+      ? `<select name="district" aria-label="服务区域" class="${field}">${D.districtOptions(v.province, v.city, v.district)}</select>`
+      : `<input name="district" aria-label="区或县（可选）" placeholder="区/县（可选，不填则按城市）" value="${h(v.district || "")}" class="${field}">`;
+    return `${countrySelect}<select name="province" aria-label="省份" onchange="ownerRegionChange()" class="${field}">${D.provinceOptions(v.province)}</select><select name="city" aria-label="城市" onchange="ownerRegionChange()" class="${field}">${D.cityOptions(v.province, v.city)}</select>${customCity ? `<input name="cityText" aria-label="城市名称" required placeholder="城市名称" value="${h(v.cityText || "")}" class="${field}">` : ""}${districtField}`;
+  }
+  window.ownerRegionChange = () => {
+    const form = document.getElementById("owner-address-form"), box = document.getElementById("owner-region-fields");
+    if (!form || !box) return;
+    const D = window.PetWorldDistricts, data = new FormData(form);
+    const next = { country: String(data.get("country") || "中国"), province: String(data.get("province") || ""), city: String(data.get("city") || ""), district: String(data.get("district") || "") };
+    if (next.country === "中国") {
+      if (!next.province) next.province = "北京市";
+      const cities = (D.cityOptions(next.province, "").match(/value="([^"]*)"/g) || []).map((item) => item.slice(7, -1));
+      if (!cities.includes(next.city)) { next.city = cities[0] || ""; next.district = next.city === "北京市" ? "海淀区" : ""; }
+    }
+    owner.addressForm = next;
+    box.innerHTML = regionFields(next);
+  };
   window.ownerCreateAddress = (event) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const input = { label: String(form.get("label") || "家"), district: String(form.get("district") || "海淀区"), detail: String(form.get("detail") || "").trim(), isDefault: owner.addresses.length === 0 };
+    const country = String(form.get("country") || "中国");
+    const cityRaw = String(form.get("city") || "").trim(), cityText = String(form.get("cityText") || "").trim();
+    const city = cityRaw === OTHER_CITY ? cityText : cityRaw;
+    const input = { label: String(form.get("label") || "家"), country, city, district: String(form.get("district") || "").trim() || city, detail: String(form.get("detail") || "").trim(), isDefault: owner.addresses.length === 0 };
+    const province = String(form.get("province") || "").trim();
+    if (province) input.province = province;
+    if (form.get("latitude") && form.get("longitude")) { input.latitude = Number(form.get("latitude")); input.longitude = Number(form.get("longitude")); input.locationSource = "DEVICE"; }
+    owner.pendingLocation = null;
     void act(async () => { await post("/api/addresses", input); });
   };
   fillDraftRemark = () => { owner.error = "特殊照护要求请直接在对话中说明；门锁密码请勿发送给模型。"; renderCurrentPage(); };
@@ -262,6 +379,12 @@
     });
   };
 
+  const SOURCE_KIND = { pet_profile: "宠物档案", request: "本次需求", owner_message: "主人原话", provider_offer: "服务方报价", service_history: "服务历史", general_guidance: "通用指引" };
+  const SOURCE_FIELD = { personality: "性格", diet: "饮食", taboos: "禁忌", careNotes: "照护提醒", feedingAmountG: "喂食量", foodBrand: "食物品牌", specialRequirements: "特殊要求", healthNotes: "健康备注" };
+  /** 把一条来源翻成“来源：宠物档案·性格「怕生」”。通用指引不算个性化来源，不展示。 */
+  const sourceLines = (sources) => (Array.isArray(sources) ? sources : []).filter((item) => item && item.kind !== "general_guidance")
+    .map((item) => `${SOURCE_KIND[item.kind] || item.kind}${item.field ? `·${SOURCE_FIELD[item.field] || item.field}` : ""}${item.text ? `「${String(item.text).slice(0, 24)}」` : ""}`);
+  const sourceNote = (sources) => { const lines = sourceLines(sources); return lines.length ? `<p class="text-[10px] text-[#4F7F4A]" data-source>来源：${h(lines.join("；"))}</p>` : ""; };
   function detailForm(order) {
     const details = record(order.contractReview?.details);
     const options = {
@@ -281,6 +404,13 @@
     for (const [key, value] of form) if (String(value).trim()) details[key] = String(value).trim();
     void act(async () => { await post(`/api/orders/${pathId(order.id)}/contract`, { action: "update_details", details }); });
   };
+  /** 确认过的宠物档案和服务地址并入规划：会话里不再保留这两张卡 */
+  function basicsBlock(order) {
+    const pets = planPets(order);
+    const address = order.serviceAddress;
+    const addressLine = address ? `${address.label ? `${address.label} · ` : ""}${address.city && address.city !== address.district ? address.city : ""}${address.district || ""}${address.detail || ""}` : (order.district || "");
+    return `<div class="mb-3 rounded-xl border border-dashed border-[#9A8578]/40 bg-[#FFFDF9] p-3" data-testid="agreement-basics"><p class="text-[11px] font-bold">基础信息</p>${pets.map((pet) => `<div class="mt-1.5" data-testid="basics-pet"><p class="text-xs font-bold text-[#E8674A]">${h(pet.name)}${pet.species ? `（${h(pet.species)}）` : ""}</p>${(pet.details || []).map((line) => `<p class="text-[11px] text-[#5A4638]">${h(line)}</p>`).join("") || '<p class="text-[10px] text-[#9A8578]">档案暂无更多信息</p>'}</div>`).join("")}<p class="text-[11px] text-[#5A4638] mt-2" data-testid="basics-address">服务地址：${addressLine ? h(addressLine) : "待确认"}</p></div>`;
+  }
   renderAgreementPage = function () {
     if (owner.loading) return loadingCard("正在读取方案");
     const order = activeOrder();
@@ -288,16 +418,27 @@
     syncConsent(order);
     const review = order.contractReview || {}, current = review.current, plan = current?.plan || record(order.contracts?.[0]?.content);
     const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
-    const tasksHtml = tasks.map((task) => `<div class="flex items-start gap-2.5 p-2 rounded-lg"><span class="w-5 h-5 mt-0.5 rounded-[5px] border-2 border-[#6B4F3A] bg-[#FFFDF9] flex items-center justify-center">·</span><div><p class="text-xs font-bold">${h(task.title)}</p><p class="text-[11px] text-[#5A4638]">${h(task.instruction || "")}</p>${(task.evidenceRequirements || task.requiredEvidence || []).length ? `<p class="text-[10px] text-[#5C87A8]">必需证据：${h((task.evidenceRequirements || task.requiredEvidence).join("、"))}</p>` : ""}</div></div>`).join("");
-    const special = [...(plan.specialRequirements || plan.specialInstructions || []).map((item) => `注意：${item.text}`), ...(plan.prohibitions || []).map((item) => `禁止：${item.text}`)];
+    // 多只宠物：按宠物分组展示（第 1 只 · 斑点、第 2 只 · 黑色），每组下是这只宠物自己的任务和个性化要点
+    const grouping = { last: "", index: 0 };
+    const groupHeading = (task) => {
+      const subject = task.subject?.petId || "";
+      if (subject === grouping.last) return "";
+      grouping.last = subject;
+      if (!subject) return "";
+      grouping.index += 1;
+      const pet = (plan.pets || []).find((item) => item.petId === subject);
+      return `<div class="pt-2" data-testid="pet-group"><p class="text-xs font-bold text-[#E8674A]">第 ${grouping.index} 只 · ${h(task.subject.name)}${pet?.species ? `（${h(pet.species)}）` : ""}</p>${(pet?.highlights || []).map((line) => `<p class="text-[10px] text-[#B5442E]">⚑ ${h(line)}</p>`).join("")}</div>`;
+    };
+    const tasksHtml = tasks.map((task) => groupHeading(task) + `<div class="flex items-start gap-2.5 p-2 rounded-lg"><span class="w-5 h-5 mt-0.5 rounded-[5px] border-2 border-[#6B4F3A] bg-[#FFFDF9] flex items-center justify-center">·</span><div><p class="text-xs font-bold">${h(task.title)}</p><p class="text-[11px] text-[#5A4638]">${h(task.instruction || "")}</p>${sourceNote(task.sources)}${(task.evidenceRequirements || task.requiredEvidence || []).length ? `<p class="text-[10px] text-[#5C87A8]">必需证据：${h((task.evidenceRequirements || task.requiredEvidence).join("、"))}</p>` : ""}</div></div>`).join("");
+    const special = [...(plan.specialRequirements || plan.specialInstructions || []).map((item) => ({ text: `注意：${item.text}`, sources: item.sources })), ...(plan.prohibitions || []).map((item) => ({ text: `禁止：${item.text}`, sources: item.sources }))];
     const conflicts = review.conflicts || [];
-    return `<div class="space-y-3 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl">一页小小的约定</h1><p class="text-xs text-[#9A8578]">${review.providerConfirmed ? "双方已确认，按此方案执行" : "双方确认前仅是草案"}</p></div><div class="postmark-stamp w-12 h-12 text-[9px]">v${h(current?.version || "—")}</div></header>${errorCard()}${["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status) && !review.providerConfirmed ? detailForm(order) : ""}<div class="scrap-card p-4 pt-5 relative"><div class="washi-tape-apricot -top-2.5 left-1/2 -translate-x-1/2 rotate-1"></div><div class="flex items-center justify-between bg-[#FFF8F1] px-3 py-2 rounded-xl border border-dashed border-[#9A8578]/40 mb-3"><span class="text-xs">宠主 · ${h(owner.user?.displayName || "当前用户")}</span><span class="text-xs">${h(petName(order))}</span><span class="text-xs">服务方 · ${order.providerId ? h(owner.candidates.find((candidate) => candidate.providerId === order.providerId)?.providerName || "已选择") : "待选择"}</span></div><div class="mb-1 flex items-center justify-between"><span class="text-[11px] font-bold">照护清单</span><span class="font-note text-xs text-[#9A8578]">${date(order.createdAt)}</span></div><div class="space-y-1">${tasksHtml || '<p class="text-xs text-[#9A8578]">方案尚未生成</p>'}</div>${special.map((line) => `<p class="text-[11px] text-[#5A4638] mt-1">${h(line)}</p>`).join("")}${conflicts.map((item) => `<p class="text-[11px] text-[#B5442E] mt-1">${item.resolved ? "已确认" : "待双方确认"}：${h(item.question)}</p>`).join("")}<hr class="stitch-divider"><p class="text-xs">主人预算：${money(review.budgetCents)} · 服务方报价：${money(review.quoteCents)}</p><p class="text-xs mt-1">取消条款：${h(review.cancellationProposal || "待补充")}</p><div class="grid grid-cols-2 gap-3 pt-3"><div class="border border-dashed rounded-xl p-2.5 text-center text-[10px]">宠主确认处<br>${review.ownerConfirmed ? "🐾 已确认" : "待确认"}</div><div class="border border-dashed rounded-xl p-2.5 text-center text-[10px]">服务方确认处<br>${review.providerConfirmed ? "🐾 已接单" : "待确认"}</div></div></div>${renderSitterRecommend()}${review.blockingReasons?.length ? `<div class="scrap-card p-3 text-xs">${review.blockingReasons.map((reason) => `<p>待补充：${h(reason)}</p>`).join("")}</div>` : ""}${current && !review.ownerConfirmed ? `<section class="scrap-card p-3.5"><label class="block text-xs"><input type="checkbox" onchange="ownerConsent('quote', this.checked)" ${owner.quoteAccepted ? "checked" : ""}> 我确认上述后端报价</label><label class="block text-xs mt-2"><input type="checkbox" onchange="ownerConsent('terms', this.checked)" ${owner.termsAccepted ? "checked" : ""}> 我同意上述取消条款</label><button onclick="handleOwnerStamp()" ${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-sm disabled:opacity-50">确认报价与照护方案</button></section>` : ""}${review.ownerConfirmed ? `<button onclick="navigateTo('progress')" class="coral-sticker-btn w-full py-2.5 rounded-2xl font-hand text-base">${review.providerConfirmed ? "查看服务进度" : "等待服务方确认 · 查看订单"} →</button>` : ""}</div>`;
+    return `<div class="space-y-3 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl">一页小小的约定</h1><p class="text-xs text-[#9A8578]">${review.providerConfirmed ? "双方已确认，按此方案执行" : "双方确认前仅是草案"}</p></div><div class="postmark-stamp w-12 h-12 text-[9px]">v${h(current?.version || "—")}</div></header>${errorCard()}${["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status) && !review.providerConfirmed ? detailForm(order) : ""}<div class="scrap-card p-4 pt-5 relative"><div class="washi-tape-apricot -top-2.5 left-1/2 -translate-x-1/2 rotate-1"></div><div class="flex items-center justify-between bg-[#FFF8F1] px-3 py-2 rounded-xl border border-dashed border-[#9A8578]/40 mb-3"><span class="text-xs">宠主 · ${h(owner.user?.displayName || "当前用户")}</span><span class="text-xs">${h(petName(order))}</span><span class="text-xs">服务方 · ${order.providerId ? h(owner.candidates.find((candidate) => candidate.providerId === order.providerId)?.providerName || "已选择") : "待选择"}</span></div>${basicsBlock(order)}<div class="mb-1 flex items-center justify-between"><span class="text-[11px] font-bold">照护清单</span><span class="font-note text-xs text-[#9A8578]">${date(order.createdAt)}</span></div><div class="space-y-1">${tasksHtml || '<p class="text-xs text-[#9A8578]">方案尚未生成</p>'}</div>${special.map((line) => `<div class="mt-1"><p class="text-[11px] text-[#5A4638]">${h(line.text)}</p>${sourceNote(line.sources)}</div>`).join("")}${conflicts.map((item) => `<p class="text-[11px] text-[#B5442E] mt-1">${item.resolved ? "已确认" : "待双方确认"}：${h(item.question)}</p>`).join("")}<hr class="stitch-divider"><p class="text-xs">主人预算：${money(review.budgetCents)} · 服务方报价：${money(review.quoteCents)}</p><p class="text-xs mt-1">取消条款：${h(review.cancellationProposal || "待补充")}</p><div class="grid grid-cols-2 gap-3 pt-3"><div class="border border-dashed rounded-xl p-2.5 text-center text-[10px]">宠主确认处<br>${review.ownerConfirmed ? "🐾 已确认" : "待确认"}</div><div class="border border-dashed rounded-xl p-2.5 text-center text-[10px]">服务方确认处<br>${review.providerConfirmed ? "🐾 已接单" : "待确认"}</div></div></div>${renderSitterRecommend()}${review.blockingReasons?.length ? `<div class="scrap-card p-3 text-xs">${review.blockingReasons.map((reason) => `<p>待补充：${h(reason)}</p>`).join("")}</div>` : ""}${current && !review.ownerConfirmed ? `<section class="scrap-card p-3.5"><label class="block text-xs"><input type="checkbox" onchange="ownerConsent('quote', this.checked)" ${owner.quoteAccepted ? "checked" : ""}> 我确认上述后端报价</label><label class="block text-xs mt-2"><input type="checkbox" onchange="ownerConsent('terms', this.checked)" ${owner.termsAccepted ? "checked" : ""}> 我同意上述取消条款</label><button onclick="handleOwnerStamp()" ${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-sm disabled:opacity-50">确认报价与照护方案</button></section>` : ""}${review.ownerConfirmed ? `<button onclick="navigateTo('progress')" class="coral-sticker-btn w-full py-2.5 rounded-2xl font-hand text-base">${review.providerConfirmed ? "查看服务进度" : "等待服务方确认 · 查看订单"} →</button>` : ""}</div>`;
   };
   window.ownerConsent = (which, checked) => { if (which === "quote") owner.quoteAccepted = checked; else owner.termsAccepted = checked; renderCurrentPage(); };
   handleOwnerStamp = () => {
     const order = activeOrder(), review = order?.contractReview, current = review?.current;
     if (!order || !current || !review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || review.quoteCents === null || owner.consentProposalKey !== proposalKey(order)) return;
-    void act(async () => { await post(`/api/orders/${pathId(order.id)}/contract`, { action: "approve", contractId: current.contractId, contractHash: current.contractHash, quoteCents: review.quoteCents, acceptQuote: true, acceptCancellationTerms: true }); owner.quoteAccepted = false; owner.termsAccepted = false; });
+    void act(async () => { await post(`/api/orders/${pathId(order.id)}/contract`, { action: "approve", contractId: current.contractId, contractHash: current.contractHash, quoteCents: review.quoteCents, acceptQuote: true, acceptCancellationTerms: true }); owner.quoteAccepted = false; owner.termsAccepted = false; appState.currentPage = "progress"; });
   };
   toggleAgreementItem = () => { owner.error = "照护清单不能在确认页直接改动；请补充资料并重新生成方案。"; renderCurrentPage(); };
 
@@ -318,7 +459,9 @@
     void act(async () => { await loadOrder(id); });
   };
   window.ownerSelectOrder = (id) => {
-    history.replaceState({ orderId: id }, "", orderUrl(id));
+    // 只有在进度页、报告页里切换订单才把订单写进地址栏（刷新后停留在进度页）；
+    // 在方案页切换两只宠物的订单时停留在方案页，不跳走。
+    if (appState.currentPage === "progress" || appState.currentPage === "report") history.replaceState({ orderId: id }, "", orderUrl(id));
     void act(async () => { await loadOrder(id); });
   };
   const eventLabels = {
@@ -326,14 +469,65 @@
     CONTRACT_OWNER_CONFIRMED: "主人确认报价与方案", CONTRACT_PROVIDER_CONFIRMED: "服务方确认接单", PROVIDER_DEPARTED: "服务方已出发",
     TASK_VERIFIED: "任务核验已记录", REPORT_DRAFTED: "服务报告草案已生成", REPORT_ACCEPTED: "主人已验收",
   };
+  const ACTIVE_ORDER_STATUSES = ["PLAN_REVIEW", "PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING"];
+  /** 订单进度下方的主人操作：验收、付款（模拟余额）。主人没有任何“提交信息”的按钮。 */
+  function ownerOrderActions(order) {
+    const payment = order.payment || { paid: false };
+    const balance = typeof owner.wallet?.balanceCents === "number" ? owner.wallet.balanceCents : null;
+    if (payment.paid) {
+      return `<section class="scrap-card p-3.5" data-pay-state="paid"><h3 class="font-hand text-base">已付款</h3><p class="text-xs text-[#3F6B37] mt-1">🐾 已从演示余额扣除 ${money(payment.amountCents)}，余额 ${money(payment.balanceAfterCents)}</p><p class="text-[10px] text-[#9A8578] mt-1">模拟付款，不涉及真实资金。本次会话已存入左上角的历史会话，下一个需求会开启新的会话。</p><button onclick="navigateTo('publish')" class="coral-sticker-btn w-full mt-2.5 py-2 rounded-xl text-sm">发下一个需求</button></section>`;
+    }
+    if (order.status === "COMPLETED") {
+      const enough = balance === null || balance >= (order.priceCents || 0);
+      return `<section class="scrap-card p-3.5" data-pay-state="due"><h3 class="font-hand text-base">服务完成，去付款</h3><p class="text-xs mt-1">应付 <strong>${money(order.priceCents)}</strong> · 演示余额 ${balance === null ? "读取中" : money(balance)}</p>${enough ? "" : '<p class="text-[11px] text-[#B5442E] mt-1">演示余额不足，无法付款。</p>'}<button onclick="ownerPay()" ${owner.busy || !enough ? "disabled" : ""} class="coral-sticker-btn w-full mt-2.5 py-2 rounded-xl text-sm disabled:opacity-50">模拟付款（扣除演示余额）</button><p class="text-[10px] text-[#9A8578] mt-1.5">模拟余额只在站内记账，不涉及真实支付。付款后本次会话自动进入历史会话。</p></section>`;
+    }
+    if (["SUBMITTED", "ACCEPTANCE_PENDING"].includes(order.status)) {
+      return `<section class="scrap-card p-3.5"><h3 class="font-hand text-base">服务已提交，等你验收</h3><p class="text-xs text-[#5A4638] mt-1">查看报告并验收后，就可以付款。</p><button onclick="navigateTo('report')" class="coral-sticker-btn w-full mt-2.5 py-2 rounded-xl text-sm">查看报告并验收</button></section>`;
+    }
+    return "";
+  }
   renderProgressPage = function () {
     if (owner.loading) return loadingCard("正在加载订单");
     const order = activeOrder();
-    if (!order) return `<div class="space-y-3.5 pt-1"><h1 class="font-hand text-xl">它今天的一天</h1>${errorCard()}${emptyCard("还没有服务订单。", "发个需求", "publish")}</div>`;
+    if (!order) return `<div class="space-y-3.5 pt-1"><h1 class="font-hand text-xl">任务线</h1>${errorCard()}${emptyCard("还没有服务订单。", "发个需求", "publish")}</div>`;
     const events = Array.isArray(order.eventsV13) ? order.eventsV13 : [];
-    const tasks = Array.isArray(order.visitsV13) ? order.visitsV13.flatMap((visit) => visit.tasks || []) : [];
-    return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl">它今天的一天</h1><p class="text-xs text-[#9A8578]">${h(petName(order))} · ${h(orderStatus[order.status] || order.status)}</p></div><button onclick="navigateTo('report')" class="text-xs font-bold bg-[#A8C6A1]/60 px-3 py-1.5 rounded-full">📋 本单存档</button></header>${errorCard()}${selectOrderButtons()}<section class="scrap-card p-3.5"><p class="text-xs">订单 ${h(order.id)}</p><p class="text-xs text-[#5A4638]">后端报价：${money(order.priceCents)}</p><p class="text-xs text-[#5A4638]">${order.contractReview?.providerConfirmed ? "双方已确认" : order.contractReview?.ownerConfirmed ? "主人已确认，等待服务方" : "方案未生效"}</p></section><div class="relative pl-6 pr-1 pt-2 space-y-4"><div class="absolute left-[15px] top-3 bottom-4 w-[3px] border-l-[2.5px] border-dashed border-[#E8674A]/70"></div>${events.length ? events.map((event) => `<div class="relative"><span class="absolute -left-[22px] top-1 w-4 h-4 rounded-full bg-[#A8C6A1] border-2 border-[#3B2B21]"></span><div class="scrap-card p-3"><div class="flex items-center justify-between"><span class="text-xs font-bold">${h(eventLabels[event.eventType] || event.eventType)}</span><span class="font-note text-xs text-[#9A8578]">${date(event.createdAt)}</span></div></div></div>`).join("") : emptyCard("时间线尚无记录。")}</div>${tasks.length ? `<section class="scrap-card p-3.5"><h2 class="font-hand text-base">任务与证据</h2>${tasks.map((task) => `<div class="border-b border-dashed py-2"><p class="text-xs font-bold">${h(task.title)} · ${h(task.status)}</p><p class="text-[10px] text-[#5A4638]">${h(task.instruction || "")}</p><p class="text-[10px] text-[#5C87A8]">已接收证据 ${task.evidences?.length || 0} 条 · 核验 ${task.verifications?.length || 0} 次</p>${task.issues?.filter((issue) => issue.status !== "RESOLVED").map((issue) => `<p class="text-[10px] text-[#B5442E]">待处理：${h(issue.reason)}</p>`).join("") || ""}</div>`).join("")}</section>` : ""}<button onclick="ownerReload()" class="w-full text-xs py-2 rounded-xl border">刷新订单进度</button></div>`;
+    const line = window.PetWorldSitter?.renderReadonlyLine ? window.PetWorldSitter.renderReadonlyLine(order) : "";
+    const timeline = events.length ? `<details class="scrap-card p-3.5"><summary class="font-hand text-sm cursor-pointer">时间线（${events.length}）</summary><div class="mt-2 space-y-1.5">${events.map((event) => `<div class="flex items-center justify-between text-[11px]"><span>${h(eventLabels[event.eventType] || event.eventType)}</span><span class="font-note text-[#9A8578]">${date(event.createdAt)}</span></div>`).join("")}</div></details>` : "";
+    const transcript = owner.viewSessionId && owner.viewMessages.length ? `<details class="scrap-card p-3.5" data-transcript><summary class="font-hand text-sm cursor-pointer">对话记录（${owner.viewMessages.length}）</summary><div class="mt-2 space-y-2.5">${chatMessagesHtml(owner.viewMessages)}</div></details>` : "";
+    return `<div class="space-y-3 pt-1"><div class="flex items-center justify-between px-1"><span class="text-[10px] text-[#9A8578]">订单 ${h(order.id)} · ${h(orderStatus[order.status] || order.status)} · ${money(order.priceCents)}</span><button onclick="navigateTo('report')" class="text-xs font-bold bg-[#A8C6A1]/60 px-3 py-1.5 rounded-full">📋 本单存档</button></div>${errorCard()}${selectOrderButtons()}${line}${ownerOrderActions(order)}${timeline}${transcript}<button onclick="ownerReload()" class="w-full text-xs py-2 rounded-xl border">刷新订单进度</button></div>`;
   };
+  window.ownerPay = () => {
+    const order = activeOrder();
+    if (!order || order.status !== "COMPLETED" || order.payment?.paid) return;
+    void act(async () => {
+      const data = await post(`/api/orders/${pathId(order.id)}/pay`, {});
+      if (typeof showToast === "function") showToast(`已付款 ${money(data.payment?.amountCents)}，演示余额 ${money(data.payment?.balanceAfterCents)}`);
+    });
+  };
+  // 历史会话：打开某一次会话。有订单就看它的任务完成进度（附对话记录），没有订单就回到那次对话。
+  window.ownerOpenSession = (sessionId, orderId) => {
+    void act(async () => {
+      const data = await api(`/api/conversations/${pathId(sessionId)}`);
+      owner.viewMessages = data.messages || [];
+      owner.viewSessionId = sessionId;
+      if (orderId) {
+        owner.pinnedConversationId = "";
+        await loadOrder(orderId);
+        history.pushState({ orderId }, "", orderUrl(orderId));
+        appState.currentPage = "progress";
+      } else {
+        owner.pinnedConversationId = sessionId;
+        appState.currentPage = "publish";
+      }
+    });
+  };
+  // 订单进行中时，进度页每 10 秒自动刷新，主人能看到服务方一步步完成
+  setInterval(() => {
+    if (appState.role !== "owner" || appState.currentPage !== "progress" || owner.busy || owner.loading || document.visibilityState !== "visible") return;
+    const order = activeOrder();
+    if (!order || !ACTIVE_ORDER_STATUSES.includes(order.status)) return;
+    void loadOrder(order.id).then(() => { if (appState.currentPage === "progress" && !owner.busy) renderCurrentPage(); }).catch(() => undefined);
+  }, 10000);
   simulateUploadMissingPhoto = () => { owner.error = "证据只能由服务方现场上传，主人不能模拟补传。"; renderCurrentPage(); };
 
   renderReportPage = function () {
@@ -343,7 +537,7 @@
     if (!report) return `<div class="space-y-3"><h1 class="font-hand text-xl">本单存档报告</h1>${errorCard()}${selectOrderButtons()}${emptyCard("报告尚未生成；签退后由服务方提交任务记录。")}</div>`;
     const tasks = details.tasks || [], items = new Map((report.snapshot?.items || []).map((item) => [item.taskId, item]));
     const unresolved = tasks.some((task) => task.issues?.some((issue) => issue.status !== "RESOLVED"));
-    const taskHtml = tasks.map((task) => { const item = items.get(task.id), verification = task.verifications?.at(-1); return `<div class="border-b border-dashed border-[#9A8578]/30 py-2"><p class="text-xs font-bold">${h(task.title)} · ${h(item?.fulfillmentState || task.fulfillmentState)}</p>${verification ? `<p class="text-[10px] text-[#5C87A8]">核验 v${verification.version}：${h(verification.reason || verification.fulfillmentState)}</p>` : ""}${task.issues?.map((issue) => `<p class="text-[10px] text-[#B5442E]">工单 ${h(issue.status)}：${h(issue.reason)}</p>`).join("") || ""}</div>`; }).join("");
+    const taskHtml = tasks.map((task) => { const item = items.get(task.id), verification = task.verifications?.[0]; return `<div class="border-b border-dashed border-[#9A8578]/30 py-2"><p class="text-xs font-bold">${h(task.title)} · ${h(item?.fulfillmentState || task.fulfillmentState)}</p>${verification ? window.PetWorldVerification.html(verification, h) : ""}${task.issues?.map((issue) => `<p class="text-[10px] text-[#B5442E]">工单 ${h(issue.status)}：${h(issue.reason)}</p>`).join("") || ""}</div>`; }).join("");
     const evidence = tasks.flatMap((task) => (task.evidences || []).map((item) => ({ ...item, taskTitle: task.title })));
     const evidenceHtml = evidence.map((item) => { const src = `/api/evidences/${pathId(item.id)}/preview`; return `<button data-photo-preview data-photo-src="${h(src)}" data-photo-title="${h(item.taskTitle)}" data-photo-time="${h(date(item.receivedAt))}" class="polaroid-frame cursor-pointer"><img src="${h(src)}" alt="${h(item.taskTitle)} ${h(item.evidenceRole)}" class="w-full h-14 object-cover"><p class="font-note text-[9px] text-center mt-1">${h(item.evidenceRole)}</p></button>`; }).join("");
     return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl">本单存档报告</h1><p class="text-xs text-[#9A8578]">报告 v${h(report.version)} · ${h(report.status === "ACCEPTED" ? "已验收" : "待验收")}</p></div><button onclick="navigateTo('progress')" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">← 时间线</button></header>${errorCard()}${selectOrderButtons()}<div class="scrap-card-kraft p-4 pt-5 relative"><div class="absolute -top-2.5 left-4 bg-[#F3E3CE] px-3 py-0.5 rounded-t-lg text-[10px]">${h(petName(order))}的照护档案袋</div><div class="flex items-center justify-between mb-3"><div class="postmark-stamp w-16 h-16 text-[10px]">${h(report.status === "ACCEPTED" ? "已验收" : "待验收")}</div><div class="text-right"><p class="font-hand text-lg">${h(orderStatus[order.status] || order.status)}</p><p class="text-xs">协议版本 v${h(report.contractVersion)}</p></div></div>${report.snapshot?.summary ? `<p class="text-xs mb-3">${h(report.snapshot.summary)}</p>` : ""}<div class="bg-[#FFFDF9] rounded-xl p-3 border mb-3"><h3 class="font-hand text-sm">① 今天做了这些事：</h3>${taskHtml || '<p class="text-xs">尚无任务记录</p>'}</div><div class="mb-4"><h3 class="font-hand text-sm mb-2">② 证据贴纸墙：</h3><div class="grid grid-cols-3 gap-2">${evidenceHtml || '<p class="text-xs col-span-3">尚无照片证据</p>'}</div></div>${details.billing?.length ? `<div class="receipt-box px-3.5 py-2.5 text-xs"><strong>③ 费用记录</strong>${details.billing.map((item) => `<p>${h(item.feeType)} · 平台费用 ${money(item.platformFeeCents)} · ${h(item.state === "SIMULATED" ? "模拟计费" : item.state)}</p>`).join("")}</div>` : ""}</div><div class="scrap-card p-3.5 mt-1"><h3 class="font-hand text-sm">验收与评分</h3>${report.status === "ACCEPTED" ? `<p class="text-xs text-[#3F6B37]">🐾 已于 ${date(report.acceptedAt)} 验收</p>` : `<button onclick="acceptReport()" ${unresolved || owner.busy ? "disabled" : ""} class="coral-sticker-btn w-full mt-2.5 py-2 rounded-xl text-sm disabled:opacity-50">${unresolved ? "工单处理后可验收" : "确认验收这一单"}</button>`}${order.status === "COMPLETED" ? `<div class="flex gap-1 mt-2">${[1,2,3,4,5].map((score) => `<button onclick="setReportScore(${score})" class="score-star ${owner.score >= score ? "on" : ""}" aria-label="${score} 分">★</button>`).join("")}</div><button onclick="ownerRateService()" ${owner.score < 1 || owner.busy ? "disabled" : ""} class="text-xs text-[#E8674A] underline mt-2">提交服务评分</button>` : ""}</div></div>`;
@@ -382,7 +576,7 @@
   renderProfilePage = function () {
     if (owner.loading) return loadingCard("正在加载我的手账");
     const isCat = appState.companionType === "cat";
-    return `<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl">我的手账屋</h1><p class="text-xs text-[#9A8578]">管理毛孩子、常用地址与订单</p></header>${errorCard()}<div class="role-card p-3.5 flex items-center justify-between"><div><p class="text-xs font-bold">切换到宠托师身份</p><p class="text-[10px] text-[#5C87A8]">接单、任务线、现场证据</p></div><button onclick="toggleRole()" class="text-[11px] text-white bg-[#5C87A8] px-3 py-1.5 rounded-full">去接单 →</button></div><div class="scrap-card p-4 flex items-center justify-between"><div class="flex items-center gap-3"><span class="text-2xl">🧑</span><div><h2 class="font-hand text-lg">${h(owner.user?.displayName || "当前用户")}</h2><p class="text-xs text-[#9A8578]">${owner.pets.length} 只宠物 · ${owner.orders.length} 笔订单</p></div></div></div><div class="scrap-card-apricot p-4"><h3 class="font-hand text-base">选择你的手账陪伴伙伴</h3><div class="grid grid-cols-2 gap-2.5 mt-2"><button onclick="switchCompanion('cat')" class="p-2.5 rounded-xl border-2 text-left ${isCat ? "border-[#E8674A]" : "border-transparent"}">🐱 小栖</button><button onclick="switchCompanion('dog')" class="p-2.5 rounded-xl border-2 text-left ${!isCat ? "border-[#E8674A]" : "border-transparent"}">🐶 阿浪</button></div></div><div class="scrap-card p-3.5 space-y-2.5 text-xs"><div class="flex justify-between border-b border-dashed py-1"><span>📍 常用上门地址</span><a href="/addresses?next=%2Fmobile" class="text-[#E8674A]">${owner.addresses.length} 个已保存 · 管理 →</a></div>${owner.addresses.slice(0, 2).map((address) => `<p class="text-[#5A4638]">${h(address.label)} · ${h(address.city)}${h(address.district)}${h(address.detail)}</p>`).join("")}</div>${profileOrderCards()}</div>`;
+    return `<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl">我的手账屋</h1><p class="text-xs text-[#9A8578]">管理毛孩子、常用地址与订单</p></header>${errorCard()}<div class="role-card p-3.5 flex items-center justify-between"><div><p class="text-xs font-bold">切换到宠托师身份</p><p class="text-[10px] text-[#5C87A8]">接单、任务线、现场证据</p></div><button onclick="toggleRole()" class="text-[11px] text-white bg-[#5C87A8] px-3 py-1.5 rounded-full">去接单 →</button></div><div class="scrap-card p-4 flex items-center justify-between"><div class="flex items-center gap-3"><span class="text-2xl">🧑</span><div><h2 class="font-hand text-lg">${h(owner.user?.displayName || "当前用户")}</h2><p class="text-xs text-[#9A8578]">${owner.pets.length} 只宠物 · ${owner.orders.length} 笔订单</p></div></div></div><div class="scrap-card p-4" data-wallet><h3 class="font-hand text-base">演示余额</h3><p class="font-hand text-2xl text-[#E8674A] mt-1">${owner.wallet ? money(owner.wallet.balanceCents) : "读取中"}</p><p class="text-[10px] text-[#9A8578] mt-1">${h(owner.wallet?.notice || "模拟余额（演示）：只在站内记账，不涉及真实支付")}</p></div><div class="scrap-card-apricot p-4"><h3 class="font-hand text-base">选择你的手账陪伴伙伴</h3><div class="grid grid-cols-2 gap-2.5 mt-2"><button onclick="switchCompanion('cat')" class="p-2.5 rounded-xl border-2 text-left ${isCat ? "border-[#E8674A]" : "border-transparent"}">🐱 小栖</button><button onclick="switchCompanion('dog')" class="p-2.5 rounded-xl border-2 text-left ${!isCat ? "border-[#E8674A]" : "border-transparent"}">🐶 阿浪</button></div></div><div class="scrap-card p-3.5 space-y-2.5 text-xs"><div class="flex justify-between border-b border-dashed py-1"><span>📍 常用上门地址</span><a href="/addresses?next=%2Fmobile" class="text-[#E8674A]">${owner.addresses.length} 个已保存 · 管理 →</a></div>${owner.addresses.slice(0, 2).map((address) => `<p class="text-[#5A4638]">${h(address.label)} · ${h(address.city)}${h(address.district)}${h(address.detail)}</p>`).join("")}</div>${profileOrderCards()}</div>`;
   };
 
   const originalNavigate = navigateTo;

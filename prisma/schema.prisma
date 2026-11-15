@@ -314,23 +314,26 @@ enum AgentInteractionStatus {
 }
 
 model User {
-  id               String            @id @default(cuid())
-  phone            String?           @unique
-  displayName      String
-  role             UserRole          @default(USER)
-  demoKey          String?           @unique
-  avatarUrl        String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  pets             Pet[]             @relation("PetOwner")
-  sessions         Session[]
-  ownedOrdersV13   Order[]           @relation("OrderOwner")
-  sitterOrdersV13  Order[]           @relation("OrderSitter")
-  visitsV13        VisitV13[]        @relation("VisitSitter")
-  agentSessions    AgentSession[]
-  notificationsV13 NotificationV13[]
+  id                String             @id @default(cuid())
+  phone             String?            @unique
+  displayName       String
+  role              UserRole           @default(USER)
+  demoKey           String?            @unique
+  avatarUrl         String?
+  /// 演示用模拟余额（分）。只在站内记账，不是真实资金。
+  walletCents       Int                @default(50000)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  walletEntries     WalletEntry[]
+  pets              Pet[]              @relation("PetOwner")
+  sessions          Session[]
+  ownedOrdersV13    Order[]            @relation("OrderOwner")
+  sitterOrdersV13   Order[]            @relation("OrderSitter")
+  visitsV13         VisitV13[]         @relation("VisitSitter")
+  agentSessions     AgentSession[]
+  notificationsV13  NotificationV13[]
   agentInteractions AgentInteraction[] @relation("AgentInteractionActor")
-  serviceAddresses ServiceAddress[]
+  serviceAddresses  ServiceAddress[]
 
   @@schema("public")
 }
@@ -379,9 +382,15 @@ model ServiceAddress {
   id         String    @id @default(cuid())
   ownerId    String
   label      String
+  country    String    @default("中国")
+  province   String?
   city       String    @default("北京市")
   district   String
   detail     String
+  /// 手机定位的坐标，或按所选地区中心点估算的坐标（locationSource 区分）
+  latitude   Float?
+  longitude  Float?
+  locationSource String?
   isDefault  Boolean   @default(false)
   lastUsedAt DateTime?
   createdAt  DateTime  @default(now())
@@ -538,30 +547,30 @@ model Media {
 }
 
 model ProviderProfile {
-  id                 String         @id @default(cuid())
-  userId             String?
-  type               ProviderType
-  serviceTypes       String[]
-  species            String[]
-  districts          String[]
-  priceText          String
-  tierPricing        Json?
-  bio                String
-  status             ProviderStatus @default(pending)
-  linkedPublicPetIds String[]
-  isExample          Boolean        @default(false)
-  isListed           Boolean        @default(true)
-  businessName       String?
-  latitude           Float?
-  longitude          Float?
-  serviceRadiusM     Int?
-  demoFlag           Boolean        @default(false)
-  suspendedAt        DateTime?
-  suspendReason      String?
-  upheldComplaintCount Int          @default(0)
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-  ordersV13          Order[]        @relation("OrderProvider")
+  id                   String         @id @default(cuid())
+  userId               String?
+  type                 ProviderType
+  serviceTypes         String[]
+  species              String[]
+  districts            String[]
+  priceText            String
+  tierPricing          Json?
+  bio                  String
+  status               ProviderStatus @default(pending)
+  linkedPublicPetIds   String[]
+  isExample            Boolean        @default(false)
+  isListed             Boolean        @default(true)
+  businessName         String?
+  latitude             Float?
+  longitude            Float?
+  serviceRadiusM       Int?
+  demoFlag             Boolean        @default(false)
+  suspendedAt          DateTime?
+  suspendReason        String?
+  upheldComplaintCount Int            @default(0)
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+  ordersV13            Order[]        @relation("OrderProvider")
 
   @@unique([userId, type])
   @@index([status, isListed])
@@ -569,30 +578,30 @@ model ProviderProfile {
 }
 
 model ProviderApplication {
-  id           String         @id @default(cuid())
-  applicantId  String
-  profileId    String?
-  serviceTypes String[]
-  species      String[]
-  districts    String[]
-  priceText    String
-  bio          String
-  status       ProviderStatus @default(pending)
-  version      Int            @default(1)
-  originLatitude Float?
-  originLongitude Float?
-  serviceRadiusM Int?
-  tierPricing  Json?
-  healthReportMediaId String?
-  healthReportIssuedAt DateTime?
+  id                    String              @id @default(cuid())
+  applicantId           String
+  profileId             String?
+  serviceTypes          String[]
+  species               String[]
+  districts             String[]
+  priceText             String
+  bio                   String
+  status                ProviderStatus      @default(pending)
+  version               Int                 @default(1)
+  originLatitude        Float?
+  originLongitude       Float?
+  serviceRadiusM        Int?
+  tierPricing           Json?
+  healthReportMediaId   String?
+  healthReportIssuedAt  DateTime?
   healthReportExpiresAt DateTime?
-  reviewReason String?
-  reviewedBy   String?
-  reviewedAt   DateTime?
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-  reviewLogs   ProviderReviewLog[]
-  documents    ProviderDocument[]
+  reviewReason          String?
+  reviewedBy            String?
+  reviewedAt            DateTime?
+  createdAt             DateTime            @default(now())
+  updatedAt             DateTime            @updatedAt
+  reviewLogs            ProviderReviewLog[]
+  documents             ProviderDocument[]
 
   @@index([applicantId, status])
   @@schema("public")
@@ -616,24 +625,24 @@ model ProviderReviewLog {
 }
 
 model ProviderDocument {
-  id            String              @id @default(cuid())
+  id            String               @id @default(cuid())
   applicantId   String
   providerId    String?
   applicationId String?
   type          String
-  storageKey    String              @unique
+  storageKey    String               @unique
   mimeType      String
   sizeBytes     Int
   sha256        String
   originalName  String
   issuedAt      DateTime?
   expiresAt     DateTime?
-  status        String              @default("SUBMITTED")
-  createdAt     DateTime            @default(now())
+  status        String               @default("SUBMITTED")
+  createdAt     DateTime             @default(now())
   application   ProviderApplication? @relation(fields: [applicationId], references: [id], onDelete: SetNull)
 
-  @@index([applicantId, createdAt])
   @@unique([applicantId, sha256])
+  @@index([applicantId, createdAt])
   @@index([applicationId, type])
   @@schema("public")
 }
@@ -945,20 +954,20 @@ model AuditLog {
 }
 
 model UsageLog {
-  id           String   @id @default(cuid())
-  userId       String?
-  orderId      String?
-  feature      String
-  mode         String
-  model        String?
-  inputTokens  Int?
-  outputTokens Int?
-  costCny      Decimal? @db.Decimal(10, 6)
-  cacheHit     Boolean  @default(false)
-  durationMs   Int?
-  fallback     Boolean  @default(false)
+  id             String   @id @default(cuid())
+  userId         String?
+  orderId        String?
+  feature        String
+  mode           String
+  model          String?
+  inputTokens    Int?
+  outputTokens   Int?
+  costCny        Decimal? @db.Decimal(10, 6)
+  cacheHit       Boolean  @default(false)
+  durationMs     Int?
+  fallback       Boolean  @default(false)
   fallbackReason String?
-  createdAt    DateTime @default(now())
+  createdAt      DateTime @default(now())
 
   @@index([feature, createdAt])
   @@index([orderId, createdAt])
@@ -968,49 +977,50 @@ model UsageLog {
 /// V1.3 unified order. This model deliberately has a separate table name so
 /// the pre-contest Booking/ServiceRequest data can be migrated incrementally.
 model Order {
-  id                  String            @id @default(cuid())
-  source              OrderSource
-  requestId           String?
-  ownerId             String
-  petId               String
-  providerId          String?
-  sitterId            String?
-  serviceType         String            @default("CAT_HOME_VISIT")
-  status              OrderStatusV13    @default(DRAFT)
-  requestRaw          String?
-  requestParsed       Json?
-  district            String?
-  addressRef          String?
+  id                     String             @id @default(cuid())
+  source                 OrderSource
+  requestId              String?
+  ownerId                String
+  petId                  String
+  providerId             String?
+  sitterId               String?
+  serviceType            String             @default("CAT_HOME_VISIT")
+  status                 OrderStatusV13     @default(DRAFT)
+  requestRaw             String?
+  requestParsed          Json?
+  district               String?
+  addressRef             String?
   serviceAddressSnapshot Json?
-  priceCents          Int?
-  pricingSnapshot     Json?
-  ownerConfirmedAt    DateTime?
-  providerConfirmedAt DateTime?
-  sourceLockedAt      DateTime?
-  timezone            String            @default("Asia/Shanghai")
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
-  paidPaymentId       String?           @db.Uuid
-  owner               User              @relation("OrderOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  pet                 Pet               @relation("OrderPet", fields: [petId], references: [id], onDelete: Cascade)
-  provider            ProviderProfile?  @relation("OrderProvider", fields: [providerId], references: [id], onDelete: SetNull)
-  sitter              User?             @relation("OrderSitter", fields: [sitterId], references: [id], onDelete: SetNull)
-  contracts           CareContractV13[]
-  visitsV13           VisitV13[]
-  tasksV13            TaskV13[]
-  issuesV13           IssueV13[]
-  eventsV13           OrderEventV13[]
-  reportsV13          ReportV13[]
-  billingEntriesV13   BillingEntryV13[]
-  evidencesV13        EvidenceV13[]
-  agentSessions       AgentSession[]
-  verificationsV13    VerificationV13[]
-  notificationsV13    NotificationV13[]
-  agentInteractions   AgentInteraction[]
-  agentToolCalls      AgentToolCall[]
-  agentRuns           AgentRun[]
-  agentContext        OrderAgentContext?
-  complaints          Complaint[]
+  priceCents             Int?
+  pricingSnapshot        Json?
+  ownerConfirmedAt       DateTime?
+  providerConfirmedAt    DateTime?
+  sourceLockedAt         DateTime?
+  timezone               String             @default("Asia/Shanghai")
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
+  paidPaymentId          String?            @db.Uuid
+  owner                  User               @relation("OrderOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  pet                    Pet                @relation("OrderPet", fields: [petId], references: [id], onDelete: Cascade)
+  provider               ProviderProfile?   @relation("OrderProvider", fields: [providerId], references: [id], onDelete: SetNull)
+  sitter                 User?              @relation("OrderSitter", fields: [sitterId], references: [id], onDelete: SetNull)
+  contracts              CareContractV13[]
+  visitsV13              VisitV13[]
+  tasksV13               TaskV13[]
+  issuesV13              IssueV13[]
+  eventsV13              OrderEventV13[]
+  reportsV13             ReportV13[]
+  billingEntriesV13      BillingEntryV13[]
+  evidencesV13           EvidenceV13[]
+  agentSessions          AgentSession[]
+  verificationsV13       VerificationV13[]
+  notificationsV13       NotificationV13[]
+  agentInteractions      AgentInteraction[]
+  agentToolCalls         AgentToolCall[]
+  agentRuns              AgentRun[]
+  agentContext           OrderAgentContext?
+  complaints             Complaint[]
+  walletEntries          WalletEntry[]
 
   @@index([ownerId, status])
   @@index([providerId, status])
@@ -1121,6 +1131,9 @@ model TaskV13 {
   visitId               String
   contractVersion       Int
   code                  String
+  /// 多只宠物的订单里这条任务针对的宠物 id；单只宠物为空串
+  subjectKey            String              @default("")
+  subjectName           String?
   sequenceNo            Int                 @default(0)
   title                 String
   instruction           String
@@ -1128,8 +1141,8 @@ model TaskV13 {
   verificationQuestions Json
   status                TaskStatusV13       @default(PENDING)
   fulfillmentState      FulfillmentStateV13 @default(SELF_REPORTED)
-  submission             Json?
-  submittedAt            DateTime?
+  submission            Json?
+  submittedAt           DateTime?
   createdAt             DateTime            @default(now())
   updatedAt             DateTime            @updatedAt
   order                 Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -1138,7 +1151,7 @@ model TaskV13 {
   issues                IssueV13[]
   verifications         VerificationV13[]
 
-  @@unique([orderId, visitId, code])
+  @@unique([orderId, visitId, code, subjectKey])
   @@index([visitId, status])
   @@schema("public")
 }
@@ -1161,7 +1174,7 @@ model CaptureTokenV13 {
 }
 
 model EvidenceV13 {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   orderId           String
   visitId           String
   taskId            String
@@ -1173,14 +1186,17 @@ model EvidenceV13 {
   originalObjectKey String
   previewObjectKey  String
   sha256            String
-  duplicateFlag     Boolean  @default(false)
+  duplicateFlag     Boolean   @default(false)
   duplicateOfId     String?
   byteLength        Int
-  receivedAt        DateTime @default(now())
-  createdAt         DateTime @default(now())
-  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  visit             VisitV13 @relation(fields: [visitId], references: [id], onDelete: Cascade)
-  task              TaskV13  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  receivedAt        DateTime  @default(now())
+  /// 拍摄时间（设备时钟 / EXIF / 文件修改时间），与服务器接收时间分开；为空表示只有接收时间
+  capturedAt        DateTime?
+  capturedAtSource  String?
+  createdAt         DateTime  @default(now())
+  order             Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  visit             VisitV13  @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  task              TaskV13   @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, idempotencyKey])
   @@index([taskId, sha256])
@@ -1276,9 +1292,9 @@ model VerificationV13 {
   visit             VisitV13            @relation(fields: [visitId], references: [id], onDelete: Cascade)
   task              TaskV13             @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
+  @@unique([taskId, version])
   @@index([taskId, createdAt])
   @@index([orderId, createdAt])
-  @@unique([taskId, version])
   @@schema("public")
 }
 
@@ -1322,9 +1338,9 @@ model AgentInteraction {
   order          Order                  @relation(fields: [orderId], references: [id], onDelete: Cascade)
   actor          User                   @relation("AgentInteractionActor", fields: [actorId], references: [id], onDelete: Cascade)
 
+  @@unique([orderId, idempotencyKey])
   @@index([orderId, status])
   @@index([actorId, status])
-  @@unique([orderId, idempotencyKey])
   @@schema("public")
 }
 
@@ -1366,7 +1382,7 @@ model AgentRun {
   steps            Int             @default(0)
   degraded         Boolean         @default(false)
   status           String
-  traceId           String
+  traceId          String
   createdAt        DateTime        @default(now())
   updatedAt        DateTime        @updatedAt
   order            Order           @relation(fields: [orderId], references: [id], onDelete: Cascade)
@@ -1535,4 +1551,23 @@ model BusinessOutbox {
   @@index([nextAttemptAt, leaseUntil])
   @@map("business_outbox")
   @@schema("integration")
+}
+
+/// 模拟余额流水：订单付款扣减模拟余额（amountCents 为负）。同一订单同一类型只有一条。
+model WalletEntry {
+  id                String   @id @default(cuid())
+  userId            String
+  orderId           String?
+  kind              String
+  amountCents       Int
+  balanceAfterCents Int
+  idempotencyKey    String   @unique
+  simulated         Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  order             Order?   @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@unique([orderId, kind])
+  @@index([userId, createdAt])
+  @@schema("public")
 }

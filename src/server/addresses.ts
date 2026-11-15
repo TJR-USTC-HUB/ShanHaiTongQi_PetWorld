@@ -1,15 +1,21 @@
 import { Prisma } from "@prisma/client";
-import { serviceAddressInputSchema, serviceAddressUpdateSchema, serviceDistrictSchema, type ServiceAddressView } from "@/lib/contracts/service-address";
+import { serviceAddressInputSchema, serviceAddressUpdateSchema, serviceDistrictCentres, type ServiceAddressView } from "@/lib/contracts/service-address";
+import { placeCentre, type GeoPoint } from "@/lib/regions";
 import { prisma } from "@/server/db";
 import { OrderError } from "@/server/orders/state-machine";
 
 type Db = typeof prisma | Prisma.TransactionClient;
 type AddressRow = Awaited<ReturnType<typeof prisma.serviceAddress.findFirstOrThrow>>;
 
-export const districtCentres: Record<(typeof serviceDistrictSchema.options)[number], { latitude: number; longitude: number }> = {
-  海淀区: { latitude: 39.983, longitude: 116.307 },
-  朝阳区: { latitude: 39.93, longitude: 116.45 },
-};
+export const districtCentres = serviceDistrictCentres;
+
+/** 地址的大致坐标：优先手机定位的坐标；否则按“区 → 市 → 省 → 国家”的顺序取中心点估算；都没有就拒绝，因为无法匹配服务方。 */
+export function resolveAddressCoordinates(input: { country: string; province?: string | null; city: string; district: string; latitude?: number | null; longitude?: number | null; locationSource?: "DEVICE" | "ESTIMATE" | null }): { latitude: number; longitude: number; locationSource: "DEVICE" | "ESTIMATE" } {
+  if (typeof input.latitude === "number" && typeof input.longitude === "number") return { latitude: input.latitude, longitude: input.longitude, locationSource: input.locationSource ?? "DEVICE" };
+  const centre: GeoPoint | undefined = placeCentre(input);
+  if (!centre) throw new OrderError("CONFLICT", "无法确定这个地区的大致位置：请用“使用当前位置”，或选择列表里已有的城市或国家");
+  return { ...centre, locationSource: "ESTIMATE" };
+}
 
 export function addressReference(id: string) { return `address:${id}`; }
 export function addressIdFromReference(ref: string | null | undefined) {
@@ -18,8 +24,9 @@ export function addressIdFromReference(ref: string | null | undefined) {
 
 function view(row: AddressRow): ServiceAddressView {
   return {
-    id: row.id, label: row.label as ServiceAddressView["label"], city: "北京市",
-    district: row.district as ServiceAddressView["district"], detail: row.detail,
+    id: row.id, label: row.label as ServiceAddressView["label"], country: row.country, province: row.province, city: row.city,
+    district: row.district, detail: row.detail,
+    latitude: row.latitude, longitude: row.longitude, locationSource: (row.locationSource as ServiceAddressView["locationSource"]) ?? null,
     isDefault: row.isDefault, lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
@@ -48,7 +55,8 @@ export async function createServiceAddress(ownerId: string, raw: unknown, db: ty
     const first = await tx.serviceAddress.count({ where: { ownerId } }) === 0;
     const isDefault = input.isDefault || first;
     if (isDefault) await tx.serviceAddress.updateMany({ where: { ownerId, isDefault: true }, data: { isDefault: false } });
-    const row = await tx.serviceAddress.create({ data: { ownerId, label: input.label, district: input.district, detail: input.detail, isDefault } });
+    const place = resolveAddressCoordinates(input);
+    const row = await tx.serviceAddress.create({ data: { ownerId, label: input.label, country: input.country, province: input.province ?? (input.city === "北京市" ? "北京市" : null), city: input.city, district: input.district, detail: input.detail, isDefault, ...place } });
     await tx.auditLog.create({ data: { actorId: ownerId, action: "service_address_created", resourceType: "ServiceAddress", resourceId: row.id, metadata: { district: row.district } } });
     return view(row);
   });
@@ -60,7 +68,12 @@ export async function updateServiceAddress(ownerId: string, addressId: string, r
     await lockOwner(tx, ownerId);
     const existing = await readOwnedServiceAddress(ownerId, addressId, tx);
     if (input.isDefault) await tx.serviceAddress.updateMany({ where: { ownerId, isDefault: true, id: { not: addressId } }, data: { isDefault: false } });
-    const row = await tx.serviceAddress.update({ where: { id: existing.id }, data: input });
+    // 改了地区但没给坐标：按新地区重新估算，避免坐标还停在旧地区
+    const regionChanged = ["country", "province", "city", "district"].some((key) => key in input);
+    const place = input.latitude !== undefined || regionChanged
+      ? resolveAddressCoordinates({ country: input.country ?? existing.country, province: input.province ?? existing.province, city: input.city ?? existing.city, district: input.district ?? existing.district, latitude: input.latitude ?? (regionChanged ? null : existing.latitude), longitude: input.longitude ?? (regionChanged ? null : existing.longitude), locationSource: input.locationSource ?? (regionChanged && input.latitude === undefined ? null : (existing.locationSource as "DEVICE" | "ESTIMATE" | null)) })
+      : {};
+    const row = await tx.serviceAddress.update({ where: { id: existing.id }, data: { ...input, ...place } });
     await tx.auditLog.create({ data: { actorId: ownerId, action: "service_address_updated", resourceType: "ServiceAddress", resourceId: row.id, metadata: { fields: Object.keys(input) } } });
     return view(row);
   });

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginDemoViaForm } from "./support/demo-login";
 
 // These tests mock only the conversation HTTP boundary to exercise UI behavior;
 // they do not claim that order creation or the care workflow succeeded.
@@ -23,7 +24,7 @@ const streamDone = (response: unknown) => ({ status: 200, contentType: "text/eve
 
 async function login(page: Page) {
   await page.goto("/login");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await loginDemoViaForm(page, "A", { goto: false });
   await expect(page).toHaveURL(/\/assistant$/);
 }
 

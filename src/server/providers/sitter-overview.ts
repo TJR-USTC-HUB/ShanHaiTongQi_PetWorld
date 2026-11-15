@@ -1,6 +1,7 @@
 import { prisma } from "@/server/db";
 import { getLatestProviderApplication } from "@/server/providers";
 import { listProviderTaskOffers } from "@/server/orders/product-system";
+import { demoUploadEnabled } from "@/server/orders/fulfillment";
 
 /** Sitter-only read model. Order detail and state changes still use the order domain. */
 export async function getSitterOverview(user: { id: string; displayName: string }) {
@@ -21,5 +22,5 @@ export async function getSitterOverview(user: { id: string; displayName: string 
   }, orderBy: { updatedAt: "desc" }, take: 100 }) : [];
   const offers = profile?.status === "approved" && profile.isListed ? await listProviderTaskOffers(user.id) : null;
   const recommended = offers?.recommended.filter((offer) => !offer.providerId) ?? [];
-  return { user: { id: user.id, displayName: user.displayName }, application, profile, recommended, orders };
+  return { user: { id: user.id, displayName: user.displayName }, application, profile, recommended, orders, features: { demoUpload: demoUploadEnabled() } };
 }

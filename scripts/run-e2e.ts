@@ -14,7 +14,7 @@ catch (error) { console.error((error as Error).message); process.exit(1); }
 // the local app a developer is using. Keys are ephemeral and never printed.
 const env: NodeJS.ProcessEnv = {
   ...process.env, DATABASE_URL: testUrl, AI_MODE: "fake", DEMO_MODE: "true",
-  VITEST: "false", PETWORLD_E2E: "true", WECHAT_GATEWAY_BASE_URL: "",
+  VITEST: "false", PETWORLD_E2E: "true", VISION_VERIFY: "off", // 图片内容核验会把照片发往第三方模型，回归测试不开启 WECHAT_GATEWAY_BASE_URL: "",
   PHONE_ENC_KEY: randomBytes(32).toString("base64"), PHONE_HMAC_KEY: randomBytes(32).toString("base64"),
   ADMIN_BOOTSTRAP_USERNAME: `admin_e2e_${randomBytes(6).toString("hex")}`,
   ADMIN_BOOTSTRAP_PASSWORD: randomBytes(32).toString("base64url"),

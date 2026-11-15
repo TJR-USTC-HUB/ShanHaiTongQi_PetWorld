@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { loginDemoViaForm } from "./support/demo-login";
 import { PrismaClient } from "@prisma/client";
 import { expect, test } from "@playwright/test";
 
@@ -14,8 +15,7 @@ test("后台按 Order ID 只读查询订单与时间线，普通用户不可访�
   await db.orderEventV13.create({ data: { orderId: order.id, eventType: "ORDER_CREATED", actorId: owner.id, payload: { address: sensitive, source: "test" }, traceId: `tr_${randomUUID()}`, idempotencyKey: randomUUID() } });
 
   try {
-    await page.goto("/login");
-    await page.getByRole("button", { name: "进入 ADMIN", exact: true }).click();
+    await loginDemoViaForm(page, "ADMIN");
     await expect(page).toHaveURL(/\/assistant$/);
     const unauthorized = await page.request.get("/api/admin/orders");
     expect(unauthorized.status()).toBe(401);

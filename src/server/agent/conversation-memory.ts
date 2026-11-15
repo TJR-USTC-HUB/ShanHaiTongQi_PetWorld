@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { normalizeSpecies } from "@/lib/contracts/service-type";
 import { conversationStateSchema, conversationContextSchema, petProfileFieldsSchema, parsedRequestSchema, type ConversationContext, type ConversationDomainServices, type ConversationState, type ParsedRequest, type PetProfileFields } from "@/lib/contracts";
 
 type MemoryRequest = { requestId: string; orderId: string; ownerId: string; rawText: string; context: ConversationContext };
@@ -94,12 +95,12 @@ export class MemoryConversationDomainServices implements ConversationDomainServi
     const replay = this.replay(idempotencyKey, { input, actorId });
     if (replay.existing) return replay.existing.value as { petId: string };
     const draft = state.petDrafts.find((item) => item.draftId === input.draftId);
-    if (!draft || draft.revision !== input.draftRevision || !draft.fields.name || !["猫", "猫咪"].includes(draft.fields.species ?? "")) throw new Error("PET_DRAFT_NOT_CONFIRMABLE");
+    if (!draft || draft.revision !== input.draftRevision || !draft.fields.name || !normalizeSpecies(draft.fields.species)) throw new Error("PET_DRAFT_NOT_CONFIRMABLE");
     if (draft.confirmedPetId) return { petId: draft.confirmedPetId };
     const petId = `pet-${randomUUID()}`;
     this.createdPets.set(petId, { ownerId: actorId, fields: petProfileFieldsSchema.parse(draft.fields) });
     draft.confirmedPetId = petId;
-    state.context.pets.push({ petId, name: draft.fields.name, species: draft.fields.species!, color: draft.fields.color,
+    state.context.pets.push({ petId, name: draft.fields.name, species: normalizeSpecies(draft.fields.species)!, color: draft.fields.color,
       personality: draft.fields.personality, diet: draft.fields.diet, careNotes: draft.fields.careNotes,
     });
     state.revision++;

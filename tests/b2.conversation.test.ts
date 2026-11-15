@@ -45,8 +45,8 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
   it("answers a greeting with a concrete next step instead of repeating a generic confirmation", async () => {
     const f = fixture();
     const response = await f.service.respond(turn("你好"), "owner-1");
-    expect(response.text).toContain("你好，我可以帮你整理猫咪档案和上门照护需求");
-    expect(response.text).toContain("其中一只猫的名字");
+    expect(response.text).toContain("你好，我可以帮你整理宠物档案和上门照护需求");
+    expect(response.text).toContain("是什么动物");
     expect(response.cards).toEqual([]);
     expect(response.mode).toBe("fake");
   });
@@ -128,7 +128,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const f = fixture({ context: { referenceTime: "2030-01-01T08:00:00+08:00", pets: [{ petId: "pet-1", name: "奶糖", species: "猫" }], known: {}, sourceSpans: [] } });
     const response = await f.service.respond(turn("我需要明天中午喂我的宠物"), "owner-1");
     const request = response.cards.find((card) => card.kind === "REQUEST_CONFIRM");
-    expect(request?.data).toMatchObject({ known: { serviceType: "CAT_HOME_VISIT", petId: "pet-1" } });
+    expect(request?.data).toMatchObject({ known: { serviceType: "PET_HOME_VISIT", petId: "pet-1" } });
     expect(request?.data.missingRequired).toContain("preferredStart");
     expect(response.text).toContain("待确认草稿");
   });
@@ -148,9 +148,9 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
   it("keeps one anonymous cat draft through name, diet and no-taboo short answers", async () => {
     const f = fixture();
     let response = await f.service.respond(turn("我有一只猫"), "owner-1");
-    expect(response.question).toContain("名字");
+    expect(response.question).toContain("毛色");
     const originalId = response.cards[0].id;
-    for (const [index, answer] of ["奶糖", "白色", "2岁", "怕生", "鸡肉粮", "没有", "无"].entries()) {
+    for (const [index, answer] of ["白色", "2岁", "怕生", "鸡肉粮", "没有", "无"].entries()) {
       response = await f.service.respond(turn(answer, `short-${index}`), "owner-1");
       expect(response.cards.filter((card) => card.kind === "PET_PROFILE_CONFIRM")).toHaveLength(1);
       expect(response.cards[0].id).toBe(originalId);
@@ -158,7 +158,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     }
     const state = await f.services.readConversation("conversation-1", "owner-1");
     expect(state.petDrafts).toHaveLength(1);
-    expect(state.petDrafts[0].fields).toMatchObject({ name: "奶糖", color: "白色", birthApprox: "2岁", personality: "怕生", diet: "鸡肉粮", taboos: "没有", careNotes: "无" });
+    expect(state.petDrafts[0].fields).toMatchObject({ color: "白色", birthApprox: "2岁", personality: "怕生", diet: "鸡肉粮", taboos: "没有", careNotes: "无" });
     expect(state.petDrafts[0].missingFields).toEqual([]);
     expect(f.services.createdPets.size).toBe(0);
   });
@@ -166,7 +166,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const f = fixture();
     const response = await f.service.respond(turn("请照顾我家的猫，2030-01-02 09:00到10:00，价格80元。"), "owner-1");
     const card = response.cards.find((item) => item.kind === "REQUEST_CONFIRM");
-    expect(card?.data).toMatchObject({ known: { serviceType: "CAT_HOME_VISIT", budgetCents: 8000 } });
+    expect(card?.data).toMatchObject({ known: { serviceType: "PET_HOME_VISIT", budgetCents: 8000 } });
     expect(response.question).toBeDefined();
   });
   it("persists only parsed drafts against A's pre-authorized real request ID", async () => {
@@ -180,8 +180,14 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const f = fixture(); const response = await f.service.respond(turn("明天帮我遛狗，预算100元。"), "owner-1");
     expect(response.unsupportedService).toBe(true); expect(response.text).toContain("暂不支持");
     expect(response.cards).toEqual([]); expect(f.services.createdPets.size).toBe(0);
-    const feedingDog = await fixture().service.respond(turn("我希望明天喂狗"), "owner-1");
-    expect(feedingDog.unsupportedService).toBe(true); expect(feedingDog.text).toContain("暂不支持"); expect(feedingDog.cards).toEqual([]);
+  });
+  it("treats feeding a dog as an in-scope request: draft cards, pet-first follow-up and the missing items", async () => {
+    const feedingDog = await fixture().service.respond(turn("我要喂狗"), "owner-1");
+    expect(feedingDog.unsupportedService).toBe(false);
+    const petCard = feedingDog.cards.find((card) => card.kind === "PET_PROFILE_CONFIRM");
+    expect(petCard?.data).toMatchObject({ fields: { species: "狗" } });
+    expect(feedingDog.cards.find((card) => card.kind === "REQUEST_CONFIRM")?.data).toMatchObject({ known: { serviceType: "PET_HOME_VISIT" } });
+    expect(feedingDog.question).toContain("毛色"); expect(feedingDog.text).toContain("服务时间"); expect(feedingDog.text).toContain("服务地点");
   });
   it("streams status then validated text/cards, and never emits done after a domain failure", async () => {
     const f = fixture(); const events: ConversationStreamEvent[] = [];
@@ -207,10 +213,10 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     expect(services.parsedRequests.get("request-1")?.known.budgetCents).toBe(8000);
     services.setRequestMessage("request-1", "owner-1", "2030年1月2日9点到10点");
     await parse({ orderId: "order-1", requestId: "request-1", rawText: "另一个模型伪造文本" }, { ...execution, idempotencyKey: "parse-2" });
-    expect(services.parsedRequests.get("request-1")?.known).toMatchObject({ serviceType: "CAT_HOME_VISIT", budgetCents: 8000, preferredStart: "2030-01-02T09:00:00+08:00" });
+    expect(services.parsedRequests.get("request-1")?.known).toMatchObject({ serviceType: "PET_HOME_VISIT", budgetCents: 8000, preferredStart: "2030-01-02T09:00:00+08:00" });
     await expect(parse({ orderId: "other-order", requestId: "request-1", rawText: "" }, execution)).rejects.toThrow("REQUEST_SOURCE_SCOPE_MISMATCH");
     services.setRequestMessage("request-1", "owner-1", "明天帮我遛狗，预算100元");
-    await expect(parse({ orderId: "order-1", requestId: "request-1", rawText: "" }, { ...execution, idempotencyKey: "parse-3" })).rejects.toThrow("UNSUPPORTED_SERVICE_CAT_HOME_VISIT_ONLY");
+    await expect(parse({ orderId: "order-1", requestId: "request-1", rawText: "" }, { ...execution, idempotencyKey: "parse-3" })).rejects.toThrow("UNSUPPORTED_SERVICE_OUT_OF_SCOPE");
     expect(services.parsedRequests.get("request-1")?.known.budgetCents).toBe(8000);
   });
 });

@@ -14,3 +14,12 @@ uploads/
 *.log
 
 *.tsbuildinfo
+
+# 手机扫码演示的二维码（含本机局域网地址，不提交）
+experiments/phone-entry-qr.png
+
+# 手机 HTTPS 演示的本地证书（含私钥）与公开的 CA 证书副本，不提交
+.certs/
+public/demo-ca.crt
+experiments/phone-entry-qr-http.png
+experiments/phone-entry-qr-https.png

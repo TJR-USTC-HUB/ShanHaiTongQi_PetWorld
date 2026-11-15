@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
+import { isHomeVisitService } from "@/lib/contracts/service-type";
 import { careContractInputSchema, parsedRequestSchema, personalizedCareContractSchema, carePetSnapshotSchema } from "@/lib/contracts";
 import { contractReviewDetailsSchema, type ContractConsent } from "@/lib/contracts/contract-review";
 import { hashCareContract } from "@/server/ai/care-contract";
@@ -7,7 +8,10 @@ import { prisma } from "@/server/db";
 import { OrderError } from "./state-machine";
 
 export type ReviewDb = typeof prisma | Prisma.TransactionClient;
-export type ReviewOrder = Prisma.OrderGetPayload<{ include: { pet: true; provider: true; contracts: true; eventsV13: true } }>;
+export type ReviewOrder = Prisma.OrderGetPayload<{ include: { pet: true; provider: true; contracts: true; eventsV13: true } }> & {
+  /** 同一订单里的其他宠物（请求里的 petIds 去掉主宠物），按主人发布时的顺序 */
+  extraPets?: Array<Prisma.PetGetPayload<Record<string, never>>>;
+};
 const codes = ["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "CHECKOUT"] as const;
 const careFields = ["vaccinationStatus", "waterType", "suppliesLocation", "emergencyPlan"] as const;
 export function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
@@ -20,7 +24,12 @@ export async function readReviewOrder(orderId: string, actorId: string, db: Revi
   const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: true, provider: true, contracts: { orderBy: { version: "desc" } }, eventsV13: { orderBy: { createdAt: "asc" } } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
   if (order.ownerId !== actorId && !(order.provider?.userId === actorId && order.provider.status === "approved")) throw new OrderError("FORBIDDEN", "无权查看该订单");
-  return order;
+  // 一次发布多只宠物：请求里的 petIds 去掉主宠物，其余宠物必须是这位主人的
+  const known = record(record(order.requestParsed).known);
+  const extraIds = Array.isArray(known.petIds) ? known.petIds.filter((id): id is string => typeof id === "string" && id !== order.petId) : [];
+  if (!extraIds.length) return order;
+  const pets = await db.pet.findMany({ where: { id: { in: extraIds }, ownerId: order.ownerId } });
+  return { ...order, extraPets: extraIds.flatMap((id) => pets.find((pet) => pet.id === id) ?? []) };
 }
 
 export function reviewDetails(order: ReviewOrder) {
@@ -34,7 +43,7 @@ export function quoteCents(order: ReviewOrder): number | null {
 }
 
 export function reviewInputFingerprint(order: ReviewOrder) {
-  return fingerprint({ petId: order.petId, petProfile: order.pet.profile, requestParsed: order.requestParsed, providerId: order.providerId, providerServiceTypes: order.provider?.serviceTypes, quoteCents: quoteCents(order), details: reviewDetails(order) });
+  return fingerprint({ petId: order.petId, petProfile: order.pet.profile, extraPets: order.extraPets?.map((pet) => ({ id: pet.id, profile: pet.profile })), requestParsed: order.requestParsed, providerId: order.providerId, providerServiceTypes: order.provider?.serviceTypes, quoteCents: quoteCents(order), details: reviewDetails(order) });
 }
 
 export function buildProductContractInput(order: ReviewOrder) {
@@ -46,23 +55,28 @@ export function buildProductContractInput(order: ReviewOrder) {
   const sourceSpans = Array.isArray(raw.sourceSpans) ? [...raw.sourceSpans] : [];
   if (!sourceSpans.some((span) => record(span).field === "petId")) sourceSpans.push({ field: "petId", text: "本订单引用主人已授权的宠物档案", source: "pet_profile" });
   const request = parsedRequestSchema.parse({ ...raw, requestId, known, missingRequired: [], ownerQuestions: [], sourceSpans });
-  const pet = carePetSnapshotSchema.parse({ petId: order.pet.id, name: order.pet.name, species: order.pet.species,
-    ...Object.fromEntries(["color", "personality", "diet", "taboos", "healthNotes", "careNotes", "breed"].filter((field) => typeof profile[field] === "string").map((field) => [field, profile[field]])),
-    ...(typeof profile.catCount === "number" ? { catCount: profile.catCount } : {}),
-    ...(profile.feeding && typeof profile.feeding === "object" ? { feeding: profile.feeding } : {}),
-  });
+  const petSnapshot = (row: { id: string; name: string; species: string; profile: unknown }) => {
+    const data = record(row.profile);
+    return carePetSnapshotSchema.parse({ petId: row.id, name: row.name, species: row.species,
+      ...Object.fromEntries(["color", "personality", "diet", "taboos", "healthNotes", "careNotes", "breed"].filter((field) => typeof data[field] === "string").map((field) => [field, data[field]])),
+      ...(typeof data.catCount === "number" ? { catCount: data.catCount } : {}),
+      ...(data.feeding && typeof data.feeding === "object" ? { feeding: data.feeding } : {}),
+    });
+  };
+  const pet = petSnapshot(order.pet);
+  const extraPets = (order.extraPets ?? []).map(petSnapshot);
   const sourced = (field: string, value: string, kind: "request" | "pet_profile" = "request") => ({ value, source: { kind, field, text: value, recordId: kind === "request" ? requestId : pet.petId } });
   const careDetails = Object.fromEntries(careFields.flatMap((field) => typeof details[field] === "string" ? [[field, sourced(field, details[field])]] : typeof profile[field] === "string" ? [[field, sourced(field, profile[field], "pet_profile")]] : []));
   const offeredPriceCents = quoteCents(order);
   return careContractInputSchema.parse({
-    order: { orderId: order.id, source: order.source, ownerId: order.ownerId, petId: order.petId, status: order.status, serviceType: "CAT_HOME_VISIT", ...(order.providerId ? { providerId: order.providerId } : {}), ...(order.district ? { district: order.district } : {}), ...(order.contracts[0] ? { contractVersion: order.contracts[0].version } : {}) },
-    nextVersion: (order.contracts[0]?.version ?? 0) + 1, pet, request, careDetails,
+    order: { orderId: order.id, source: order.source, ownerId: order.ownerId, petId: order.petId, status: order.status, serviceType: isHomeVisitService(order.serviceType) ? order.serviceType : "PET_HOME_VISIT", ...(order.providerId ? { providerId: order.providerId } : {}), ...(order.district ? { district: order.district } : {}), ...(order.contracts[0] ? { contractVersion: order.contracts[0].version } : {}) },
+    nextVersion: (order.contracts[0]?.version ?? 0) + 1, pet, ...(extraPets.length ? { extraPets } : {}), request, careDetails,
     ...(details.cancellationTerms ? { ownerCancellationTerms: sourced("cancellationTerms", details.cancellationTerms) } : {}),
     ...(details.foodBrand || details.feedingAmountG !== undefined ? { feedingOverride: {
       ...(details.foodBrand ? { foodBrand: sourced("foodBrand", details.foodBrand) } : {}),
       ...(details.feedingAmountG !== undefined ? { amountG: { value: details.feedingAmountG, source: { kind: "request", field: "feedingAmountG", text: String(details.feedingAmountG), recordId: requestId } } } : {}),
     } } : {}),
-    ...(order.provider ? { provider: { providerId: order.provider.id, serviceTypes: order.provider.serviceTypes.filter((value) => value === "CAT_HOME_VISIT"), taskCodes: codes, ...(offeredPriceCents !== null ? { quoteCents: offeredPriceCents, pricingTerms: `后端距离阶梯报价 ${offeredPriceCents} 分，须双方明确确认。` } : {}) } } : {}),
+    ...(order.provider ? { provider: { providerId: order.provider.id, serviceTypes: order.provider.serviceTypes.filter((value) => isHomeVisitService(value)), taskCodes: codes, ...(offeredPriceCents !== null ? { quoteCents: offeredPriceCents, pricingTerms: `后端距离阶梯报价 ${offeredPriceCents} 分，须双方明确确认。` } : {}) } } : {}),
     taskPreferences: [], historyOmissions: [],
   });
 }
@@ -106,9 +120,10 @@ export function contractReview(order: ReviewOrder) {
   const ownerConfirmed = Boolean(ownerEvent);
   const providerConfirmed = Boolean(providerEvent);
   const plan = draft ? {
-    tasks: draft.tasks.map((task) => ({ code: task.code, title: task.title, instruction: task.instruction, requiredEvidence: task.requiredEvidence, evidenceRequirements: task.evidenceRequirements, verificationQuestions: (task.verificationQuestions ?? []).map(({ id, prompt, kind, options }) => ({ id, prompt, kind, ...(options ? { options } : {}) })) })),
-    specialRequirements: draft.specialInstructions.map(({ id, text }) => ({ id, text })),
-    prohibitions: (draft.prohibitions ?? []).map(({ id, text }) => ({ id, text })),
+    tasks: draft.tasks.map((task) => ({ code: task.code, title: task.title, instruction: task.instruction, requiredEvidence: task.requiredEvidence, evidenceRequirements: task.evidenceRequirements, sources: task.sources, ...(task.subject ? { subject: task.subject } : {}), verificationQuestions: (task.verificationQuestions ?? []).map(({ id, prompt, kind, options }) => ({ id, prompt, kind, ...(options ? { options } : {}) })) })),
+    specialRequirements: draft.specialInstructions.map(({ id, text, sources }) => ({ id, text, sources })),
+    prohibitions: (draft.prohibitions ?? []).map(({ id, text, sources }) => ({ id, text, sources })),
+    ...(draft.pets?.length ? { pets: draft.pets } : {}),
     serviceWindow: draft.visitWindow, ...(draft.durationMinutes ? { durationMinutes: draft.durationMinutes } : {}),
   } : undefined;
   return {

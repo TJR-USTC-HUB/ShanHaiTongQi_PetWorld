@@ -28,19 +28,19 @@ export const parseCases: RealBusinessParseCase[] = [
     id: "fixture-quote",
     message: "我的猫叫松饼，是一只橘猫，3岁，怕生，每次吃40克猫粮，不能吃鱼。需要2030年1月3日09:00到10:00上门照护，服务区域海淀区，预算96元。",
     context: context(),
-    expected: { petNames: ["松饼"], known: { serviceType: "CAT_HOME_VISIT", district: "海淀区", budgetCents: 9600, feedingAmountG: 40 } },
+    expected: { petNames: ["松饼"], known: { serviceType: "PET_HOME_VISIT", district: "海淀区", budgetCents: 9600, feedingAmountG: 40 } },
   },
   {
     id: "missing-time",
     message: "请安排猫咪上门照护，服务区域朝阳区，预算88元，时间还没定。",
     context: context(undefined, "朝阳区"),
-    expected: { known: { serviceType: "CAT_HOME_VISIT", budgetCents: 8800 }, absent: ["preferredStart", "preferredEnd"] },
+    expected: { known: { serviceType: "PET_HOME_VISIT", budgetCents: 8800 }, absent: ["preferredStart", "preferredEnd"] },
   },
   {
     id: "missing-location",
     message: "请安排2030年1月5日14:00到15:00上门照护猫咪，预算75元。",
     context: context(),
-    expected: { known: { serviceType: "CAT_HOME_VISIT", preferredStart: "2030-01-05T14:00:00+08:00", preferredEnd: "2030-01-05T15:00:00+08:00", budgetCents: 7500 }, absent: ["district", "serviceAddressRef"] },
+    expected: { known: { serviceType: "PET_HOME_VISIT", preferredStart: "2030-01-05T14:00:00+08:00", preferredEnd: "2030-01-05T15:00:00+08:00", budgetCents: 7500 }, absent: ["district", "serviceAddressRef"] },
   },
   {
     id: "two-cats",

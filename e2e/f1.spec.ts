@@ -1,8 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { loginDemoViaForm } from "./support/demo-login";
 
 test("宠物档案白名单通过 API 生效，旧页面重定向", async ({ page }) => {
   await page.goto("/login");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await loginDemoViaForm(page, "A", { goto: false });
   await page.request.post("/api/auth/demo", { data: { demoKey: "A" } });
   const created = await page.request.post("/api/pets", { data: { name: `F1-${Date.now()}`, species: "猫", profile: { personality: "亲人但慢热", secretNote: "私有" } } });
   expect(created.ok()).toBeTruthy();
@@ -23,7 +24,7 @@ test("宠物档案白名单通过 API 生效，旧页面重定向", async ({ pag
 
 test("跨宠物权限由服务端拒绝", async ({ page }) => {
   await page.goto("/login");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await loginDemoViaForm(page, "A", { goto: false });
   await page.request.post("/api/auth/demo", { data: { demoKey: "A" } });
   const first = (await (await page.request.post("/api/pets", { data: { name: `F1-a-${Date.now()}`, species: "猫" } })).json()).data.pet as { id: string };
   await page.request.post("/api/auth/demo", { data: { demoKey: "B" } });

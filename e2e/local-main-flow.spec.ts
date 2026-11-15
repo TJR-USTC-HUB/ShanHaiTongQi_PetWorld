@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { loginDemoViaForm } from "./support/demo-login";
 
 async function newOwner(page: Page) {
   await page.goto("/login");
@@ -70,8 +71,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
     await ownerConfirm.click();
     await expect(owner.getByText(/主人已确认，等待服务方确认，方案尚未生效/)).toBeVisible();
 
-    await provider.goto("/login");
-    await provider.getByRole("button", { name: "进入 C", exact: true }).click();
+    await loginDemoViaForm(provider, "C");
     await expect(provider).toHaveURL(/\/assistant$/);
     await provider.goto(orderPath);
     await expect(provider.getByText(/本次投喂40g/)).toBeVisible();

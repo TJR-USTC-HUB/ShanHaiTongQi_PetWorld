@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>山海同栖</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      min-height: 100vh;
+      width: 100%;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background-color: #F6EDE1;
+      background-image:
+        radial-gradient(circle at 10% 14%, rgba(255, 186, 140, 0.42), transparent 44%),
+        radial-gradient(circle at 90% 8%, rgba(150, 202, 236, 0.38), transparent 46%),
+        radial-gradient(circle at 82% 90%, rgba(168, 224, 196, 0.34), transparent 46%),
+        radial-gradient(circle at 14% 88%, rgba(250, 178, 200, 0.28), transparent 46%),
+        radial-gradient(#DCC9B4 1px, transparent 1px),
+        linear-gradient(to right, rgba(186, 164, 140, 0.09) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(186, 164, 140, 0.09) 1px, transparent 1px);
+      background-size: auto, auto, auto, auto, 22px 22px, 44px 44px, 44px 44px;
+      user-select: none;
+    }
+
+    /* 手机演示壳：始终保持 390×844 手机视口样式 */
+    .phone-shell {
+      position: relative;
+      width: 390px;
+      height: 844px;
+      max-width: 100vw;
+      max-height: 100dvh;
+      border-radius: 42px;
+      border: 6px solid #4A382C;
+      box-shadow:
+        0 32px 70px -18px rgba(59, 43, 33, 0.34),
+        0 10px 26px -10px rgba(59, 43, 33, 0.18),
+        inset 0 0 0 2px #FFFDFB;
+      overflow: hidden;
+      background-color: #FFF9F3;
+    }
+
+    @media (max-width: 420px) {
+      .phone-shell {
+        width: 100vw;
+        height: 100dvh;
+        border: 0;
+        border-radius: 0;
+      }
+    }
+
+    /* 封面层 */
+    .cover-stage {
+      position: absolute;
+      inset: 0;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 64px 24px 36px;
+      background-image:
+        linear-gradient(180deg, rgba(20, 14, 10, 0.24) 0%, rgba(20, 14, 10, 0.04) 45%, rgba(20, 14, 10, 0.38) 100%),
+        url("./cover-bg.jpg?v=20261114204137");
+      background-size: cover;
+      background-position: center center;
+      background-repeat: no-repeat;
+      cursor: grab;
+      touch-action: none;
+      transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease;
+    }
+
+    .cover-stage:active {
+      cursor: grabbing;
+    }
+
+    .cover-stage.is-opening {
+      transform: translateY(-100%) !important;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .cover-title-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+
+    /* 纵向排列 山海同栖 */
+    .cover-title {
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+      font-family:
+        "方正字迹-龙吟体 简",
+        "FZZJ-LongYTJW",
+        "FZLongYinTi-S-GB",
+        "FangSong",
+        "STFangsong",
+        "仿宋",
+        "FangSong_GB2312",
+        serif;
+      color: #FFFDF9;
+      font-size: 54px;
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      line-height: 1.2;
+      text-shadow:
+        0 4px 20px rgba(28, 16, 10, 0.65),
+        0 1px 4px rgba(28, 16, 10, 0.85);
+    }
+
+    .cover-swipe {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      color: rgba(255, 253, 249, 0.94);
+      font-family: "FangSong", "STFangsong", "仿宋", "PingFang SC", serif;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.68);
+    }
+
+    .cover-arrow {
+      font-size: 22px;
+      line-height: 1;
+      animation: floatUp 1.6s ease-in-out infinite;
+    }
+
+    @keyframes floatUp {
+      0%, 100% { transform: translateY(3px); opacity: 0.65; }
+      50% { transform: translateY(-4px); opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+  <div class="phone-shell">
+    <div class="cover-stage" id="cover">
+      <div class="cover-title-wrap">
+        <h1 class="cover-title">山海同栖</h1>
+      </div>
+      <div class="cover-swipe">
+        <span class="cover-arrow">⌃</span>
+        <span>上滑进入登录界面</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let opening = false;
+    const coverEl = document.getElementById("cover");
+
+    function enterLogin() {
+      if (opening) return;
+      opening = true;
+      coverEl.classList.add("is-opening");
+      setTimeout(() => {
+        if (window.location.protocol === "file:") {
+          window.location.href = "http://127.0.0.1:3000/login";
+        } else {
+          window.location.href = "/login";
+        }
+      }, 320);
+    }
+
+    // 支持鼠标按住上滑 / 触摸上滑 / 轻点
+    let startY = null;
+    let isDragging = false;
+
+    coverEl.addEventListener("pointerdown", (e) => {
+      if (opening) return;
+      startY = e.clientY;
+      isDragging = true;
+      coverEl.style.transition = "none";
+      if (coverEl.setPointerCapture) coverEl.setPointerCapture(e.pointerId);
+    });
+
+    coverEl.addEventListener("pointermove", (e) => {
+      if (!isDragging || startY === null || opening) return;
+      const dy = startY - e.clientY;
+      if (dy > 0) {
+        coverEl.style.transform = `translateY(-${Math.min(dy * 0.75, 260)}px)`;
+      }
+    });
+
+    function finishPointer(e) {
+      if (!isDragging || startY === null) return;
+      const dy = startY - (e.clientY ?? startY);
+      isDragging = false;
+      startY = null;
+      coverEl.style.transition = "transform 0.38s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.34s ease";
+      if (dy > 24 || Math.abs(dy) < 6) {
+        enterLogin();
+      } else {
+        coverEl.style.transform = "";
+      }
+    }
+
+    coverEl.addEventListener("pointerup", finishPointer);
+    coverEl.addEventListener("pointercancel", finishPointer);
+
+    // 支持触控板双指滑动或鼠标滚轮
+    window.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaY) > 16) enterLogin();
+    }, { passive: true });
+
+    // 支持键盘上方向键 / 回车 / 空格
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "ArrowUp" || e.key === "Enter" || e.key === " ") enterLogin();
+    });
+  </script>
+</body>
+</html>

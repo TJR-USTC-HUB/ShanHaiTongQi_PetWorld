@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { loginDemoViaForm } from "./support/demo-login";
 
 async function loginFreshOwner(page: Page) {
   await page.goto("/login");
@@ -92,11 +93,7 @@ test("两个浏览器上下文完成平台单到 CONFIRMED 并生成上门任务
   expect(orderResponse.ok()).toBeTruthy();
   const orderId = (await orderResponse.json()).data.order.id as string;
   const consent = await prepareOwnerReview(owner, orderId);
-  await provider.goto("/login");
-  await Promise.all([
-    provider.waitForResponse((response) => response.url().endsWith("/api/auth/demo") && response.request().method() === "POST"),
-    provider.getByRole("button", { name: "进入 C", exact: true }).click(),
-  ]);
+  await loginDemoViaForm(provider, "C");
   await expect(provider).toHaveURL(/\/assistant$/);
   const accepted = await provider.request.post(`/api/orders/${orderId}/provider-accept`, { data: consent });
   expect(accepted.ok()).toBeTruthy();
@@ -122,8 +119,7 @@ test("商家自有单由宠主确认协议后由绑定商家接单", async ({ br
   expect(petResponse.ok()).toBeTruthy();
   const petId = ((await petResponse.json()).data.pet as { id: string }).id;
 
-  await merchant.goto("/login");
-  await merchant.getByRole("button", { name: "进入 C", exact: true }).click();
+  await loginDemoViaForm(merchant, "C");
   await expect(merchant).toHaveURL(/\/assistant$/);
   const providersResponse = await merchant.request.get("/api/providers?type=business&serviceType=CAT_HOME_VISIT&district=海淀区&species=猫");
   expect(providersResponse.ok()).toBeTruthy();
@@ -146,9 +142,7 @@ test("商家自有单由宠主确认协议后由绑定商家接单", async ({ br
 });
 
 test("主人与宠托师身份的导航和历史抽屉按当前身份过滤", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
-  await page.request.post("/api/auth/demo", { data: { demoKey: "A" } });
+  await loginDemoViaForm(page, "A");
   await expect(page).toHaveURL(/\/assistant$/);
   await page.goto("/assistant");
   await expect(page.getByRole("navigation", { name: "主导航" })).toContainText("对话");
@@ -222,10 +216,10 @@ test("主人用自然表达发布需求后会看到待确认照护方案", async
   await page.goto("/assistant");
   await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill("我需要明天中午喂我的宠物");
   await page.getByRole("button", { name: "发送" }).click();
-  await expect(page.locator(".conversation-progress")).toContainText("本次处理进度");
-  await expect(page.locator(".conversation-progress")).toContainText("正在生成最终回复");
+  // 处理中显示进度，完成后收起，不保留思维链。
+  await expect(page.locator(".conversation-progress")).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByRole("heading", { name: "照护方案" })).toBeVisible();
-  await expect(page.getByText("服务类型：猫咪上门基础照护")).toBeVisible();
+  await expect(page.getByText("服务类型：宠物上门基础照护")).toBeVisible();
 });
 
 test("需求表达不完整时展示最终追问和缺项决策", async ({ page }) => {

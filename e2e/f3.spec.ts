@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "@playwright/test";
+import { loginDemoViaForm } from "./support/demo-login";
 
 async function loginDemo(page: Page, key: string) {
-  await page.goto("/login");
-  await page.getByRole("button", { name: `进入 ${key}`, exact: true }).click();
+  await loginDemoViaForm(page, key as "A" | "B" | "C" | "ADMIN");
   await page.request.post("/api/auth/demo", { data: { demoKey: key } });
   await expect(page).toHaveURL(/\/assistant$/);
 }
@@ -17,7 +17,7 @@ async function loginFresh(page: Page) {
 test("E04：照护者申请进入人工审核并收到补充材料决定", async ({ page }) => {
   await loginFresh(page);
   await page.goto("/sitter/me");
-  await page.getByRole("checkbox", { name: "猫咪上门基础照护" }).check();
+  await page.getByRole("checkbox", { name: "宠物上门基础照护" }).check();
   await page.getByRole("textbox", { name: "价格说明（仅文字）" }).fill("F3 测试价格 88 元/次");
   await page.getByRole("textbox", { name: "经验自述" }).fill("F3 测试经验，仅供资料人工审核。");
   await page.getByRole("button", { name: "提交申请" }).click();

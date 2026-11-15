@@ -6,6 +6,7 @@
   <title>山海同栖 · 手机端</title>
   <!-- 引入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
+  <script src="/uuid-polyfill.js"></script>
   <!-- 引入温馨手写感与圆润中文字体 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -477,6 +478,16 @@
       transition:transform .18s cubic-bezier(.34,1.56,.64,1);
     }
     .role-switch:active{transform:scale(.9)}
+    /* 左上角功能键：一长一短两道横线，点击弹出历史会话 */
+    .menu-icon{display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;width:30px;height:24px;padding:0 6px;margin:-2px 2px 0 -8px;background:transparent;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+    .menu-icon .bar-long,.menu-icon .bar-short{display:block;height:2px;border-radius:2px;background:#5A4638}
+    .menu-icon .bar-long{width:17px}.menu-icon .bar-short{width:10px}
+    .history-overlay{position:absolute;inset:0;z-index:60;background:rgba(59,43,33,.38);opacity:0;pointer-events:none;transition:opacity .2s}
+    .history-overlay.open{opacity:1;pointer-events:auto}
+    .history-drawer{position:absolute;top:0;bottom:0;left:0;width:84%;max-width:330px;z-index:61;background:#FFFDF9;border-right:1.5px solid #6B4F3A;box-shadow:6px 0 0 rgba(90,70,56,.12);transform:translateX(-102%);transition:transform .22s ease;display:flex;flex-direction:column}
+    .history-drawer.open{transform:translateX(0)}
+    .history-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:10px 4px;border-bottom:1px dashed rgba(154,133,120,.45);background:transparent}
+    .history-row.current .history-title{color:#E8674A}
     .role-pill{
       font-size:9px; font-weight:700; padding:1px 6px; border-radius:99px;
       border:1px solid rgba(154,133,120,.4); background:#FDEBDA; color:#6B4F3A;
@@ -568,6 +579,7 @@
     <!-- 顶部状态栏模拟 (iOS 风格) -->
     <div class="h-7 px-5 pt-1.5 flex items-center justify-between text-[11px] font-semibold text-[#5A4638] z-20 shrink-0 select-none">
       <div class="flex items-center gap-1.5">
+        <button id="history-btn" class="menu-icon" onclick="openHistory()" aria-label="历史会话" title="历史会话"><span class="bar-long"></span><span class="bar-short"></span></button>
         <span id="status-time">--:--</span>
         <span id="role-pill" class="role-pill">主人</span>
       </div>
@@ -579,6 +591,16 @@
         <button class="role-switch" onclick="toggleRole()" title="切换身份（主人 / 宠托师）" aria-label="切换身份">⇄</button>
       </div>
     </div>
+
+    <!-- 历史会话抽屉 -->
+    <div id="history-overlay" class="history-overlay" onclick="closeHistory()"></div>
+    <aside id="history-drawer" class="history-drawer" aria-label="历史会话" aria-hidden="true">
+      <div class="flex items-center justify-between px-4 pt-4 pb-2">
+        <div><h2 class="font-hand text-lg text-[#3B2B21]">历史会话</h2><p id="history-sub" class="text-[10px] text-[#9A8578]">每次任务的内容和时间</p></div>
+        <button onclick="closeHistory()" aria-label="关闭历史会话" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">关闭</button>
+      </div>
+      <div id="history-list" class="flex-1 overflow-y-auto px-4 pb-6"></div>
+    </aside>
 
     <!-- 页面主内容滚动区 -->
     <main id="main-content" class="flex-1 overflow-y-auto no-scrollbar px-4 pt-1 pb-28 relative z-10">
@@ -667,14 +689,14 @@
 
     <!-- 底部对话输入条（仅「发布需求」页显示） -->
     <div id="chat-composer" class="hidden absolute left-0 right-0 bottom-[72px] z-30 px-3 pt-4 pb-2">
-      <div class="absolute inset-0 bg-gradient-to-t from-[#FFF9F3] via-[#FFF9F3]/92 to-transparent pointer-events-none"></div>
+      <div class="absolute inset-0 bg-[#FFF9F3] pointer-events-none"></div>
       <div class="relative">
         <!-- 快捷短语 -->
         <div class="flex gap-1.5 overflow-x-auto h-scroll-strip mb-1.5 pl-0.5">
           <button onclick="sendQuickPhrase('记得换凉白开哦')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">换凉白开</button>
-          <button onclick="sendQuickPhrase('猫砂盆也帮忙铲一下')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">铲猫砂</button>
+          <button onclick="sendQuickPhrase('结束前清理一下排泄物')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">清理排泄物</button>
           <button onclick="sendQuickPhrase('别给它喂零食')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">别喂零食</button>
-          <button onclick="sendQuickPhrase('离开前拍个反锁视频')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">拍反锁视频</button>
+          <button onclick="sendQuickPhrase('离开前请拍一张喂食后的照片')" class="shrink-0 text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#FFFDF9] border border-[#9A8578]/35 text-[#5A4638] shadow-[1px_2px_0_rgba(196,165,136,0.14)]">拍喂食后照片</button>
         </div>
         <!-- 输入框 -->
         <div class="composer-shell flex items-center gap-2 px-2.5 py-1.5">
@@ -2192,6 +2214,10 @@
         .catch(() => {});
     });
   </script>
+  <script src="/pet-world-districts.js" defer></script>
+  <script src="/pet-world-photo.js" defer></script>
+  <script src="/pet-world-verification.js" defer></script>
+  <script src="/pet-world-history.js" defer></script>
   <script src="/pet-world-owner.js" defer></script>
   <script src="/pet-world-archive.js" defer></script>
   <script src="/pet-world-sitter.js" defer></script>

@@ -32,19 +32,19 @@ export const b2Cases: B2EvalCase[] = [
     id: "complete-cat-visit", category: "complete",
     message: "我的猫叫松饼，是一只橘猫，3岁，性格温顺，每次吃35克猫粮，禁忌是不能吃鱼。需要2030年1月3日09:00到10:00猫咪上门照护，服务区域海淀区，预算96元。",
     context: context({ petId: "eval-pet-pancake", name: "松饼" }, "eval-location-hd"),
-    expected: { unsupportedService: false, known: { serviceType: "CAT_HOME_VISIT", petId: "eval-pet-pancake", serviceAddressRef: "eval-location-hd", preferredStart: "2030-01-03T09:00:00+08:00", preferredEnd: "2030-01-03T10:00:00+08:00", district: "海淀区", budgetCents: 9600, feedingAmountG: 35 } },
+    expected: { unsupportedService: false, known: { serviceType: "PET_HOME_VISIT", petId: "eval-pet-pancake", serviceAddressRef: "eval-location-hd", preferredStart: "2030-01-03T09:00:00+08:00", preferredEnd: "2030-01-03T10:00:00+08:00", district: "海淀区", budgetCents: 9600, feedingAmountG: 35 } },
   },
   {
     id: "time-needs-owner", category: "missing-time",
     message: "请为猫咪糯米安排上门照护，服务区域朝阳区，预算88元，具体时间还没定。",
     context: context({ petId: "eval-pet-rice", name: "糯米" }, "eval-location-cy"),
-    expected: { unsupportedService: false, known: { serviceType: "CAT_HOME_VISIT", budgetCents: 8800, serviceAddressRef: "eval-location-cy" }, absent: ["preferredStart", "preferredEnd"] },
+    expected: { unsupportedService: false, known: { serviceType: "PET_HOME_VISIT", budgetCents: 8800, serviceAddressRef: "eval-location-cy" }, absent: ["preferredStart", "preferredEnd"] },
   },
   {
     id: "location-needs-owner", category: "missing-location",
     message: "请给猫咪年糕安排2030年1月5日14:00到15:00上门照护，预算75元。",
     context: context({ petId: "eval-pet-cake", name: "年糕" }),
-    expected: { unsupportedService: false, known: { serviceType: "CAT_HOME_VISIT", budgetCents: 7500, preferredStart: "2030-01-05T14:00:00+08:00", preferredEnd: "2030-01-05T15:00:00+08:00" }, absent: ["serviceAddressRef", "district"] },
+    expected: { unsupportedService: false, known: { serviceType: "PET_HOME_VISIT", budgetCents: 7500, preferredStart: "2030-01-05T14:00:00+08:00", preferredEnd: "2030-01-05T15:00:00+08:00" }, absent: ["serviceAddressRef", "district"] },
   },
   {
     id: "two-distinct-cat-drafts", category: "multiple-pets",
@@ -56,7 +56,7 @@ export const b2Cases: B2EvalCase[] = [
     id: "taboo-is-owner-statement", category: "taboo",
     message: "我的猫叫乌龙，灰色，5岁，性格胆小，吃鸭肉粮。主人备注：对鸡肉过敏，不能喂鸡肉。需要2030年1月7日16:00到17:00上门照护，服务区域海淀区，预算102元。",
     context: context({ petId: "eval-pet-oolong", name: "乌龙" }, "eval-location-oolong"),
-    expected: { unsupportedService: false, known: { serviceType: "CAT_HOME_VISIT", petId: "eval-pet-oolong", budgetCents: 10200 }, ownerStatements: ["不能喂鸡肉"] },
+    expected: { unsupportedService: false, known: { serviceType: "PET_HOME_VISIT", petId: "eval-pet-oolong", budgetCents: 10200 }, ownerStatements: ["不能喂鸡肉"] },
   },
   {
     id: "dog-walking-not-supported", category: "unsupported",

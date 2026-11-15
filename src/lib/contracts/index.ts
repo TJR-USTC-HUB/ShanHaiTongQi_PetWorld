@@ -11,12 +11,12 @@ export type LocationState = 'LOCATION_PLAUSIBLE' | 'LOCATION_UNVERIFIED' | 'LOCA
 export type BillingState = 'SIMULATED' | 'INVOICED' | 'PAID' | 'CANCELLED';
 export type TaskStatus = 'PENDING' | 'IN_PROGRESS' | 'SUBMITTED';
 export type ReportStatus = 'DRAFT' | 'READY_FOR_REVIEW' | 'ACCEPTED' | 'DISPUTED';
-export type EvidenceSourceState = 'CAPTURE_FLOW_BOUND' | 'SUPPLEMENTAL_UPLOAD' | 'SOURCE_UNVERIFIED' | 'SOURCE_FLAGGED';
+export type EvidenceSourceState = 'CAPTURE_FLOW_BOUND' | 'SYSTEM_CAMERA' | 'SUPPLEMENTAL_UPLOAD' | 'SOURCE_UNVERIFIED' | 'SOURCE_FLAGGED';
 export type EvidenceRole = 'BEFORE' | 'AFTER' | 'SINGLE';
 export type VerificationStatus = 'PENDING' | 'COMPLETED';
 export type ExceptionType = 'MISSING_EVIDENCE' | 'DUPLICATE_MEDIA' | 'LOCATION_CONFLICT' | 'TIME_CONFLICT' | 'PET_SAFETY_CONCERN';
 export type AgentActionState = 'REQUESTED' | 'SUCCEEDED' | 'FAILED';
-export type ServiceType = 'CAT_HOME_VISIT';
+export type ServiceType = 'PET_HOME_VISIT' | 'CAT_HOME_VISIT';
 export type CaptureTokenStatus = 'ISSUED' | 'CONSUMED' | 'EXPIRED';
 export type CheckinMethod = 'GPS' | 'MANUAL_CHECKIN';
 
@@ -66,3 +66,4 @@ export * from './conversation';
 export * from './care-contract';
 export * from './capabilities';
 export * from './service-address';
+export * from './service-type';

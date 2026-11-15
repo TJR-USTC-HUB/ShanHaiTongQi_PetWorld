@@ -6,6 +6,7 @@ export type EvidenceInput = {
   orderId: string; visitId: string; taskId: string; uploaderId: string; captureTokenId?: string;
   idempotencyKey: string; sourceState: string; evidenceRole: string; originalObjectKey: string;
   previewObjectKey: string; sha256: string; byteLength: number;
+  capturedAt?: Date; capturedAtSource?: string;
 };
 
 /** Preserve every upload. A repeated hash is an explicit review marker; it is

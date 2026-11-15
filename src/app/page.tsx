@@ -1,7 +1,10 @@
 import { redirect } from "next/navigation";
-import { requirePageUser } from "@/server/auth/page-user";
+import { AppCover } from "@/components/cover/AppCover";
+import { getCurrentUser } from "@/server/auth/session";
 
+/** 未登录访客先看封面，上滑进入登录；已登录用户直接进入手机端（/mobile → 线稿手账）。 */
 export default async function HomePage() {
-  await requirePageUser("/mobile");
-  redirect("/mobile");
+  const user = await getCurrentUser();
+  if (user) redirect("/mobile");
+  return <AppCover signedIn={false} displayName={null} />;
 }

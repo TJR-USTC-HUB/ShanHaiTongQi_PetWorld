@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { capabilityCheckSchema } from "./capabilities";
+import { serviceTypeSchema } from "./service-type";
 
 const id = z.string().min(1).max(200);
 const text = z.string().min(1).max(10_000);
@@ -9,7 +10,7 @@ const ids = z.array(id).max(100);
 export const orderStatusSchema = z.enum(["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED", "ARCHIVED", "CANCELLED"]);
 export const issueStatusSchema = z.enum(["OPEN", "WAITING_RESUBMISSION", "RECHECKING", "HUMAN_REVIEW", "RESOLVED", "UNRESOLVED"]);
 export const fulfillmentStateSchema = z.enum(["SELF_REPORTED", "EVIDENCE_SUPPORTED", "INSUFFICIENT", "INCONSISTENT", "HUMAN_REVIEW", "HUMAN_CONFIRMED"]);
-export const evidenceSourceStateSchema = z.enum(["CAPTURE_FLOW_BOUND", "SUPPLEMENTAL_UPLOAD", "SOURCE_UNVERIFIED", "SOURCE_FLAGGED"]);
+export const evidenceSourceStateSchema = z.enum(["CAPTURE_FLOW_BOUND", "SYSTEM_CAMERA", "SUPPLEMENTAL_UPLOAD", "SOURCE_UNVERIFIED", "SOURCE_FLAGGED"]);
 export const evidenceRoleSchema = z.enum(["BEFORE", "AFTER", "SINGLE"]);
 export const exceptionTypeSchema = z.enum(["MISSING_EVIDENCE", "DUPLICATE_MEDIA", "LOCATION_CONFLICT", "TIME_CONFLICT", "PET_SAFETY_CONCERN"]);
 
@@ -39,7 +40,7 @@ export const orderContextSchema = z.object({
   sitterId: id.optional(),
   status: orderStatusSchema,
   district: text.optional(),
-  serviceType: z.literal("CAT_HOME_VISIT").optional(),
+  serviceType: serviceTypeSchema.optional(),
   contractVersion: version.optional(),
 }).strict();
 
@@ -103,8 +104,10 @@ export const authorizedAgentContextSchema = z.object({
 export type AuthorizedAgentContext = z.infer<typeof authorizedAgentContextSchema>;
 
 export const requestKnownFieldsSchema = z.object({
-  serviceType: z.literal("CAT_HOME_VISIT").optional(),
+  serviceType: serviceTypeSchema.optional(),
   petId: id.optional(),
+  /** 本次照护的全部宠物（含 petId 指向的主宠物）；一次发布、一份规划，每只宠物一组任务。 */
+  petIds: z.array(id).min(2).max(6).optional(),
   preferredStart: z.string().datetime({ offset: true }).optional(),
   preferredEnd: z.string().datetime({ offset: true }).optional(),
   district: text.optional(),
@@ -160,6 +163,8 @@ export const contractTaskSchema = z.object({
   sources: z.array(contractSourceSchema).optional(),
   /** Deterministic checks selected from the shared capability registry. */
   checks: z.array(capabilityCheckSchema).max(20).optional(),
+  /** 多只宠物的订单：这条任务针对哪一只（同一代码的任务每只宠物一条）。单只宠物时为空。 */
+  subject: z.object({ petId: id, name: text }).strict().optional(),
 }).strict();
 
 export const careContractDraftObjectSchema = z.object({
@@ -168,7 +173,9 @@ export const careContractDraftObjectSchema = z.object({
   schemaVersion: id,
   tasks: z.array(contractTaskSchema).min(1).max(50),
   contentHash: z.string().regex(/^[a-f\d]{64}$/i),
-  serviceType: z.literal("CAT_HOME_VISIT").optional(), petId: id.optional(),
+  serviceType: serviceTypeSchema.optional(), petId: id.optional(),
+  /** 多只宠物时的清单与每只的个性化要点（展示用）。 */
+  pets: z.array(z.object({ petId: id, name: text, species: text.optional(), highlights: z.array(text).max(4).optional(), details: z.array(text).max(8).optional() }).strict()).max(6).optional(),
   visitWindow: z.object({ start: z.string().datetime({ offset: true }).optional(), end: z.string().datetime({ offset: true }).optional() }).strict().optional(),
   durationMinutes: z.number().int().positive().optional(),
   pricing: z.object({ budgetCents: z.number().int().nonnegative().optional(), offeredPriceCents: z.number().int().nonnegative().optional(), state: z.literal("SIMULATED") }).strict().optional(),

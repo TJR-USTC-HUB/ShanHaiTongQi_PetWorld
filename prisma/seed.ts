@@ -1,9 +1,12 @@
 import { PrismaClient, ProviderStatus, ProviderType, UserRole } from "@prisma/client";
 import { recordPetEvent } from "../src/server/pets/events";
+import { DEMO_PHONES } from "../src/lib/demo-accounts";
 
 const prisma = new PrismaClient();
-async function upsertDemo(demoKey: string, displayName: string, role: UserRole = UserRole.USER) {
-  return prisma.user.upsert({ where: { demoKey }, update: { displayName, role }, create: { demoKey, displayName, role, phone: `demo-${demoKey.toLowerCase()}` } });
+async function upsertDemo(demoKey: keyof typeof DEMO_PHONES, displayName: string, role: UserRole = UserRole.USER) {
+  // 演示账号用固定手机号登录（验证码 DEV_OTP_CODE），登录页没有快捷按钮。
+  const phone = DEMO_PHONES[demoKey];
+  return prisma.user.upsert({ where: { demoKey }, update: { displayName, role, phone }, create: { demoKey, displayName, role, phone } });
 }
 export async function seedDemo() {
   const a = await upsertDemo("A", "演示用户 A");
@@ -18,7 +21,7 @@ export async function seedDemo() {
   await prisma.careEntry.deleteMany({ where: { petId: milk.id, type: "diet" } });
   const entry = await prisma.careEntry.create({ data: { petId: milk.id, type: "diet", value: "早晚各一次", note: "怕生，先安静适应", occurredAt: new Date(), createdBy: a.id } });
   await recordPetEvent(prisma, { petId: milk.id, type: "care_entry", refType: "CareEntry", refId: entry.id, occurredAt: entry.occurredAt, visibility: "PRIVATE" });
-  await prisma.providerProfile.upsert({ where: { userId_type: { userId: c.id, type: ProviderType.business } }, update: { status: ProviderStatus.approved, isExample: true, isListed: true, linkedPublicPetIds: [tuanzi.id], latitude: 39.983, longitude: 116.307, serviceRadiusM: 8000, demoFlag: true, serviceTypes: ["CAT_HOME_VISIT"] }, create: { userId: c.id, type: ProviderType.business, businessName: "山野照护示例店", serviceTypes: ["CAT_HOME_VISIT"], species: ["猫"], districts: ["海淀区"], priceText: "示例价格：80 元/次", bio: "绑定演示账号 C，可走正常预约流程。", status: ProviderStatus.approved, linkedPublicPetIds: [tuanzi.id], isExample: true, isListed: true, latitude: 39.983, longitude: 116.307, serviceRadiusM: 8000, demoFlag: true } });
+  await prisma.providerProfile.upsert({ where: { userId_type: { userId: c.id, type: ProviderType.business } }, update: { status: ProviderStatus.approved, isExample: true, isListed: true, linkedPublicPetIds: [tuanzi.id], latitude: 39.983, longitude: 116.307, serviceRadiusM: 8000, demoFlag: true, serviceTypes: ["PET_HOME_VISIT"], species: ["猫", "狗", "鸟", "鱼", "兔", "仓鼠"] }, create: { userId: c.id, type: ProviderType.business, businessName: "山野照护示例店", serviceTypes: ["PET_HOME_VISIT"], species: ["猫", "狗", "鸟", "鱼", "兔", "仓鼠"], districts: ["海淀区"], priceText: "示例价格：80 元/次", bio: "绑定演示账号 C，可走正常预约流程。", status: ProviderStatus.approved, linkedPublicPetIds: [tuanzi.id], isExample: true, isListed: true, latitude: 39.983, longitude: 116.307, serviceRadiusM: 8000, demoFlag: true } });
   await prisma.providerProfile.upsert({ where: { userId_type: { userId: a.id, type: ProviderType.individual } }, update: { businessName: "演示照护者 A", status: ProviderStatus.approved, isExample: false, isListed: true, latitude: 39.975, longitude: 116.315, serviceRadiusM: 5000, demoFlag: true, serviceTypes: ["CAT_HOME_VISIT"] }, create: { userId: a.id, type: ProviderType.individual, businessName: "演示照护者 A", serviceTypes: ["CAT_HOME_VISIT"], species: ["猫"], districts: ["海淀区"], priceText: "示例价格：60 元/次", bio: "演示照护者 A。", status: ProviderStatus.approved, linkedPublicPetIds: [], isExample: false, isListed: true, latitude: 39.975, longitude: 116.315, serviceRadiusM: 5000, demoFlag: true } });
   await prisma.providerProfile.upsert({ where: { userId_type: { userId: b.id, type: ProviderType.individual } }, update: { businessName: "演示照护者 B", status: ProviderStatus.approved, isExample: false, isListed: true, latitude: 39.990, longitude: 116.290, serviceRadiusM: 4000, demoFlag: true, serviceTypes: ["CAT_HOME_VISIT"] }, create: { userId: b.id, type: ProviderType.individual, businessName: "演示照护者 B", serviceTypes: ["CAT_HOME_VISIT"], species: ["猫"], districts: ["海淀区"], priceText: "示例价格：70 元/次", bio: "演示照护者 B。", status: ProviderStatus.approved, linkedPublicPetIds: [], isExample: false, isListed: true, latitude: 39.990, longitude: 116.290, serviceRadiusM: 4000, demoFlag: true } });
   await prisma.providerProfile.deleteMany({ where: { userId: "unbound-example", type: ProviderType.business } });

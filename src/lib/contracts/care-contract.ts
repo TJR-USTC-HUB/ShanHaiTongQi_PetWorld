@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { agentPetContextSchema, careContractDraftObjectSchema, contractQuestionSchema, contractSourceSchema, contractTaskSchema, orderContextSchema, parsedRequestSchema, toolContracts } from "./agent";
 import type { OrderDomainServices } from "./index";
+import { serviceTypeSchema, supportedSpeciesSchema } from "./service-type";
 
 export const careTaskCodeSchema = z.enum(["CHECKIN", "FEED", "WATER", "LITTER", "OBSERVE", "VENTILATE", "PICKUP", "CHECKOUT"]);
 export type CareTaskCode = z.infer<typeof careTaskCodeSchema>;
 export const carePetSnapshotSchema = agentPetContextSchema.extend({
-  species: z.enum(["猫", "猫咪"]),
+  species: supportedSpeciesSchema,
   breed: z.string().min(1).optional(), catCount: z.number().int().positive().optional(),
   taboos: z.string().min(1).optional(), healthNotes: z.string().min(1).optional(),
   feeding: z.object({ foodBrand: z.string().min(1).optional(), amountG: z.number().positive().finite().optional() }).strict().optional(),
@@ -21,9 +22,11 @@ export const careContractInputSchema = z.object({
   order: orderContextSchema,
   nextVersion: z.number().int().positive(),
   pet: carePetSnapshotSchema,
+  /** 同一订单里的其他宠物（pet 是主宠物）。有它时协议为每只宠物各生成一组任务。 */
+  extraPets: z.array(carePetSnapshotSchema).max(5).optional(),
   request: parsedRequestSchema,
   provider: z.object({
-    providerId: z.string().min(1), serviceTypes: z.array(z.literal("CAT_HOME_VISIT")),
+    providerId: z.string().min(1), serviceTypes: z.array(serviceTypeSchema),
     taskCodes: z.array(careTaskCodeSchema), quoteCents: z.number().int().nonnegative().optional(),
     availableWindow: z.object({ start: z.string().datetime({ offset: true }), end: z.string().datetime({ offset: true }) }).strict().optional(),
     cancellationTerms: z.string().min(1).optional(), pricingTerms: z.string().min(1).optional(),
@@ -68,11 +71,16 @@ export const personalizedCareContractSchema = careContractDraftObjectSchema.requ
 }).extend({
   tasks: z.array(contractTaskSchema.required({ required: true, evidenceRequirements: true, sources: true }).extend({
     code: careTaskCodeSchema, verificationQuestions: z.array(careVerificationQuestionSchema).max(2).optional(),
-  })).min(2).max(8),
+  })).min(2).max(40),
 }).superRefine((draft, ctx) => {
+  // 任务唯一性按“代码 + 对象宠物”；单只宠物时对象为空，与原来一致
+  const keys = draft.tasks.map((task) => `${task.code}:${task.subject?.petId ?? ""}`);
   const codes = draft.tasks.map((task) => task.code);
-  if (new Set(codes).size !== codes.length || !codes.includes("CHECKIN") || !codes.includes("CHECKOUT")) ctx.addIssue({ code: "custom", message: "CARE_REQUIRED_BOUNDARIES" });
-  if (draft.tasks.reduce((sum, task) => sum + (task.verificationQuestions?.length ?? 0), 0) > 2) ctx.addIssue({ code: "custom", message: "CARE_QUESTION_LIMIT" });
+  if (new Set(keys).size !== keys.length || !codes.includes("CHECKIN") || !codes.includes("CHECKOUT")) ctx.addIssue({ code: "custom", message: "CARE_REQUIRED_BOUNDARIES" });
+  // 核验题上限：每只宠物各 2 道
+  const questionsBySubject = new Map<string, number>();
+  for (const task of draft.tasks) questionsBySubject.set(task.subject?.petId ?? "", (questionsBySubject.get(task.subject?.petId ?? "") ?? 0) + (task.verificationQuestions?.length ?? 0));
+  if ([...questionsBySubject.values()].some((count) => count > 2)) ctx.addIssue({ code: "custom", message: "CARE_QUESTION_LIMIT" });
   const minimumEvidence: Record<CareTaskCode, string[]> = { CHECKIN: ["LOCATION_EVENT"], FEED: ["IN_APP_IMAGE", "FEED_AMOUNT_TEXT"], WATER: ["BEFORE_IMAGE", "AFTER_IMAGE"], LITTER: ["BEFORE_IMAGE", "AFTER_IMAGE"], OBSERVE: ["OBSERVATION_TEXT"], VENTILATE: ["OBSERVATION_TEXT"], PICKUP: ["OBSERVATION_TEXT"], CHECKOUT: ["CHECKOUT_EVENT", "FINAL_CHECKLIST"] };
   for (const task of draft.tasks) {
     const checks = task.checks ?? [];

@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { loginDemoViaForm } from "./support/demo-login";
 
 test("主人从我的进入地址簿，保存后刷新可复用，编辑不丢失默认地址", async ({ page }) => {
   const suffix = Date.now().toString(36);
   const before = `中关村路 18 号 2 单元 ${suffix}室`;
   const after = `中关村路 18 号 3 单元 ${suffix}室`;
   await page.goto("/me");
-  await page.getByRole("button", { name: "进入 A", exact: true }).click();
+  await loginDemoViaForm(page, "A", { goto: false });
   await expect(page).toHaveURL(/\/me$/);
   await page.getByRole("link", { name: "管理服务地址" }).click();
   await expect(page).toHaveURL(/\/addresses$/);
@@ -29,7 +30,7 @@ test("主人从我的进入地址簿，保存后刷新可复用，编辑不丢�
 
 test("选用保存的地址后返回对话，会话只留区级信息和不透明引用", async ({ page }) => {
   await page.goto("/login");
-  await page.getByRole("button", { name: "进入 ADMIN", exact: true }).click();
+  await loginDemoViaForm(page, "ADMIN", { goto: false });
   await expect(page).toHaveURL(/\/assistant$/);
   const created = await page.request.post("/api/conversations", { data: {} });
   expect(created.ok(), `会话接口状态 ${created.status()}`).toBe(true);

@@ -8,7 +8,7 @@
   },
   "purposes": {
     "text": { "provider": "deepseek" },
-    "vision": { "provider": "qwen", "model": "qwen3-vl-plus", "supports_images": true }
+    "vision": { "provider": "opendev", "model": "gpt-6-astra", "supports_images": true }
   },
   "providers": {
     "deepseek": {

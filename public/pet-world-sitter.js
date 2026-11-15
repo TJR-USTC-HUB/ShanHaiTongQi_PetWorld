@@ -1,7 +1,7 @@
 /* 宠托师手账：只展示真实领域接口返回的资料、订单和核验结果。 */
 (function () {
   'use strict';
-  const state = { overview: null, order: null, selectedId: '', view: 'list', loading: false, detailLoading: false, busy: false, error: '', reportId: '', reportName: '', report: null, location: null, camera: null, cameraStream: null };
+  const state = { overview: null, order: null, selectedId: '', view: 'list', loading: false, detailLoading: false, busy: false, error: '', reportId: '', reportName: '', report: null, location: null, camera: null, cameraStream: null, busyText: '' };
   const statusText = { pending: '资料人工审核中', needs_more_info: '请补充资料', rejected: '审核未通过', approved: '资料审核通过', PROVIDER_PENDING: '待接单', CONFIRMED: '已接单', IN_PROGRESS: '服务中', SUBMITTED: '已签退', ACCEPTANCE_PENDING: '待主人验收', COMPLETED: '已完成', ARCHIVED: '已归档' };
   const taskText = { SELF_REPORTED: '等待提交', EVIDENCE_SUPPORTED: '证据与任务要求相符', INSUFFICIENT: '证据不足', INCONSISTENT: '与约定不一致，待确认', HUMAN_REVIEW: '等待人工复核', HUMAN_CONFIRMED: '人工已确认' };
   const locationText = { LOCATION_PLAUSIBLE: '定位显示在约定区域附近', LOCATION_UNVERIFIED: '定位未验证，等待人工确认', LOCATION_FLAGGED: '定位偏离约定区域，等待人工确认', PENDING: '未提交' };
@@ -13,7 +13,10 @@
   const toast = value => { if (typeof showToast === 'function') showToast(value); };
   const rerender = () => { if (typeof appState !== 'undefined' && appState.role === 'sitter' && typeof renderCurrentPage === 'function') renderCurrentPage(); };
   const sticker = (title, detail, action) => `<div class="scrap-card p-5 text-center"><p class="font-hand text-base text-[#3B2B21]">${esc(title)}</p><p class="text-[11px] text-[#9A8578] mt-2">${esc(detail)}</p>${action || ''}</div>`;
-  const notice = () => state.error ? `<div role="alert" class="scrap-card p-3 border border-[#E8674A] text-[11px] text-[#A3402D]">${esc(state.error)} <button class="ml-2 underline" onclick="PetWorldSitter.retry()">重试</button></div>` : '';
+  const errorNotice = () => state.error ? `<div role="alert" class="scrap-card p-3 border border-[#E8674A] text-[11px] text-[#A3402D]">${esc(state.error)} <button class="ml-2 underline" onclick="PetWorldSitter.retry()">重试</button></div>` : '';
+  const notice = () => `${state.busy && state.busyText ? `<div role="status" class="scrap-card p-3 border border-[#8FBEDF] text-[11px] text-[#3B6F94]">⏳ ${esc(state.busyText)}</div>` : ''}${errorNotice()}`;
+  const demoOn = () => Boolean(state.overview && state.overview.features && state.overview.features.demoUpload);
+  const V = () => window.PetWorldVerification;
   async function request(url, options) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...(options || {}) });
     const body = await response.json().catch(() => null);
@@ -42,32 +45,34 @@
     catch (error) { state.order = null; state.error = error.message; }
     finally { state.detailLoading = false; rerender(); }
   }
-  async function perform(action, success) {
+  async function perform(action, success, busyText) {
     if (state.busy) return;
-    state.busy = true; state.error = ''; rerender();
+    state.busy = true; state.busyText = busyText || ''; state.error = ''; rerender();
     try {
-      await action();
+      const result = await action();
       await refreshOverview(true);
       if (state.selectedId) await refreshOrder(state.selectedId);
-      if (success) toast(success);
+      const message = typeof success === 'function' ? success(result) : success;
+      if (message) toast(message);
     } catch (error) { state.error = error.message || '操作没有完成'; rerender(); }
-    finally { state.busy = false; rerender(); }
+    finally { state.busy = false; state.busyText = ''; rerender(); }
   }
   function jsonPost(url, body) { return request(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); }
   function reportDate(value) { return value ? new Date(value).toISOString().slice(0, 10) : ''; }
   function applicationForm() {
     const app = state.overview && state.overview.application;
     const p = state.overview && state.overview.profile;
-    const district = app && app.districts && app.districts[0] || p && p.districts && p.districts[0] || '海淀区';
+    const districtsText = ((app && app.districts && app.districts.length ? app.districts : p && p.districts && p.districts.length ? p.districts : ['海淀区'])).join('、');
     const pricing = Array.isArray(app && app.tierPricing) ? app.tierPricing : [];
+    const speciesText = (app && app.species && app.species.length ? app.species : p && p.species && p.species.length ? p.species : ['猫', '狗']).join('、');
     const tier = index => pricing[index] && Number.isInteger(pricing[index].priceCents) ? String(pricing[index].priceCents / 100) : '';
     const canResubmit = !app || app.status === 'rejected' || app.status === 'needs_more_info';
     const status = app ? (statusText[app.status] || app.status) : '尚未提交资料';
     if (!canResubmit) return `${notice()}<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">宠托师资料</h1><p class="text-xs text-[#9A8578]">${esc(status)} · 第 ${esc(app.version)} 版</p></header>${sticker(status, app.reviewReason || (app.status === 'approved' ? '审核通过后，可在任务页查看匹配订单。' : '已提交，等待管理员逐项人工核对。'))}<button onclick="PetWorldSitter.retry()" class="w-full py-2.5 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] font-hand text-sm">刷新审核状态</button></div>`;
-    return `${notice()}<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">完善宠托师资料</h1><p class="text-xs text-[#9A8578]">${esc(status)} · 提交后由人工审核</p></header>${app && app.reviewReason ? sticker('请按意见补充', app.reviewReason) : ''}<div class="role-card p-4 relative space-y-2.5"><p class="font-hand text-base text-[#3B2B21]">服务资料</p><p class="text-[11px] text-[#5A4638]">账号昵称：${esc(state.overview.user.displayName)} · P0 仅支持猫咪上门基础照护</p><label class="block text-[11px] font-bold">服务区域<select id="sitter-district" class="field mt-1"><option value="海淀区" ${district === '海淀区' ? 'selected' : ''}>北京市海淀区</option><option value="朝阳区" ${district === '朝阳区' ? 'selected' : ''}>北京市朝阳区</option></select></label><label class="block text-[11px] font-bold">出发点<button type="button" onclick="PetWorldSitter.getOrigin()" class="ml-2 text-[#5C87A8] underline">获取当前定位</button><select id="sitter-origin" class="field mt-1"><option value="current">当前位置（请先获取定位）</option></select></label><p class="text-[10px] text-[#9A8578]">${state.location ? '当前位置已获取，仅用于服务半径匹配。' : '提交资料前请获取真实出发点；定位只用于服务范围匹配。'}</p><label class="block text-[11px] font-bold">服务半径（公里）<input id="sitter-radius" type="number" min="0.5" max="20" step="0.5" class="field mt-1" value="${esc(app && app.serviceRadiusM ? app.serviceRadiusM / 1000 : '')}" placeholder="例如 5"></label><div class="grid grid-cols-3 gap-1.5">${[0, 1, 2].map((i) => `<label class="text-[10px] font-bold">${['3 公里内', '5 公里内', '9 公里内'][i]}（元）<input id="sitter-tier-${i}" type="number" min="0" step="0.01" class="field mt-1" value="${esc(tier(i))}" placeholder="填写报价"></label>`).join('')}</div><label class="block text-[11px] font-bold">服务经验<textarea id="sitter-bio" class="field mt-1" rows="3" maxlength="2000" placeholder="说说上门照护经验">${esc(app && app.bio || '')}</textarea></label><div class="border border-dashed border-[#8FBEDF]/65 rounded-xl px-3 py-2"><p class="text-[11px] font-bold">健康体检报告</p><input id="sitter-report-file" type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="PetWorldSitter.uploadReport(this)"><button type="button" onclick="document.getElementById('sitter-report-file').click()" class="text-[10px] font-bold text-[#5C87A8] underline">选择并上传 JPG、PNG 或 PDF</button><p id="sitter-report-status" class="text-[10px] text-[#9A8578]">${esc(state.reportName || (state.reportId ? '报告已上传' : '尚未上传'))}</p><div class="grid grid-cols-2 gap-2 mt-2"><label class="text-[10px]">出具日期<input id="sitter-report-issued" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportIssuedAt))}"></label><label class="text-[10px]">到期日期<input id="sitter-report-expires" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportExpiresAt))}"></label></div></div><button onclick="PetWorldSitter.submitApplication()" ${state.busy ? 'disabled' : ''} class="coral-sticker-btn w-full py-2.5 rounded-xl font-hand text-base">${state.busy ? '正在提交' : '提交人工审核'}</button><p class="text-[10px] text-[#9A8578] text-center">提交后状态为待审核；只有管理员通过后才能接单。</p></div></div>`;
+    return `${notice()}<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">完善宠托师资料</h1><p class="text-xs text-[#9A8578]">${esc(status)} · 提交后由人工审核</p></header>${app && app.reviewReason ? sticker('请按意见补充', app.reviewReason) : ''}<div class="role-card p-4 relative space-y-2.5"><p class="font-hand text-base text-[#3B2B21]">服务资料</p><p class="text-[11px] text-[#5A4638]">账号昵称：${esc(state.overview.user.displayName)} · 宠物上门基础照护：喂食、换水、清洁、拍照记录（暂不含遛狗、寄养、洗澡）</p><label class="block text-[11px] font-bold">服务区域（可填区、市、省或国家，用顿号分隔；填“全国”“全球”表示不限）<input id="sitter-districts" list="sitter-area-list" class="field mt-1" value="${esc(districtsText)}" placeholder="例如 海淀区、上海市、日本"><datalist id="sitter-area-list">${window.PetWorldDistricts.areaSuggestions().map((name) => '<option value="' + esc(name) + '">').join('')}</datalist></label><label class="block text-[11px] font-bold">适用宠物（用顿号分隔）<input id="sitter-species" class="field mt-1" value="${esc(speciesText)}" placeholder="例如 猫、狗、鸟、鱼"></label><label class="block text-[11px] font-bold">出发点<button type="button" onclick="PetWorldSitter.getOrigin()" class="ml-2 text-[#5C87A8] underline">获取当前定位</button><select id="sitter-origin" class="field mt-1"><option value="current">当前位置（请先获取定位）</option></select></label><p class="text-[10px] text-[#9A8578]">${state.location ? '当前位置已获取，仅用于服务半径匹配。' : '提交资料前请获取真实出发点；定位只用于服务范围匹配。'}</p><label class="block text-[11px] font-bold">服务半径（公里）<input id="sitter-radius" type="number" min="0.5" max="20" step="0.5" class="field mt-1" value="${esc(app && app.serviceRadiusM ? app.serviceRadiusM / 1000 : '')}" placeholder="例如 5"></label><div class="grid grid-cols-3 gap-1.5">${[0, 1, 2].map((i) => `<label class="text-[10px] font-bold">${['3 公里内', '5 公里内', '9 公里内'][i]}（元）<input id="sitter-tier-${i}" type="number" min="0" step="0.01" class="field mt-1" value="${esc(tier(i))}" placeholder="填写报价"></label>`).join('')}</div><label class="block text-[11px] font-bold">服务经验<textarea id="sitter-bio" class="field mt-1" rows="3" maxlength="2000" placeholder="说说上门照护经验">${esc(app && app.bio || '')}</textarea></label><div class="border border-dashed border-[#8FBEDF]/65 rounded-xl px-3 py-2"><p class="text-[11px] font-bold">健康体检报告</p><input id="sitter-report-file" type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="PetWorldSitter.uploadReport(this)"><button type="button" onclick="document.getElementById('sitter-report-file').click()" class="text-[10px] font-bold text-[#5C87A8] underline">选择并上传 JPG、PNG 或 PDF</button><p id="sitter-report-status" class="text-[10px] text-[#9A8578]">${esc(state.reportName || (state.reportId ? '报告已上传' : '尚未上传'))}</p><div class="grid grid-cols-2 gap-2 mt-2"><label class="text-[10px]">出具日期<input id="sitter-report-issued" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportIssuedAt))}"></label><label class="text-[10px]">到期日期<input id="sitter-report-expires" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportExpiresAt))}"></label></div></div><button onclick="PetWorldSitter.submitApplication()" ${state.busy ? 'disabled' : ''} class="coral-sticker-btn w-full py-2.5 rounded-xl font-hand text-base">${state.busy ? '正在提交' : '提交人工审核'}</button><p class="text-[10px] text-[#9A8578] text-center">提交后状态为待审核；只有管理员通过后才能接单。</p></div></div>`;
   }
   function orderCard(row) {
-    return `<button onclick="PetWorldSitter.openOrder('${esc(row.id)}')" class="scrap-card p-3.5 w-full text-left active:scale-[0.99] transition-transform"><div class="flex items-start justify-between gap-2"><div><h3 class="font-hand text-base text-[#3B2B21]">上门照护 · ${esc(row.pet && row.pet.name || '猫咪')}</h3><p class="text-[10.5px] text-[#9A8578] mt-1">${esc(date(row.updatedAt))} · ${esc(row.district || '区域待确认')} · ${esc(statusText[row.status] || row.status)}</p></div><span class="font-hand text-base text-[#E8674A]">${esc(money(row.priceCents))}</span></div></button>`;
+    return `<button onclick="PetWorldSitter.openOrder('${esc(row.id)}')" class="scrap-card p-3.5 w-full text-left active:scale-[0.99] transition-transform"><div class="flex items-start justify-between gap-2"><div><h3 class="font-hand text-base text-[#3B2B21]">上门照护 · ${esc(row.pet && row.pet.name || '宠物')}</h3><p class="text-[10.5px] text-[#9A8578] mt-1">${esc(date(row.updatedAt))} · ${esc(row.district || '区域待确认')} · ${esc(statusText[row.status] || row.status)}</p></div><span class="font-hand text-base text-[#E8674A]">${esc(money(row.priceCents))}</span></div></button>`;
   }
   function tasksList() {
     const data = state.overview;
@@ -106,7 +111,7 @@
     const amount = code.includes('FEED') || /\d+\s*(?:克|g)/i.test(task.instruction || '');
     const observation = code.includes('OBSERVE');
     const questions = questionsFor(task);
-    return `<div class="mt-2 space-y-2">${rolesFor(task).map(role => { const evidence = (task.evidences || []).filter(item => item.evidenceRole === role); return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2"><p class="text-[10px] font-bold">${esc(role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')} · 已接收 ${evidence.length} 张</p><button onclick="PetWorldSitter.openCamera('${esc(task.id)}','${role}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[10px] text-[#5C87A8] underline">打开站内相机</button>${evidence.map(item => `<a class="block text-[10px] text-[#5C87A8] underline" target="_blank" rel="noreferrer" href="/api/evidences/${encodeURIComponent(item.id)}/preview">查看水印预览 · ${esc(locationText[item.sourceState] || item.sourceState)}</a>`).join('')}</div>`; }).join('')}${amount ? `<label class="block text-[10px]">本次喂食量（克）<input id="sitter-amount-${esc(task.id)}" type="number" min="0.1" step="0.1" class="field mt-1" value="${esc(task.submission && task.submission.amountG || '')}"></label>` : ''}${questions.map(q => `<label class="block text-[10px]">${esc(q.prompt || '核验问题')}<input data-sitter-question="${esc(task.id)}" data-question-id="${esc(q.id || '')}" class="field mt-1" placeholder="按现场实际填写"></label>`).join('')}${observation ? `<label class="block text-[10px]">现场观察记录<textarea id="sitter-observation-${esc(task.id)}" class="field mt-1" rows="2">${esc(task.submission && task.submission.observation || '')}</textarea></label>` : ''}<button onclick="PetWorldSitter.submitTask('${esc(task.id)}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-[#5C87A8] text-white">${task.status === 'SUBMITTED' ? '已提交' : '提交任务记录'}</button>${(task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status)).map(issue => `<div class="text-[10px] text-[#8A5A17]">待处理：${esc(issue.reason)}<button onclick="PetWorldSitter.recheck('${esc(issue.id)}')" class="ml-2 underline">补证后重新核验</button></div>`).join('')}</div>`;
+    return `<div class="mt-2 space-y-2">${rolesFor(task).map(role => { const evidence = (task.evidences || []).filter(item => item.evidenceRole === role); return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2"><p class="text-[10px] font-bold">${esc(role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')} · 已接收 ${evidence.length} 张</p><button onclick="PetWorldSitter.openCamera('${esc(task.id)}','${role}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[10px] text-[#5C87A8] underline">打开站内相机</button>${task.status !== 'SUBMITTED' ? `<label class="ml-3 text-[10px] text-[#5C87A8] underline cursor-pointer" data-testid="system-camera">拍照（系统相机/水印相机）<input type="file" accept="image/*" capture="environment" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.cameraFile('${esc(task.id)}','${role}',this)"></label>` : ''}${demoOn() && task.status !== 'SUBMITTED' ? `<label class="ml-3 text-[10px] text-[#5C87A8] underline cursor-pointer">从相册选图（演示）<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.uploadFile('${esc(task.id)}','${role}',this)"></label>` : ''}<div class="flex flex-wrap">${evidence.map(item => V().thumb(item, esc, role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')).join('')}</div></div>`; }).join('')}${amount ? `<label class="block text-[10px]">本次喂食量（克）<input id="sitter-amount-${esc(task.id)}" type="number" min="0.1" step="0.1" class="field mt-1" value="${esc(task.submission && task.submission.amountG || '')}"></label>` : ''}${questions.map(q => `<label class="block text-[10px]">${esc(q.prompt || '核验问题')}<input data-sitter-question="${esc(task.id)}" data-question-id="${esc(q.id || '')}" class="field mt-1" placeholder="按现场实际填写"></label>`).join('')}${observation ? `<label class="block text-[10px]">现场观察记录<textarea id="sitter-observation-${esc(task.id)}" class="field mt-1" rows="2">${esc(task.submission && task.submission.observation || '')}</textarea></label>` : ''}<button onclick="PetWorldSitter.submitTask('${esc(task.id)}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-[#5C87A8] text-white">${task.status === 'SUBMITTED' ? '已提交' : '提交任务记录'}</button>${(task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status)).map(issue => `<div class="text-[10px] text-[#8A5A17]">待处理：${esc(issue.reason)}<button onclick="PetWorldSitter.recheck('${esc(issue.id)}')" class="ml-2 underline">补证后重新核验</button></div>`).join('')}</div>`;
   }
   function cameraView() {
     if (!state.camera) return '';
@@ -127,7 +132,37 @@
     const reportReady = ['SUBMITTED', 'ACCEPTANCE_PENDING', 'COMPLETED', 'ARCHIVED'].includes(order.status);
     const snapshot = state.report && state.report.snapshot;
     const reportPanel = snapshot ? `<div class="scrap-card p-3.5 space-y-2"><h2 class="font-hand text-sm">服务报告 · ${esc(state.report.status === 'ACCEPTED' ? '主人已验收' : '草案待主人验收')}</h2><p class="text-[11px] text-[#5A4638]">${esc(snapshot.summary || '暂无摘要')}</p>${Array.isArray(snapshot.items) ? snapshot.items.map(item => `<p class="text-[10px]">${esc(tasks.find(task => task.id === item.taskId)?.title || '照护任务')}：${esc(taskText[item.fulfillmentState] || item.fulfillmentState)}${item.note ? ` · ${esc(item.note)}` : ''}</p>`).join('') : ''}<p class="text-[10px] text-[#9A8578]">${esc(snapshot.generationMode === 'model' ? '模型草案' : '规则草案')}；实际验收由主人确认。</p></div>` : '';
-    return `${notice()}<div class="space-y-3 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">任务线 · ${esc(order.pet && order.pet.name || '猫咪')}</h1><p class="text-xs text-[#9A8578]">真实任务、原始证据和核验状态</p></header><div class="role-card p-3"><p class="text-[11px] font-bold">${esc(statusText[order.status] || order.status)}</p><p class="text-[10px] text-[#5C87A8]">签到：${esc(locationText[visit && visit.checkinState || 'PENDING'])} · 签退：${esc(locationText[visit && visit.checkoutState || 'PENDING'])}</p>${accepted.has(order.status) ? `<p class="text-[10px] text-[#5A4638] mt-1">服务地址：${esc(order.serviceAddress ? `${order.serviceAddress.city}${order.serviceAddress.district}${order.serviceAddress.detail}` : '尚无详细地址，请联系主人确认')}</p>` : ''}</div>${order.status === 'CONFIRMED' && visit ? `<button onclick="PetWorldSitter.locationAction('${departed ? 'check-in' : 'depart'}')" class="coral-sticker-btn w-full py-2 rounded-xl">${departed ? '到达签到（获取定位）' : '我出发了（获取定位）'}</button>` : ''}${order.status === 'IN_PROGRESS' ? `<p class="text-[10px] text-[#9A8578]">当前定位：${esc(locationText[location] || location)}</p>` : ''}${cameraView()}${reportPanel}<div class="space-y-2">${tasks.length ? tasks.map((task, index) => `<div class="flex gap-2.5"><div class="step-dot ${task.status === 'SUBMITTED' ? 'done' : ''}">${task.status === 'SUBMITTED' ? '✓' : index + 1}</div><div class="scrap-card p-3 flex-1"><div class="flex justify-between gap-2"><strong class="text-xs">${esc(task.title)}</strong><span class="text-[9px]">${esc(taskText[task.fulfillmentState] || task.status)}</span></div><p class="text-[10px] text-[#5A4638] mt-1">${esc(task.instruction)}</p>${order.status === 'IN_PROGRESS' ? taskForm(task) : ''}</div></div>`).join('') : sticker('任务尚未生成', '服务方确认协议后才会生成任务。')}</div>${order.status === 'IN_PROGRESS' ? `<button onclick="PetWorldSitter.locationAction('check-out')" ${ready ? '' : 'disabled'} class="w-full py-2.5 rounded-xl font-hand text-base ${ready ? 'coral-sticker-btn' : 'bg-[#F1E6D9] text-[#B7A294]'}">${ready ? '提交离开定位并生成报告草案' : '完成任务后才能签退'}</button>` : ''}${reportReady ? `<button onclick="PetWorldSitter.showReport()" class="w-full py-2.5 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] font-hand text-sm">查看服务报告草案 →</button>` : ''}</div>`;
+    return `${notice()}<div class="space-y-3 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">任务线 · ${esc(order.pet && order.pet.name || '猫咪')}</h1><p class="text-xs text-[#9A8578]">真实任务、原始证据和核验状态</p></header><div class="role-card p-3"><p class="text-[11px] font-bold">${esc(statusText[order.status] || order.status)}</p><p class="text-[10px] text-[#5C87A8]">签到：${esc(locationText[visit && visit.checkinState || 'PENDING'])}${visit && visit.checkinLocation && visit.checkinLocation.demo ? '（演示定位）' : ''} · 签退：${esc(locationText[visit && visit.checkoutState || 'PENDING'])}</p>${accepted.has(order.status) ? `<p class="text-[10px] text-[#5A4638] mt-1">服务地址：${esc(order.serviceAddress ? `${order.serviceAddress.city}${order.serviceAddress.district}${order.serviceAddress.detail}` : '尚无详细地址，请联系主人确认')}</p>` : ''}</div>${order.status === 'CONFIRMED' && visit ? `<button onclick="PetWorldSitter.locationAction('${departed ? 'check-in' : 'depart'}')" class="coral-sticker-btn w-full py-2 rounded-xl">${departed ? '到达签到（获取定位）' : '我出发了（获取定位）'}</button>` : ''}${order.status === 'IN_PROGRESS' ? `<p class="text-[10px] text-[#9A8578]">当前定位：${esc(locationText[location] || location)}</p>` : ''}${demoLocationButtons(order, visit, departed, ready)}${cameraView()}${reportPanel}<div class="space-y-2">${tasks.length ? tasks.map((task, index) => `<div class="flex gap-2.5"><div class="step-dot ${task.status === 'SUBMITTED' ? 'done' : ''}">${task.status === 'SUBMITTED' ? '✓' : index + 1}</div><div class="scrap-card p-3 flex-1"><div class="flex justify-between gap-2"><strong class="text-xs">${esc(task.title)}</strong><span class="text-[9px]">${esc(taskText[task.fulfillmentState] || task.status)}</span></div><p class="text-[10px] text-[#5A4638] mt-1">${esc(task.instruction)}</p>${V().beforeAfterGap(task.evidences) ? `<p class="text-[10px] text-[#5C87A8] mt-1" data-testid="photo-gap">🕒 ${esc(V().beforeAfterGap(task.evidences))}</p>` : ''}${V().html((task.verifications || [])[0], esc)}${order.status === 'IN_PROGRESS' ? taskForm(task) : ''}</div></div>`).join('') : sticker('任务尚未生成', '服务方确认协议后才会生成任务。')}</div>${order.status === 'IN_PROGRESS' ? `<button onclick="PetWorldSitter.locationAction('check-out')" ${ready ? '' : 'disabled'} class="w-full py-2.5 rounded-xl font-hand text-base ${ready ? 'coral-sticker-btn' : 'bg-[#F1E6D9] text-[#B7A294]'}">${ready ? '提交离开定位并生成报告草案' : '完成任务后才能签退'}</button>` : ''}${reportReady ? `<button onclick="PetWorldSitter.showReport()" class="w-full py-2.5 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] font-hand text-sm">查看服务报告草案 →</button>` : ''}</div>`;
+  }
+  /** 主人端“任务完成进度”：与宠托师任务线同样的版式和内容，只读，没有提交信息的按钮。 */
+  function readonlyLine(order) {
+    const visit = order.visitsV13 && order.visitsV13[0];
+    const real = visit ? taskRows(order) : [];
+    // 服务方接单前还没有任务：用协议里的计划任务占位，显示为“待执行”
+    const plan = order.contractReview && order.contractReview.current && order.contractReview.current.plan;
+    const planned = !real.length && plan && Array.isArray(plan.tasks) ? plan.tasks.map(item => ({ id: `plan-${item.code}`, title: item.title, instruction: item.instruction, status: 'PENDING', fulfillmentState: 'SELF_REPORTED', requiredEvidence: item.requiredEvidence, evidences: [], verifications: [], issues: [] })) : [];
+    const tasks = real.length ? real : planned;
+    const done = tasks.filter(task => task.status === 'SUBMITTED').length;
+    const percent = tasks.length ? Math.round(done / tasks.length * 100) : 0;
+    const waiting = !visit && ['PLAN_REVIEW', 'PROVIDER_PENDING'].includes(order.status);
+    const roleName = role => role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片';
+    const taskCard = (task, index) => {
+      const evidences = task.evidences || [];
+      const roles = rolesFor(task);
+      const photos = roles.length ? `<div class="mt-1.5 space-y-1">${roles.map(role => { const list = evidences.filter(item => item.evidenceRole === role); return `<div><p class="text-[10px] font-bold">${esc(roleName(role))} · 已接收 ${list.length} 张</p><div class="flex flex-wrap">${list.map(item => V().thumb(item, esc, roleName(role))).join('')}</div></div>`; }).join('')}</div>` : '';
+      const pending = (task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status));
+      return `<div class="flex gap-2.5" data-readonly-task><div class="step-dot ${task.status === 'SUBMITTED' ? 'done' : ''}">${task.status === 'SUBMITTED' ? '✓' : index + 1}</div><div class="scrap-card p-3 flex-1"><div class="flex justify-between gap-2"><strong class="text-xs">${esc(task.title)}</strong><span class="text-[9px]">${esc(task.status === 'SUBMITTED' ? (taskText[task.fulfillmentState] || '已提交') : '待执行')}</span></div><p class="text-[10px] text-[#5A4638] mt-1">${esc(task.instruction)}</p>${photos}${V().html((task.verifications || [])[0], esc)}${pending.map(issue => `<p class="text-[10px] text-[#8A5A17]">待处理：${esc(issue.reason)}（等待宠托师补充）</p>`).join('')}</div></div>`;
+    };
+    const demo = visit && visit.checkinLocation && visit.checkinLocation.demo ? '（演示定位）' : '';
+    const status = waiting ? (order.status === 'PLAN_REVIEW' ? '方案待你确认' : '等待服务方确认接单') : (statusText[order.status] || order.status);
+    return `<div class="space-y-3 pt-1" data-readonly-line><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">任务线 · ${esc(order.pet && order.pet.name || '宠物')}</h1><p class="text-xs text-[#9A8578]">真实任务、原始证据和核验状态</p></header><div class="role-card p-3"><div class="flex items-center justify-between"><p class="text-[11px] font-bold">${esc(status)}</p><p class="text-[10px] text-[#5C87A8]">任务完成 ${done}/${tasks.length}</p></div><div class="h-1.5 rounded-full bg-[#F1E6D9] mt-1.5 overflow-hidden"><div data-progress-bar class="h-full bg-[#E8674A]" style="width:${percent}%"></div></div><p class="text-[10px] text-[#5C87A8] mt-1.5">签到：${esc(locationText[visit && visit.checkinState || 'PENDING'])}${demo} · 签退：${esc(locationText[visit && visit.checkoutState || 'PENDING'])}</p>${order.serviceAddress ? `<p class="text-[10px] text-[#5A4638] mt-1">服务地址：${esc(`${order.serviceAddress.city}${order.serviceAddress.district}${order.serviceAddress.detail}`)}</p>` : ''}</div><div class="space-y-2">${tasks.length ? tasks.map(taskCard).join('') : sticker('任务尚未生成', '协议确认并由服务方接单后，这里会显示每个任务的进度。')}</div></div>`;
+  }
+  function demoLocationButtons(order, visit, departed, ready) {
+    if (!demoOn() || !visit) return '';
+    const note = '<span class="block text-[9px] text-[#9A8578]">演示模式：不读取真实位置，使用服务区中心点，记录里会标注“演示定位”。</span>';
+    if (order.status === 'CONFIRMED') return `<div><button onclick="PetWorldSitter.locationAction('${departed ? 'check-in' : 'depart'}', true)" ${state.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] text-xs">${departed ? '演示定位：到达签到' : '演示定位：我出发了'}</button>${note}</div>`;
+    if (order.status === 'IN_PROGRESS' && ready) return `<div><button onclick="PetWorldSitter.locationAction('check-out', true)" ${state.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] text-xs">演示定位：签退并生成报告草案</button>${note}</div>`;
+    return '';
   }
   function profile() {
     const overview = state.overview;
@@ -169,7 +204,9 @@
   }
   async function submitApplication() {
     const read = id => document.getElementById(id);
-    const district = read('sitter-district') && read('sitter-district').value;
+    const districtsInput = read('sitter-districts');
+    const districts = (districtsInput ? districtsInput.value : '').split(/[、,，\s]+/).filter(Boolean);
+    if (!districts.length) { state.error = '请填写服务区域，例如：海淀区、上海市。'; rerender(); return; }
     const origin = state.location;
     const radius = Number(read('sitter-radius') && read('sitter-radius').value);
     const tier = [0, 1, 2].map((i) => Number(read(`sitter-tier-${i}`) && read(`sitter-tier-${i}`).value));
@@ -179,11 +216,14 @@
     if (!origin || !Number.isFinite(radius) || radius < 0.5 || radius > 20 || tier.some(value => !Number.isFinite(value) || value <= 0) || !bio || !state.reportId || !issued || !expires) {
       state.error = '请获取真实出发点，并填写服务半径、三档报价、经验、有效体检报告及日期，再提交审核。'; rerender(); return;
     }
+    const speciesInput = read('sitter-species');
+    const species = (speciesInput ? speciesInput.value : '').split(/[、,，\s]+/).filter(Boolean);
+    if (!species.length) { state.error = '请填写适用宠物，例如：猫、狗。'; rerender(); return; }
     const cents = tier.map(value => Math.round(value * 100));
     if (cents[1] < cents[0] || cents[2] < cents[1]) { state.error = '阶梯报价不能倒挂。'; rerender(); return; }
     if (new Date(`${expires}T00:00:00+08:00`).getTime() <= Date.now()) { state.error = '体检报告已过期，请更新有效报告。'; rerender(); return; }
     const payload = {
-      serviceTypes: ['CAT_HOME_VISIT'], species: ['猫'], districts: [district],
+      serviceTypes: ['PET_HOME_VISIT'], species, districts,
       priceText: `3 公里内 ¥${tier[0]}；5 公里内 ¥${tier[1]}；9 公里内 ¥${tier[2]}`,
       bio, linkedPublicPetIds: [], originLatitude: origin.latitude, originLongitude: origin.longitude,
       serviceRadiusM: Math.round(radius * 1000),
@@ -213,11 +253,12 @@
     await perform(async () => { await jsonPost(`/api/orders/${encodeURIComponent(order.id)}/provider-accept`, { contractId: review.current.contractId, contractHash: review.current.contractHash, quoteCents: review.quoteCents, acceptQuote: true, acceptCancellationTerms: true }); }, '接单成功，任务线已生成');
     if (state.order && state.order.status === 'CONFIRMED') { appState.currentPage = 'line'; rerender(); }
   }
-  async function locationAction(phase) {
+  async function locationAction(phase, demo) {
     const visit = state.order && state.order.visitsV13 && state.order.visitsV13[0];
     if (!visit) { state.error = '任务尚未生成，不能提交定位。'; rerender(); return; }
     try {
-      const coords = await location();
+      // 演示定位：只声明 demo，坐标由服务端取订单的服务位置填入（任何地区都能演示）
+      const coords = demo ? { demo: true } : await location();
       await perform(async () => { await jsonPost(`/api/visits/${encodeURIComponent(visit.id)}/${phase}`, { ...coords, idempotencyKey: key() }); }, phase === 'check-out' ? '签退已提交，报告以服务端结果为准' : '定位已提交，请查看核验状态');
     } catch (error) { state.error = error.message; rerender(); }
   }
@@ -236,15 +277,50 @@
     if (!camera || !video || !video.videoWidth) { state.error = '相机画面尚未准备好，请稍后重试。'; rerender(); return; }
     const canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0);
+    const shotAt = new Date();
+    PetWorldPhoto.stampCanvas(canvas, ['拍摄时间 ' + PetWorldPhoto.formatTime(shotAt) + '（手机系统时间）', '山海同栖 · ' + roleName(camera.role) + ' · 站内相机']);
     const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.88));
     if (!blob) { state.error = '照片生成失败，请重试。'; rerender(); return; }
     closeCamera();
+    await uploadEvidence(camera.taskId, camera.role, blob, 'CAMERA', { capturedAt: shotAt, capturedAtSource: 'DEVICE_CLOCK' });
+  }
+  const roleName = role => role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片';
+  /** 系统相机/水印相机拍照：读照片自带的拍摄时间（EXIF，其次文件时间），加时间水印后上传。 */
+  async function cameraFile(taskId, role, input) {
+    const file = input && input.files && input.files[0];
+    if (input) input.value = '';
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || file.size > 25 * 1024 * 1024) { state.error = '仅支持不超过 25MB 的 JPEG、PNG 或 WebP 照片。'; rerender(); return; }
+    try {
+      const shot = PetWorldPhoto.captureTimeOf(file, await file.arrayBuffer(), new Date());
+      if (!shot) { state.error = '这张照片没有可用的拍摄时间（或时间晚于现在）。请用系统相机或水印相机现场重拍，并确认手机时间准确。'; rerender(); return; }
+      const stamped = await PetWorldPhoto.stampPhoto(file, ['拍摄时间 ' + PetWorldPhoto.formatTime(shot.at) + (shot.source === 'EXIF' ? '（照片 EXIF）' : '（文件时间）'), '山海同栖 · ' + roleName(role) + ' · 系统相机']);
+      await uploadEvidence(taskId, role, stamped, 'SYSTEM_CAMERA', { capturedAt: shot.at, capturedAtSource: shot.source });
+    } catch (error) { state.error = error && error.message ? error.message : '照片处理失败，请重试。'; rerender(); }
+  }
+  /** 上传一张证据：先领一次性采集凭据，再上传；服务端核验（含图片内容检查）后返回结果。 */
+  async function uploadEvidence(taskId, role, blob, source, meta) {
     await perform(async () => {
-      const token = await request(`/api/tasks/${encodeURIComponent(camera.taskId)}/capture-token`, { method: 'POST' });
+      const token = await request(`/api/tasks/${encodeURIComponent(taskId)}/capture-token`, { method: 'POST' });
       if (!token || !token.token) throw new Error('未取得一次性拍摄凭据，照片没有上传。');
-      const form = new FormData(); form.append('file', new File([blob], `task-${camera.role}.jpg`, { type: 'image/jpeg' })); form.append('evidenceRole', camera.role); form.append('captureToken', token.token); form.append('idempotencyKey', key());
-      await request(`/api/tasks/${encodeURIComponent(camera.taskId)}/evidences`, { method: 'POST', body: form });
-    }, '照片已由服务端接收，请查看核验结果');
+      const form = new FormData();
+      form.append('file', new File([blob], `task-${role}.jpg`, { type: blob.type || 'image/jpeg' }));
+      form.append('evidenceRole', role); form.append('captureToken', token.token); form.append('idempotencyKey', key());
+      if (source) form.append('captureSource', source);
+      if (meta && meta.capturedAt) { form.append('capturedAt', meta.capturedAt.toISOString()); form.append('capturedAtSource', meta.capturedAtSource); }
+      return request(`/api/tasks/${encodeURIComponent(taskId)}/evidences`, { method: 'POST', body: form });
+    }, result => {
+      const vision = result && result.verification ? V().findings(result.verification).find(item => item.kind === 'vision') : null;
+      return vision ? `${vision.icon} ${vision.title}` : '照片已由服务端接收，请查看核验结果';
+    }, '正在上传并核验。若开启了图片内容检查，需要几秒，请稍候…');
+  }
+  async function uploadFile(taskId, role, input) {
+    const file = input && input.files && input.files[0];
+    if (input) input.value = '';
+    if (!file) return;
+    if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 10 * 1024 * 1024) { state.error = '仅支持不超过 10MB 的 JPEG、PNG 或 WebP 图片。'; rerender(); return; }
+    const shot = PetWorldPhoto.captureTimeOf(file, await file.arrayBuffer(), new Date());
+    await uploadEvidence(taskId, role, file, 'DEMO_UPLOAD', shot ? { capturedAt: shot.at, capturedAtSource: shot.source } : undefined);
   }
   async function submitTask(taskId) {
     const task = taskRows(state.order).find(item => item.id === taskId);
@@ -279,6 +355,9 @@
     retry() { state.error = ''; void refreshOverview(true); if (state.selectedId) void refreshOrder(state.selectedId); },
     openOrder(id) { state.view = 'detail'; void refreshOrder(id); rerender(); },
     back() { state.view = 'list'; state.order = null; state.selectedId = ''; rerender(); },
+    uploadFile(taskId, role, input) { void uploadFile(taskId, role, input); },
+    renderReadonlyLine(order) { return readonlyLine(order); },
+    cameraFile(taskId, role, input) { void cameraFile(taskId, role, input); },
     openLine() { appState.currentPage = 'line'; rerender(); },
     submitApplication, uploadReport, getOrigin, updateAcceptButton, acceptOrder, locationAction,
     openCamera, closeCamera, snapCamera, submitTask, recheck, showReport,

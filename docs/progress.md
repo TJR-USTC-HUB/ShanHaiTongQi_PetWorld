@@ -1,3 +1,126 @@
+## 2026-11-15  名字改为可选；确认后的卡片退出会话并入规划；会话只留对话/规划/进度/结果  [完成]
+- 做了什么：（1）**宠物名字不再必填**：缺名字不再算“还缺”，确认时按“毛色+种类”自动命名（“黑色狗”，无毛色则“狗宝宝”，重名加序号）；只有“种类”是必须的。起因：用户发“我有两只狗”没写名字，卡片点确认后返回 500，页面只显示“服务暂时不可用”——根因是草稿缺名字被拒、错误被吞成 500；现在 `INVALID_INPUT/NOT_FOUND/FORBIDDEN` 原样返回，缺种类时按钮置灰并提示。（2）**确认后的卡片退出会话**：宠物卡确认后本来就退出；服务地址卡在选定地址或已建单后也退出；两者的内容并入协议页新增的“基础信息”（每只宠物的确认档案 + 服务地址，来自协议内容 `pets[].details` 和订单地址）。（3）**会话页只留四样**：对话；AI 的“照护规划”卡（点开看协议）；进度卡（已接单后出现，点开看任务线）；结果摘要卡（待验收/完成后出现，点开看存档报告）。去掉了底部的“查看本次照护方案”大按钮。
+- 验收结果：`pnpm test` 为 58 文件/372 测试通过（已更新 `tests/b2.conversation.test.ts` 里依赖“先问名字”的三处断言）；e2e：改动相关的 `demo-p8-multi-pet`、`mobile-location`（4 条）通过，新增 `e2e/pet-nameless.spec.ts`；全量 `CI=1 pnpm e2e` 第一次为 51 通过 / 1 失败 / 1 跳过（失败的是 `mobile-location` 上海用例：断言抢在地址保存前读接口，是我新改的断言太急），改成先等地址保存后，该文件重复 2 次共 8 条全部通过；其余用例未改动，未再整套重跑。
+- 改动：`src/server/agent/conversation.ts`、`src/server/conversation/prisma.ts`、`src/lib/contracts/agent.ts`（协议 `pets[].details`）、`src/server/ai/care-contract.ts`、`public/pet-world-owner.js`、`e2e/{demo-p8-multi-pet,mobile-location,mobile-insecure-context,pet-nameless}.spec.ts`、`tests/b2.conversation.test.ts`、`docs/演示脚本-P8.md`。无数据库迁移。
+- 契约变更：协议 `pets[]` 新增可选 `details`（字符串数组，≤8）；宠物确认接口在草稿不满足条件时返回 400 `INVALID_INPUT`（此前是 500）。
+- fake / 真实模型：e2e 强制 fake；本改动不新增模型调用。
+- 遗留问题：规则模式不一定能抽出毛色，所以自动名可能是“狗宝宝”；地址卡退出后会话里没有“改地址”入口（要改请在协议页的资料表单或后续做地址入口）；名字缺失时请求里按“喂狗/所有狗”识别对象，点名“黑色那只”这类说法无法匹配。
+- 需要决定：是否在协议页提供“修改地址/宠物名字”入口。
+- commit：随本次提交（见 git log）。
+
+## 2026-11-15  多只宠物：一次发布、一份规划，每只宠物一组任务（P8 重做）  [完成]
+- 做了什么：P8 改为“主人有两只狗，只发布一次‘帮我喂狗’，AI 识别到两只狗、一只怕生，在同一份规划里给出 喂狗1（斑点）、喂狗2（黑色，怕生特化：保持距离、不强行抱起）”，不再是分别发布两次。（1）需求抽取：点名两只以上、只说“喂狗”而主人有两只以上同物种、或说“都/所有”，都把全部宠物列入 `known.petIds`（主宠物仍是 `petId`）；建单时校验这些宠物都属于该主人。（2）协议生成：新增 `extraPets`，每只宠物各生成一组任务（喂食/换水/观察…），到场签到和终检签退共用；任务标题“喂狗1（斑点）”，每条任务带 `subject {petId,name}`，只读该宠物自己的档案；订单级冲突（价格、取消条款、时间窗口）只列一次，宠物级冲突按宠物标名字。多只宠物只用规则生成，不走模型。（3）落库：`TaskV13` 新增 `subjectKey/subjectName`，唯一键改为（订单、行程、代码、对象）；任务与协议的匹配、照片核验都按“代码 + 对象”。（4）手机端：需求卡显示“照护对象：斑点、黑色（共 2 只，一份规划）”，协议页按狗分组（`pet-group`）并标亮点；网页版任务卡 key 改为“代码+对象”。（5）重写 `e2e/demo-p8-multi-pet.spec.ts`（替换旧的两订单用例）与 `docs/演示脚本-P8.md`。
+- 验收结果：`pnpm lint` 0 个错误（2 个警告在 `public/pet-world-photo.js`，非本次文件）；`npx tsc --noEmit` 无输出（忽略 `.next-e2e` 生成类型）；`pnpm test` 为 58 文件/372 测试通过（新增 `tests/multi-pet.test.ts` 6 条）；`CI=1 pnpm e2e` 全量 51 条通过（4.2 分钟，含 P8 新用例：两张宠物卡→一次发布→一个订单一份协议→黑色任务含“保持距离/不强行抱起”而斑点没有→选宠托师确认→C 接单后任务按狗落库 8 条，喂食 2 条）。
+- 改动：`src/lib/contracts/{agent,care-contract}.ts`、`prisma/schema.prisma` 与迁移 `20261115180000_task_subject`（已应用到开发库和测试库）、`src/server/ai/{care-contract,conversation-extractor}.ts`、`src/server/orders/{contract-review,state-machine,fulfillment,product-system}.ts`、`src/server/agent/workflow-runner.ts`、`src/server/ai/vision.ts`、`public/pet-world-owner.js`、`src/components/agent/ConversationPanel.tsx`、`e2e/demo-p8-multi-pet.spec.ts`、`e2e/support/mobile-order.ts`、`tests/multi-pet.test.ts`、`docs/演示脚本-P8.md`。
+- 契约变更：协议任务新增可选 `subject`；协议内容新增可选 `pets`；需求 `known` 新增可选 `petIds`（2–6 只）；协议输入新增可选 `extraPets`（≤5）；任务总数上限由 8 放宽到 40，核验题上限改为每只宠物 2 道；订单详情的协议计划新增 `sources/subject/pets`。单只宠物的订单行为不变。
+- fake / 真实模型：e2e 强制 fake；多只宠物的协议不调用模型；本改动未新增真实模型调用。
+- 遗留问题：（1）开发服务需重启以加载新的 Prisma 客户端；（2）宠托师手机端任务线只靠标题区分两只狗，没有分组样式；（3）多只宠物时订单级的食物品牌/克数覆盖不适用；（4）同一棵工作树的并行会话仍会抢 3100 端口，本轮靠等待端口空闲后再跑；（5）P9/P10 演示流程仍未写。
+- 需要决定：多只宠物协议是否也交给模型做个性化润色（现在只用规则，稳定但措辞固定）；宠托师端是否按狗分组展示。
+- commit：未提交。
+
+## 2026-11-16  合并远端 d3507db（手机端档案编辑、后台总览与超级管理员）并核对测试  [完成]
+- 做了什么：`origin/main` 与 `origin/lane-ai` 在 `d3507db`（比本地 `240bcc0` 多 3 个提交：B6 手机端档案与订单交互、B7 后台运营总览与超级管理员）。本地有大量未提交改动（含另一个会话正在做的地址扩区），先备份补丁、`git stash`、快进、`stash pop`；三处冲突：`docs/progress.md`（保留双方）、`public/pet-world-owner.js`（上游改了“我的”页同一行大模板，在其中插回“演示余额”卡片）、`src/server/conversation/prisma.ts`（上游新增档案更新建议的导入，另一会话把 `districtCentres` 换成 `areaCentre`，两边导入合并）。
+- 合并后的适配：上游新增“地址栏 ?orderId= 驱动进度页”，会让在方案页切换两只狗的订单时被强制跳到进度页，改为只有在进度页/报告页切换订单才写地址栏；进度页恢复显示“订单 <id>”（上游新用例依赖）；更正我写错的状态文案（`PLAN_REVIEW` 是“方案待你确认”，不是“已确认”）；历史会话点开有订单的会话时也写地址栏，刷新后停留在进度页；封面用例的最终地址由 `/pet-world.html` 改为 `/mobile`。
+- 验收结果：`pnpm lint` 0 个错误（3 个警告，非本次文件）；`pnpm typecheck` 退出 0（中途两次报错是被忽略的 `.next-e2e` 生成类型和 `tsconfig.tsbuildinfo` 缓存过期，清掉缓存即消失，不是源码问题）；`pnpm test` 为 58 文件/372 测试通过；`CI=1 pnpm e2e` 先一轮为 47 通过、4 失败，修复后全套为 51 通过、0 失败、1 跳过（4.0 分钟）。跳过的仍是阶段订单补证（`full-chain` 内，需要先 `pnpm demo:seed-stages`）。未运行 `pnpm build`。
+- 本轮失败分类：（1）`cover-entry`：上游把 `/mobile` 改成路由，最终地址不再是 `/pet-world.html`，用例期望过时；（2）`mobile-entry`（上游新增）：我把进度页改成任务线后丢了“订单 <id>”文案；（3）`demo-p8-two-dogs` 与（4）`mobile-history-pay`：都是上游的地址栏订单参数让页面被强制跳到进度页；另有此前出现的 `demo-p8` 在与别的会话争用测试端口和测试库时的超时（单独连跑 4/4 通过）。以上都已修复，没有留下失败。
+- 改动：`public/pet-world-owner.js`、`public/pet-world-sitter.js`、`e2e/cover-entry.spec.ts`、`docs/progress.md`；`src/server/conversation/prisma.ts` 的导入合并。无数据库迁移（上游没有新迁移）。
+- 契约变更：无新增；上游新增 `POST /api/conversations/:id/pet-profile-drafts`、`confirm-pet-update` 与 `GET /api/admin/metrics` 新字段，已随合并进入。
+- fake / 真实模型：e2e 强制 fake；未新增真实模型调用。
+- 遗留问题：（1）多个会话共用同一棵工作树、同一个测试库和 3100 端口，同时跑 e2e 会互相撞车，最好约定谁在跑；（2）阶段补证用例按条件跳过；（3）本地约 124 项改动（含另一个会话的地址扩区）尚未提交。
+- 需要决定：是否提交并推送。
+- commit：未提交。
+
+## 2026-11-16  手机端历史会话、只读任务进度、模拟余额付款、模型额度修复、手机二维码  [完成]
+- 做了什么：（1）会话页检查：用真实后端截图核对；定位到页面一直显示“规则回退”的根因——`prismaLlmUsageStore.count` 把回退记录（含超额产生的 `MODEL_*_LIMIT`）也算成真实调用，开发库当天只有 372 次成功调用却有 2233 条回退记录，超过每日 500 后自我放大。已改为只统计 `fallback = false`。会话页快捷短语条改为不透明底色并去掉偏猫的短语（“铲猫砂”“反锁视频”）。（2）左上角功能键（一长一短两道横线）+ 历史会话抽屉：标题由服务端 `summarizeSession` 概括任务内容（宠物名 + 上门喂食/换水/观察…，无协议时按宠物档案、物种、首句话降级），右侧小字是时间，下面一行是状态。`/api/me/history` 增加 `title`、`archived`、`orderStatus`、`priceCents`、`empty`。（3）付款：新增模拟余额（`User.walletCents` 默认 ¥500）与流水 `WalletEntry`（迁移 `20261115160000_demo_wallet`），`POST /api/orders/:id/pay`、`GET /api/wallet`；订单需 `COMPLETED`（已验收），扣除后端报价，记 `ORDER_PAID` 事件，同一订单只扣一次，余额不足不扣；订单详情带 `payment`。（4）会话归档：付款把该订单会话置为 `ARCHIVED`；`readLatestConversation` 只返回未归档的最近会话，所以下一个需求开启新会话。（5）主人端任务进度页改成与宠托师任务线同样的版式（只读，没有任何提交类按钮，增加完成进度条、证据缩略图、核验记录），确认报价与方案后自动进入，进行中每 10 秒自动刷新；服务方接单前显示协议里的计划任务。（6）修手机端 `act()` 的 busy 竞态：先重绘后释放导致按钮一直禁用；`loadOrder` 加过期结果丢弃。（7）二维码：`pnpm demo:qr` 生成手机扫码入口图 `experiments/phone-entry-qr.png`（macOS 自带 CoreImage 经 osascript 生成，并用系统识别器读回校验）；手机用 `http://局域网IP:3000` 访问，补了 `crypto.randomUUID` 兜底（非安全上下文没有该函数）、`next.config.ts` 放行本机局域网来源。
+- 验收结果：`pnpm lint` 0 个错误（警告来自他人文件）；`pnpm typecheck` 退出 0；`pnpm test` 为 56 文件/362 测试通过（新增 `tests/wallet.test.ts`、`tests/session-title.test.ts`、`tests/usage-store.test.ts`）；`CI=1 pnpm e2e` 全套一轮为 48 通过、1 失败、1 跳过，失败的是 `demo-p8-two-dogs`（150 秒超时，同一时间另一个会话也在同端口、同测试库上跑 e2e，资源争用）；该用例单独连跑 4 次 4/4 通过，修复前后各自单独跑也通过。新增 `e2e/mobile-history-pay.spec.ts` 在真实后端上走完：确认方案 → 只读任务进度（断言无提交类按钮） → 历史抽屉（标题含宠物名与“上门”、时间 `今天 HH:MM`、一长一短两道横线宽度不同） → 宠托师完成 → 验收 → 付款 → 余额 50000 减去订单金额 → 重复付款不再扣 → 历史显示已付款 → 当前会话为空 → 新会话 → 历史两条 → 点开已付款那条看到任务进度和对话记录。未运行 `pnpm build`。
+- 改动：`prisma/schema.prisma` 与迁移；`src/server/orders/wallet.ts`（新）、`src/app/api/orders/[id]/pay`、`src/app/api/wallet`（新）、`product-system.ts`；`src/server/identity/history.ts`、`session-title.ts`（新）；`src/server/conversation/prisma.ts`；`src/server/ai/usage-store.ts`；`public/pet-world.html`、`pet-world-owner.js`、`pet-world-sitter.js`、`pet-world-history.js`（新）、`uuid-polyfill.js`（新）；`scripts/demo-qr.ts`、`qr.jxa.js`；`next.config.ts`；`.claude/launch.json`（本机预览启动配置）；对应测试与演示稿。
+- 契约变更：`/api/me/history` 的 owner 会话行新增字段（见上）；订单详情（主人视角）新增 `payment: { paid, simulated, amountCents?, balanceAfterCents?, paidAt? }`；`AgentSession.phase` 新增取值 `ARCHIVED`；新增表 `WalletEntry` 与列 `User.walletCents`。
+- fake / 真实模型：e2e 强制 fake；修复额度计数并重启服务后，对开发服务发消息，返回 `mode: real`、`replyMode: real`，不再回退。
+- 遗留问题：（1）模拟余额没有充值入口，只能靠默认值；服务方没有入账，平台佣金与服务方分成仍是模拟分录；（2）旧页面（`/assistant` 等）的付款与归档没接，只有手机端；（3）手机端点击已归档会话只读展示，无法在其中继续对话；（4）多个会话同时在同一棵工作树和同一测试库上跑 e2e 会互相踩（端口 3100、`test-results`），需要约定；（5）手机真机相机/定位仍需 HTTPS，局域网 http 下用“从相册选图（演示）”和“演示定位”；（6）工作树里另一个会话正在做的地址扩区和定位改动（`service-address.ts`、`AddressBook.tsx`、`mobile-location.spec.ts`）不属于本条，其用例本轮有失败，未处理。
+- 需要决定：模拟余额是否需要充值入口；付款后订单是否转 `ARCHIVED`（目前保持 `COMPLETED`，用流水和事件标记已付款）。
+- commit：未提交。
+
+## 2026-11-15  地址支持全国与全球、手机 HTTPS 定位  [部分完成]
+- 做了什么：（1）**地址选择不再限于北京的 16 个区**：地址带国家、省、市、区和可选经纬度。收录约 190 个国家和地区、34 个中国省级行政区、112 个主要城市（北京有 16 个区），数据在 `public/regions.json`（服务端、旧页面、手机端共用，由 `scripts/gen-regions.py` 生成，坐标是近似中心点）。手机端新增地址是“国家 → 省 → 市 → 区”联动，中国用下拉，其他国家填写州/城市/区；没有收录的城市选“其他城市（手动填写）”。（2）**坐标**：地址优先用手机定位的坐标；没有就按“区 → 市 → 省 → 国家”取中心点估算，估算不到的地区（如国家名不存在）被拒绝，不会悄悄保存成没有坐标的地址。同名区按层级区分（长春的朝阳区不会取到北京的）。（3）**“使用当前位置”**：找最近的已收录地点——北京到区（60 公里内）、其他中国城市到市（150 公里内）、国外只到国家；到国家时保留坐标并让用户确认国家、填写城市后保存。（4）**匹配与计价**：订单的服务位置、距离阶梯报价、候选宠托师都按地址坐标；宠托师服务区域改为文本（可填区、市、省、国家，“全国”“全球”表示不限），订单的区、市、省、国家任一级对上即可，仍受服务半径限制。（5）**演示定位**改为只声明 `demo:true`，坐标由服务端取订单服务位置填入，任何地区的订单都能演示。（6）**手机 HTTPS**：`pnpm demo:https` 在本机起 HTTPS 反向代理（3443，含 WebSocket），生成本地 CA 和只含局域网 IP 的服务器证书（CA 带名称约束，只能签私有网段 IP；私钥只在本机 `.certs/`，已 gitignore），CA 公钥副本放 `public/demo-ca.crt` 供手机下载安装；`pnpm demo:qr --https` 生成 HTTPS 二维码。已用真实浏览器验证经代理打开时 `isSecureContext`、定位、相机、`randomUUID` 都可用，普通 http 都不可用；已用只信任本地 CA 的客户端验证证书链和 IP 名称，不信任时握手失败。
+- 验收结果：`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 56 文件/362 测试通过（含重写的 `tests/districts.test.ts`：数据一致性、层级取中心点、按定位找地点、手机端与服务端一致、地址契约、服务区域匹配）；`CI=1 pnpm e2e` 全套为 48 通过、1 失败、1 跳过。**失败的是 `e2e/demo-p8-two-dogs.spec.ts` 最后一步切换到第二张订单后页面仍停在第一张**：该用例和 `public/pet-world-owner.js` 正被另一个并行会话修改（增加了 `selectOrder` 等待和 `petWorldOwner` 调试句柄，同时加入了演示钱包、历史页），我没有改动它，也没有确认是否与我的地址改动有关；单独跑它时同样失败。新增并通过：`e2e/mobile-location.spec.ts`（密云、上海、东京、联动选择、美国等任意国家）与 `e2e/world-address-order.spec.ts`（上海浦东、日本东京的地址选用并下单）。未运行 `pnpm build`。
+- 改动：迁移 `20261115170000_service_address_world`；`prisma/schema.prisma`；`src/lib/regions.ts`、`src/lib/contracts/service-address.ts`、`src/server/{addresses,orders/area,orders/product-system,orders/state-machine,orders/fulfillment,conversation/prisma}.ts`；演示定位相关三条接口；`src/components/address/AddressBook.tsx`；`public/pet-world-{districts,owner,sitter}.js`、`regions.json`、`pet-world.html`；`scripts/{demo-https,demo-qr,lan-ip,gen-regions}`；`next.config.ts`；`.gitignore`。已对开发库执行 `pnpm db:deploy` 和 `prisma generate`，开发服务需重启。
+- 契约变更：地址新增 `country`、`province`、`latitude`、`longitude`、`locationSource`，`district` 与 `city` 不再限定为北京；旧客户端只传区仍按北京处理；订单快照增加国家和省；`locationMode` 新增 `ADDRESS_DEVICE`、`ADDRESS_ESTIMATE`；宠托师 `districts` 可填市、省、国家、“全国”“全球”。
+- fake / 真实模型：本改动不调用模型。
+- 遗留问题与风险：（1）**隐私口径变化**：此前“定位只判断区、不保存坐标”，现在为了精确匹配，手机定位的坐标会保存在用户自己的那条地址里（不进对话模型），需要你确认可以；（2）中国只收录 112 个主要城市，其余城市用“其他城市”手填，按省中心点估算距离，精度粗；区/县只有北京有下拉；（3）国家级地址只能按国家中心估算，距离匹配基本无意义，实际要靠手机定位坐标；（4）数据是我按已知常识整理的近似值，未对照官方行政区划数据逐条核验，也没有收录全部 195 个国家；（5）旧页面 `ContractReview` 的服务区域下拉仍只有北京 16 个区；（6）手机装本地 CA 证书的步骤、在不同品牌手机上的位置没有真机验证；内置浏览器（微信、抖音等）可能不接受用户证书，请用手机 Chrome；（7）两个会话共用 Playwright 的 3100 端口和 `test-results/`，同时跑 e2e 会互相踩坏，需要错开或各自指定 `--output`；（8）改动尚未提交。
+- 需要决定：是否接受把手机定位的坐标保存在地址里；是否需要导入完整的官方行政区划（含区县和精确坐标）。
+- commit：未提交。
+
+## 2026-11-15  水印相机兼容与拍摄时间核验（前后图必须是不同时间）  [完成]
+- 做了什么：（1）**手机端拍照**：宠托师任务卡每个照片位新增“拍照（系统相机/水印相机）”，用 `<input type="file" accept="image/*" capture="environment">` 调起手机系统相机（若手机把水印相机设为默认相机或在选择器里选它，拍出的照片自带水印）。这条路径在 `http://局域网IP` 下也能用，不需要 HTTPS。读取照片 EXIF 拍摄时间（其次文件修改时间），在照片底部加“拍摄时间 + 角色 + 来源”水印后上传；站内相机拍照也会加当前手机系统时间水印。（2）**拍摄时间入库**：新增迁移 `20261115150000_evidence_capture_time`，`EvidenceV13` 增加可空的 `capturedAt`、`capturedAtSource`（手机时钟 / 照片 EXIF / 文件时间），与服务器接收时间 `receivedAt` 分开保存；新增证据来源 `SYSTEM_CAMERA`；上传接口新增 `captureSource=SYSTEM_CAMERA`、`capturedAt`、`capturedAtSource`，晚于当前时间 2 分钟以上的拍摄时间被拒绝。（3）**核验规则**（`src/server/orders/capture-time.ts`，确定性）：前图和后图的拍摄时间至少相隔 20 秒，否则证据不足并要求重拍后图；相机类照片的拍摄时间与服务器接收时间相差超过 10 分钟，判为与约定不一致；相册演示上传不强制，没有拍摄时间只记“拍摄时间未核验”，不阻断。（4）**展示**：证据缩略图下标注来源和拍摄时间（“拍摄 …（照片 EXIF）”），任务卡显示“前后图相隔 X 分 X 秒”，核验记录显示“前后图是不同时间拍摄的 / 过于接近”；服务端预览水印改为两行，第二行同时写拍摄时间和接收时间（北京时间）。
+- 验收结果：`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 52 文件/345 测试通过（新增 `tests/capture-time.test.ts` 11 条：时间规则、EXIF 解析与文件时间退回、入库与核验）；`CI=1 pnpm e2e` 为 42 通过、0 失败、1 跳过（阶段订单补证，同前），含新增 `e2e/mobile-camera-time.spec.ts`：手机端系统相机拍前图和后图，间隔 10 秒被要求重拍，重拍后间隔足够通过，缩略图和任务卡显示来源与时间。未运行 `pnpm build`。已对开发库执行 `pnpm db:deploy` 并 `prisma generate`，开发服务需要重启才会用上新的客户端。
+- 改动：`prisma/schema.prisma` 与迁移；`src/server/orders/{capture-time,fulfillment,evidence,product-system}.ts`；`src/app/api/tasks/[id]/evidences/route.ts`；`src/lib/contracts/{agent,index}.ts`；`public/pet-world-photo.js`（新）、`pet-world-sitter.js`、`pet-world-verification.js`、`pet-world.html`；`tests/capture-time.test.ts`、`e2e/mobile-camera-time.spec.ts`、`e2e/support/{exif,mobile-order}.ts`。
+- 契约变更：`EvidenceSourceState` 新增 `SYSTEM_CAMERA`；证据表单新增可选字段；订单详情的证据项新增 `capturedAt`、`capturedAtSource`；核验记录新增 `PHOTO_TIMES_NOT_DISTINCT`、`PHOTO_TIMES_DISTINCT:Ns`、`CAPTURE_TIME_SKEW:角色`、`PHOTO_TIME_UNVERIFIED`。
+- fake / 真实模型：本功能全是确定性规则，不调用模型；e2e 强制 fake。
+- 遗留问题：（1）**拍摄时间来自手机，不是防伪**：手机时钟和 EXIF 都能被改，规则只核对与服务器接收时间是否一致（10 分钟内）和前后图是否不同时间；系统相机路径浏览器无法证明照片确为现场实拍（`capture` 只是提示，部分浏览器仍会弹出相册），所以来源如实标为“系统相机/水印相机”，与站内相机区分；（2）没有用真手机和真实水印相机 App 测试，只用手工构造的 EXIF 照片和 Chromium 验证；HEIC 照片未验证；（3）手机直接打开相册选图（非演示模式）仍不开放；（4）旧订单的旧证据没有拍摄时间，只显示接收时间；（5）改动尚未提交。
+- 需要决定：前后图最小间隔（现 20 秒）、拍摄与接收时间最大偏差（现 10 分钟）是否合适；是否允许非演示模式下从相册选图（只要拍摄时间在上门时段内）。
+- commit：未提交。
+
+## 2026-11-15  P8 两只狗演示、登录页改手机号验证码、手机扫码演示、封面触屏上滑修复、喂食照片按空碗处理  [完成]
+- 做了什么：（1）**视觉核验**：喂食类审核点（`FEED*` 或“盛好…”）上，模型跑了但判“不相关/无法判断”，一律按空碗处理，状态“证据不足”，提示“尚未喂食”（`VISION_NOT_FED`）；提示词写明喂食照片只看碗里有没有食物、猫狗与碗款不一致不影响判断（此前用狗照片对猫订单的“盛好猫粮的猫碗”会得 `UNKNOWN`）；模型没运行（未启用/无密钥/断网）仍只标“未核验”，不阻断。（2）**P8**：手机端宠物卡标出“还缺：…”并补全字段名；协议页对个性化任务与注意/禁止项显示“来源：宠物档案·性格「怕生」”（公开协议投影 `contract-review.ts` 原来去掉了 `sources`，已补上）；修复手机端 `act()` 在重绘时仍处于 busy，导致确认第一张宠物卡后第二张按钮一直禁用；种子里演示宠托师 C 改为猫、狗、鸟、鱼、兔、仓鼠；新增 `docs/演示脚本-P8.md` 和 `e2e/demo-p8-two-dogs.spec.ts`（手机端登记两只狗，怕生与普通的协议有区别且有来源）。（3）**登录页**只保留手机号 + 验证码，删除微信按钮和 A/B/C/ADMIN 快捷按钮；演示账号手机号固定为 13800000000（ADMIN）、13800000001（A）、13800000002（B）、13800000003（C），由种子写入（`src/lib/demo-accounts.ts`）；`/api/auth/demo` 保留给脚本和 e2e；所有 e2e 的演示登录改走表单（`e2e/support/demo-login.ts`）。（4）**手机扫码演示**：`pnpm demo:qr` 取本机局域网地址，用 macOS 自带 CoreImage（经 osascript，`scripts/qr.jxa.js`）生成二维码 PNG 到 `experiments/phone-entry-qr.png`（已加入 .gitignore），并用系统识别器读回校验；`next.config.ts` 增加 `allowedDevOrigins`（本机私有 IPv4）；手机端页面补 `crypto.randomUUID` polyfill（`public/uuid-polyfill.js`），因为 `http://局域网IP` 不是安全上下文，原来发消息、宠托师操作都会报错；新增 `e2e/mobile-insecure-context.spec.ts`。（5）**封面触屏上滑进不了登录页**：触屏手指上滑被浏览器当页面滚动、取消指针事件，封面收不到 pointerup；给封面加 `touch-action: none` 并处理 `pointercancel`，新增触屏上滑 e2e（修复前复现失败、修复后通过）。
+- 验收结果：`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 51 文件/334 测试通过；全套 `CI=1 pnpm e2e` 为 40 通过、0 失败、1 跳过（阶段订单补证，同前）；其后只改了封面手势，修改后单独重跑 `cover-entry`（含触屏上滑）与 `mobile-entry` 通过，**全套没有在封面修复后再整体重跑**。未运行 `pnpm build`。
+- 契约变更：协议公开投影新增 `tasks[].sources`、`specialRequirements[].sources`、`prohibitions[].sources`；新增核验记录前缀 `VISION_NOT_FED:`；演示账号手机号固定；`package.json` 新增脚本 `demo:qr`，没有新增依赖（尝试添加 `qrcode` 依赖被拒绝，改用系统自带能力）。
+- fake / 真实模型：e2e 强制 fake 且视觉关闭；喂食照片规则和 P8 差异由单测与 e2e 验证（P8 差异来自档案与规则模板，不依赖模型）；真实 OpenDev 只测过合成图和用户提供的两张狗碗图（有食物判相关、空碗判不相关，换水前后分不清）。没有用真实模型走过手机端界面。
+- 遗留问题：（1）手机用 `http://局域网IP` 访问时没有相机和定位（需 HTTPS），演示只能用“从相册选图（演示）”和“演示定位”；手机需能访问外网（页面从 CDN 加载 Tailwind）；（2）二维码里的局域网地址会变，换网络后要重新 `pnpm demo:qr`；（3）P8 的“服务历史写回后下次沿用”仍未做；（4）模型分不清食碗和水碗、换水前后；（5）改动尚未提交。
+- 需要决定：是否提交并推送；是否部署 HTTPS（真机相机、定位）；OpenDev 密钥已两次出现在聊天记录里，建议重新领取。
+- 补充（手机定位）：用户在手机上用 `http://192.168.100.61:3000` 点“使用当前位置”得到“没有获得定位权限”。原因是非安全上下文，浏览器直接拒绝定位、不弹授权框；已把提示改为明确说明原因和办法（手机端 `pet-world-owner.js`、旧页 `AddressBook.tsx`），`mobile-insecure-context` 用例覆盖。要真的用手机定位，需要 HTTPS，或在手机 Chrome 里用 `chrome://flags` 的 “Insecure origins treated as secure” 加入本页地址；定位逻辑本身（只判断海淀/朝阳，不存坐标）未在真机验证。
+- commit：未提交。
+
+## 2026-11-15  手机端宠托师图片提交与核验记录展示、演示完善  [完成]
+- 做了什么：（1）手机端（`public/pet-world-sitter.js`、`pet-world-owner.js`）展示后端核验记录：任务卡里显示最近一次核验的状态、原因和 `VISION_…` 图片内容检查（相关 / 没有明显看到…请补拍 / 无法判断 / 未经模型核验及原因），证据缩略图带来源标注；新增共用脚本 `public/pet-world-verification.js` 负责翻译与转义。主人端“它今天的一天”和本单存档同步显示。顺带修复主人端取“最新核验”用了最旧一条（接口按版本倒序，应取第 0 条）。（2）宠托师可提交图片：原有站内相机之外，新增“从相册选图（演示）”，仅 `DEMO_MODE=true` 开放，来源如实记为 `SUPPLEMENTAL_UPLOAD`（显示“补充上传（非站内相机）”），不冒充站内相机；上传期间页面提示“正在上传并核验”，完成后用提示条告知图片检查结论。（3）演示定位：出发、签到、签退各有“演示定位”按钮，使用服务区中心点，请求带 `demo:true`，仅 `DEMO_MODE=true` 接受，随定位记录保存，任务线标注“（演示定位）”。（4）`/demo` 导演页新增“图片内容核验”状态行和手机端入口。（5）新增 `docs/演示脚本-手机端.md`。
+- 验收结果：`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 51 文件/332 测试通过（新增 `tests/demo-upload.test.ts` 7 条：展示翻译与转义、演示开关、相册上传记为补充上传且站内相机仍记站内采集、非演示模式拒绝且不消耗凭据）；`CI=1 pnpm e2e` 为 38 通过、0 失败、1 跳过（阶段订单补证，同前），含新增 `e2e/mobile-sitter-evidence.spec.ts`：宠托师手机端从演示定位、相册选图、看核验记录和缩略图、提交任务、签退，再到主人端看到同一批证据与核验记录。未运行 `pnpm build`。
+- 改动：`src/server/orders/fulfillment.ts`（`source`、`demoUploadEnabled`、`assertDemoLocationAllowed`）、`src/app/api/tasks/[id]/evidences/route.ts`、`src/app/api/visits/[id]/{depart,check-in,check-out}/route.ts`、`src/server/providers/sitter-overview.ts`（返回 `features.demoUpload`）、`src/app/demo/page.tsx`、`src/components/demo/DemoDirector.tsx`、`public/pet-world*.js|html`、`scripts/run-e2e.ts` 与 `scripts/run-tests.ts`（强制 `VISION_VERIFY=off`，回归测试不把照片发给第三方）、`tests/demo-upload.test.ts`、`e2e/mobile-sitter-evidence.spec.ts`、演示稿。无数据库迁移。
+- 契约变更：证据上传表单新增可选字段 `captureSource`（`DEMO_UPLOAD`）；定位请求体新增可选 `demo`；`/api/sitter/overview` 新增 `features.demoUpload`；`EvidenceSourceState` 沿用已有的 `SUPPLEMENTAL_UPLOAD`。
+- fake / 真实模型：e2e 强制 fake 且视觉关闭，页面显示“图片内容核验未启用”；`VISION_VERIFY=on` 下相关/不相关的界面文字由单测验证翻译，**没有用真实 OpenDev 模型走过手机端界面**（真实调用上一条只用合成图测过生产模块）。
+- 遗留问题：（1）手机端主人端完整点击流（对话建档到确认协议）仍主要靠旧页面 e2e 覆盖，`pet-world.html` 的静态原型文案仍偏猫；（2）演示定位与相册选图只在演示模式开放，是如实标注的演示手段，不代表真实定位或站内相机取证；（3）视觉只判“与任务相关”，分不清食碗与水碗；（4）定位核验仍是区中心点加 150 米半径的规则；（5）改动尚未提交。
+- 需要决定：是否提交并推送；演示时是否开启视觉核验（会把展示图发往 OpenDev）。
+- commit：未提交。
+
+## 2026-11-15  整合远端 240bcc0（手机端线稿）与本地改动  [完成]
+- 做了什么：`origin/main` 与 `origin/lane-ai` 在 `240bcc0`（比本地 `8ea2d43` 多 2 个提交：B6 接入线稿手机端与真实接口、记录双端验收）。本地有未提交改动，先备份补丁并 `git stash`，快进到 `240bcc0`，再 `stash pop`；两处冲突已解决：（1）`docs/progress.md`：双方都在顶部追加，保留双方，本地记录在前；（2）`src/app/page.tsx`：远端把 `/` 改成直接进 `/mobile`，本地是封面页——整合为未登录访客先看封面、上滑进入 `/login?next=%2Fmobile`，已登录用户直接 `redirect("/mobile")`（保持远端 `mobile-entry` 用例的期望）。
+- 对新手机端的适配（`public/pet-world-sitter.js`、`public/pet-world-owner.js`）：宠托师资料原来写死 `species:['猫']`、`serviceTypes:['CAT_HOME_VISIT']` 并写着“P0 仅支持猫咪”，改为可填适用宠物（默认“猫、狗”）、服务类型 `PET_HOME_VISIT`；主人端服务地址区新增“使用当前位置”（只判断海淀区/朝阳区，不保存坐标）；宠物图标按物种显示（狗、鸟、鱼、兔、鼠、龟、猫）。
+- 验收结果：`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 50 文件/325 测试通过；`CI=1 pnpm e2e` 全套一轮为 36 通过、1 失败、1 跳过，失败的是本次新增的 `e2e/cover-entry.spec.ts`（按钮名“进入 A”同时匹配“进入 ADMIN”，是用例写法问题），修为 `exact: true` 后全套重跑为 37 通过、0 失败、1 跳过（2.4 分钟）。跳过的仍是阶段订单补证。未运行 `pnpm build`。
+- 改动：见上；新增 `e2e/cover-entry.spec.ts`；封面相关文件（`src/components/cover/AppCover.tsx`、`public/cover.html`、`public/cover-bg.jpg`、`globals.css`）是用户本地未提交的作品，已保留并接入，封面目的地改为 `/mobile`。
+- 契约变更：无。
+- fake / 真实模型：e2e 强制 fake；未新增真实模型调用。
+- 遗留问题：（1）手机端 `pet-world.html` 里仍有原型静态示例文案（“猫砂盆”“林溪”等，来自线稿的演示页面），宠物为狗、鸟、鱼时部分静态页面文案仍偏猫；（2）手机端流式对话只取最终结果，不显示处理进度（符合“思维链不保留”）；（3）旧页面 `/assistant`、`/sitter/tasks` 现为兼容深链，演示应走手机端 `/mobile`；（4）手机端宠托师页面是否接入视觉核验结果展示未核对（核验记录由后端写入，订单详情若展示 `ruleFindings` 则可见）；（5）封面、本地全部改动尚未提交。
+- 需要决定：是否提交并推送本地改动（宠物泛化、视觉核验、封面、手机端适配），以及推送到 `main` 还是 `lane-ai`。
+- commit：未提交。
+
+## 2026-11-15  接入证据图片视觉核验（OpenDev gpt-6-astra，默认关闭）  [完成]
+- 做了什么：新增 `src/server/ai/vision.ts`：按生效协议里的照片审核点（`PHOTO_CAPTURE` 的 role 与 subject），取该角色最新一张带水印展示图，发给视觉模型，返回 `RELEVANT|IRRELEVANT|UNKNOWN`、观察到的物体和理由；`verifyTask` 在幂等判断之后调用。`IRRELEVANT` 且规则层原本通过时判为 `INSUFFICIENT`，走现有补拍工单（两次不足转人工）；`UNKNOWN` 或未启用、无密钥、网络和格式失败只写核验记录（`VISION_UNAVAILABLE:原因（图片内容未经模型核验…）`），不改状态、不阻断。默认关闭，需 `VISION_VERIFY=on`。`config/llm.json` 的 `purposes.vision` 由千问改为 `opendev` / `gpt-6-astra`。输出里“造假、已进食、干净了、诊断”等超出证据的话会被替换。
+- 验收结果：`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 50 文件/325 测试通过（新增 `tests/vision.test.ts` 11 条：开关、请求只含 subject 不含地址、IRRELEVANT/UNKNOWN/失败降级、超出证据的话被剔除、协议审核点解析、数据库里 verifyTask 的相关/不相关/未知/不可用/幂等）；`CI=1 pnpm e2e` 为 32 通过、1 跳过（阶段订单补证，同前）。未运行 `pnpm build`。
+- 改动：`src/server/ai/vision.ts`（新）、`src/server/orders/fulfillment.ts`、`config/llm.json`、`.env.example`、`tests/vision.test.ts`（新）、`tests/b1.llm.test.ts`、`docs/plan.md`、`docs/memory/decisions.md`。无数据库迁移。
+- 契约变更：核验记录的 `ruleFindings` 新增字符串 `VISION_RELEVANT|IRRELEVANT|UNKNOWN:<审核点物体>（模型；理由）` 与 `VISION_UNAVAILABLE:<原因>…`，报告页“规则记录”会原样展示。
+- fake / 真实模型：用 `.env` 里已配置的 OpenDev 密钥（只在进程内用，未打印、未写入任何文件）做了真实调用：合成图（碗里有颗粒）对“盛好猫粮的猫碗”判 `RELEVANT`、对“一只猫”判 `IRRELEVANT`；对“清洁后的饮水碗”也判了 `RELEVANT`，说明模型对食碗与水碗这类细分辨别较宽松。`gpt-6-astra` 约 3–4 秒，`claude-opus-5-5` 约 5–7 秒且更保守。**没有用真实的猫粮碗照片测过。** 单测与集成测试全部用合成适配器或桩 `fetch`，不联网。
+- 遗留问题：（1）要在你的开发服务里生效，需要在 `.env` 加一行 `VISION_VERIFY=on` 并重启 `pnpm dev`；（2）开启后每张照片核验会多 3–7 秒，且证据展示图会发往第三方网关，请确认可接受；（3）`pnpm test` 在 `AI_MODE=real` 时会真实消耗模型额度，测试库当天累计已达每日 500 次上限，导致集成测试需要放开限额；（4）定位核验仍是规则，且目标点是区中心、默认半径 150m；（5）视觉只判“与任务相关”，不核对份量、清洁程度。
+- 需要决定：用户在聊天里贴出的 OpenDev 密钥已暴露，建议在活动页重新领取并只写入本机 `.env`；是否开启 `VISION_VERIFY`；定位核验的目标点怎么定。
+- 更正：上一条记录写“未发现入库时的哈希去重”有误——`src/server/orders/evidence.ts` 的 `recordEvidence` 对同一订单内相同 SHA-256 会打 `duplicateFlag` 并开 `DUPLICATE_MEDIA` 标记工单，之前是我检索范围太窄。
+- commit：未提交。
+
+## 2026-11-15  A/B/C 演示场景准备与照片/定位核验能力核查  [完成]
+- 做了什么：（1）开发库里把演示宠托师 B 的出发点改到朝阳区中心（39.93,116.45，服务半径仍为 4000m，适用区域仍为海淀区），使 B 离海淀区订单约 13.5 公里；把演示宠托师 C 的适用宠物由“猫、狗”扩为“猫、狗、鸟、鱼、兔、仓鼠”。改前 B 为 39.99,116.29，C 为 {猫,狗}。只改了开发库这两行，未改代码；`pnpm db:seed` 会把 B 的坐标还原，但不会还原 C 的物种和区域。（2）核对了登录与封面：封面可上滑/点击/键盘进入，登录页有“进入 A/B/C/ADMIN”演示按钮，验证码为 `DEV_OTP_CODE`。（3）核查大模型能否做照片、定位核验（结论见下）。
+- 验收结果：只读查询开发库，现有 1 笔未指派待接单订单（猫、海淀区）：C 可见推荐任务 1 条（距离 0m），B 可见 0 条。未新建订单，没有跑 lint/test（无代码改动）。
+- 改动：开发库 `ProviderProfile` 两行；无文件改动。
+- 契约变更：无。
+- fake / 真实模型：核查为读代码和配置，没有调用模型。结论：照片内容不能由大模型核验——DeepSeek 配置 `supports_images:false`；`config/llm.json` 里有 `purposes.vision`（qwen3-vl-plus），但代码里没有任何地方以 `purpose:"vision"` 调用，`DASHSCOPE_API_KEY` 也未设置（仅检查是否已设置）；证据照片目前只按规则核验角色是否齐全、是否在签到签退时段内，`DUPLICATE_MEDIA` 只是类型，未发现入库时的哈希去重。定位核验完全是规则（`classifyLocation`：距离加精度对比半径），模型不参与；且目标点是区中心（`locationMode: DISTRICT_CENTER_ESTIMATE`），半径默认 150m，真机在真实住址签到会被判偏离并开 LOCATION_CONFLICT 工单。模型只用于观察文字的解释（规则的高风险与克数结论保持权威）、异常处置选择和报告摘要。
+- 遗留问题：接入视觉核验需要 DashScope 密钥并新增调用与降级逻辑；定位核验需要真实住址坐标或放宽半径，否则真机演示签到会触发偏离；B/C 的开发库改动没有写进 seed。
+- 需要决定：是否接入千问视觉做照片核验（需要密钥，G4 前“没有密钥就走人工复核”的默认仍成立）；真机签到的目标点怎么定（用主人确认位置的坐标，还是放宽到区级半径）。
+- commit：无。
+
+## 2026-11-15  对话支持任意宠物、定位恢复、思维链收起  [部分完成]
+- 做了什么：（1）“帮我喂狗”不再被正则拦截：提取器规则只在没有模型时兜底，有模型时服务范围由模型判断；（2）服务类型泛化为 `PET_HOME_VISIT`，物种不设白名单，协议模板按物种生成（狗/鸟/鱼/小宠/其他），宠托师按物种匹配；（3）只说“我要喂狗”时先给一张只带物种的宠物草稿，优先追问名字，并在回复里列出还缺的服务时间、地点、预算等；鸟问羽色、鱼问体色；（4）地址簿恢复“使用当前位置”，浏览器定位只用来判断落在海淀区或朝阳区，不保存坐标；（5）回复完成后收起“本次处理进度”，处理中仍显示，失败时保留“处理未完成”。
+- 验收结果：`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 49 文件/314 测试通过（含新增 `tests/pet-species.test.ts` 15 条）。`CI=1 pnpm e2e` 为 32 通过、1 跳过（2.2 分钟；e2e 使用独立的 `.next-e2e`、测试库和 fake 模式，不影响开发服务）；跳过的是 `full-chain.spec.ts` 阶段订单补证，因测试库没跑过 `pnpm demo:seed-stages`。e2e 强制 fake，所以不覆盖真实模型。**未运行** `pnpm build`（会写 `.next`，与用户开发服务冲突）。
+- 改动：`src/lib/contracts/service-type.ts`（新）及 `agent.ts`/`care-contract.ts`/`contract-review.ts`/`service-address.ts` 契约；`src/server/ai/conversation-extractor.ts`、`conversation-reply.ts`、`care-contract.ts`；`src/server/agent/conversation.ts`、`conversation-memory.ts`、`conversation/prisma.ts`；`orders/state-machine.ts`（新订单写 `PET_HOME_VISIT`）、`orders/product-system.ts`、`orders/contract-review.ts`、`providers/index.ts`；`components/address/AddressBook.tsx`、`agent/ConversationPanel.tsx`、`agent/ContractReview.tsx`、`providers/ProviderApplicationForm.tsx` 等文案；测试与 evals 期望值改为 `PET_HOME_VISIT`。没有数据库迁移（`serviceType`、`serviceTypes` 本就是字符串）。
+- 契约变更：`ServiceType` 为 `PET_HOME_VISIT | CAT_HOME_VISIT`；`carePetSnapshotSchema.species` 由 `猫/猫咪` 改为任意 1–20 字文本；新订单 `serviceType` 写 `PET_HOME_VISIT`；宠物确认时物种规范为 猫/狗/鸟/鱼/兔/仓鼠/豚鼠/龙猫，其余保持原文。错误码 `UNSUPPORTED_SERVICE_CAT_HOME_VISIT_ONLY` 改为 `UNSUPPORTED_SERVICE_OUT_OF_SCOPE`。
+- fake / 真实模型：用 DeepSeek 真实模型（`adapter.mode=real`）对 5–6 句话跑过对话服务（不经网页）：“帮我喂狗”“我家金鱼出差三天需要有人上门喂”“想给兔子换水喂草，后天下午”均判为范围内，模型生成回复并追问名字，回复里列出还缺的项；“遛狗”“寄养”由模型判为范围外并生成拒绝话术。观察到一次“遛狗”提取输出 `MODEL_SCHEMA_INVALID`，一次“鹦鹉”提取输出 `MODEL_UNGROUNDED_OUTPUT`，都按设计回退到规则层，回退后的规则层原本认不出“它叫小绿”，已补上；回复校验原本只认“暂不支持/只支持”，模型常说“不在服务范围”，已放宽。模型对时间“下周一上午”“后天下午”未解析出具体时刻，仍由服务器追问。
+- 遗留问题：协议生成（`runStage` 的 intake-planning）本轮只用单测验证了狗、鸟、鱼、未收录物种的模板，**没有用真实模型跑过协议规划**；定位未在真机 HTTPS 验证（手机必须 HTTPS，电脑用 localhost）；网页端没有人工点击验证（未截图）；鸟、鱼、小宠的专业照护要求（水温、笼温、饮水量）只是通用模板，需要产品补充；已有宠托师的 `species` 若只填“猫”，就接不到狗订单，需要宠托师自己补充适用宠物。
+- 需要决定：模型误判范围的风险是否接受（目前无硬拦截）；是否需要把“遛狗”这类范围外说法在模型不可用时仍用正则兜底（现状：兜底，仅无模型时）。
+- commit：未提交。
 ## 2026-11-15 16:48  B7 后台运营总览与超级管理员入口  [完成]
 - 做了什么：后台首页对 SUPER 打开运营总览；用当前数据库绘制近 7 日订单柱状图、订单阶段分布及六项待办/业务指标，点击进入订单、注册审核、投诉或履约工单；导航补上独立工单入口。SUPER 在管理员角色校验中不受局部角色列表限制，仍须独立登录，业务状态校验与审计继续生效。
 - 验收结果：开发库管理员登录返回 200 且角色为 SUPER，`GET /api/admin/metrics` 返回 200、7 日数据长度为 7，后台页面返回 200；`pnpm lint` 与 `pnpm typecheck` 退出 0；`pnpm test` 最终为 49 文件、302 测试通过（首轮支付 outbox 测试偶发失败，单独复跑和全量复跑均通过）；后台定向 e2e 为 2 passed，后台 UI 再次定向复跑为 1 passed；最终 `pnpm e2e` 为 38 passed、1 skipped（6.8m），含 390px 与 1440px 看板无横向溢出。前两轮全量 e2e 分别因旧看板文案断言、看板加载等待 5 秒而各失败 1 项，已修复并重跑。

@@ -33,12 +33,12 @@ describe("B2 grounded conversation extraction", () => {
   it("recognizes a natural pet wording and leaves vague noon time for confirmation", () => {
     const petContext: ConversationContext = { ...context, pets: [{ petId: "pet-1", name: "奶糖", species: "猫" }] };
     const result = extractWithRules({ message: "我需要明天中午喂我的宠物", context: petContext });
-    expect(result.request.known).toMatchObject({ serviceType: "CAT_HOME_VISIT", petId: "pet-1" });
+    expect(result.request.known).toMatchObject({ serviceType: "PET_HOME_VISIT", petId: "pet-1" });
     expect(result.request.known).not.toHaveProperty("preferredStart");
   });
   it("recognizes hopeful feeding language as a service request and leaves missing facts unknown", () => {
     const result = extractWithRules({ message: "我希望喂猫，明天，20G", context });
-    expect(result.request.known).toMatchObject({ serviceType: "CAT_HOME_VISIT", feedingAmountG: 20 });
+    expect(result.request.known).toMatchObject({ serviceType: "PET_HOME_VISIT", feedingAmountG: 20 });
     expect(result.request.known).not.toHaveProperty("preferredStart");
     expect(result.request.known).not.toHaveProperty("serviceAddressRef");
   });

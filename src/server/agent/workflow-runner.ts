@@ -285,7 +285,7 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       const persistedTasks = order.visitsV13.flatMap((visit) => visit.tasks);
       return { contractVersion: contract?.version ?? 1, checks: contractTasks.flatMap((task) => {
         const item = record(task);
-        const persisted = persistedTasks.find((candidate) => candidate.code === String(item.code ?? ""));
+        const persisted = persistedTasks.find((candidate) => candidate.code === String(item.code ?? "") && candidate.subjectKey === String(record(item.subject).petId ?? ""));
         const checks = Array.isArray(item.checks) ? item.checks : [];
         return checks.map((check) => { const c = record(check); return { taskId: persisted?.id ?? String(item.code ?? "unknown"), checkId: String(c.id ?? "unknown"), type: String(c.capability ?? "UNKNOWN"), expectation: String(c.explanation ?? c.objective ?? "按协议审核") }; });
       }) };
@@ -296,7 +296,7 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       const order = await db.order.findUniqueOrThrow({ where: { id: context.orderId }, include: { contracts: { orderBy: { version: "desc" }, take: 1 }, tasksV13: { include: { verifications: { orderBy: { createdAt: "desc" }, take: 20 }, issues: true } } } });
       const contractTasks = Array.isArray(record(order.contracts[0]?.content).tasks) ? record(order.contracts[0]?.content).tasks as unknown[] : [];
       const facts = order.tasksV13.flatMap((task) => {
-        const contractTask = contractTasks.find((candidate) => String(record(candidate).code ?? "") === task.code);
+        const contractTask = contractTasks.find((candidate) => String(record(candidate).code ?? "") === task.code && String(record(record(candidate).subject).petId ?? "") === task.subjectKey);
         const checks = Array.isArray(record(contractTask).checks) ? record(contractTask).checks as unknown[] : [];
         const latestByCheck = new Map(task.verifications.map((verification) => [String(record(verification.ruleFindings).checkId ?? ""), verification]));
         return [
@@ -329,7 +329,7 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       const contractTasks = Array.isArray(record(contract.content).tasks) ? record(contract.content).tasks as unknown[] : [];
       const contractTask = contractTasks.find((candidate) => {
         const value = record(candidate);
-        return String(value.code ?? "") === task.code || String(value.id ?? "") === task.id;
+        return (String(value.code ?? "") === task.code && String(record(value.subject).petId ?? "") === task.subjectKey) || String(value.id ?? "") === task.id;
       });
       const checks = contractTask && Array.isArray(record(contractTask).checks) ? record(contractTask).checks as unknown[] : [];
       if (!checks.some((candidate) => String(record(candidate).id ?? "") === String(input.checkId))) throw new Error("AGENT_CHECK_NOT_IN_CONTRACT");
