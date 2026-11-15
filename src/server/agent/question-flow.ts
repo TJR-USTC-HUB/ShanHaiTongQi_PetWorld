@@ -5,10 +5,13 @@ import type { ConversationState, PetConversationDraft } from "@/lib/contracts";
  * 规则全在服务端：对话响应和重新打开对话时用同一个函数，选项不会因为刷新丢失。
  */
 
-/** 对话里主动追问的宠物字段：种类（必须）、饮食禁忌、注意事项。毛色、年龄、性格、饮食、名字都是可选的，不追问。 */
+/** 对话里主动追问的宠物字段：种类（必须）、饮食禁忌、注意事项。毛色、年龄、性格、饮食、名字都是可选的，不追问。主人已经介绍过这只宠物的特征（饮食/禁忌/注意事项/健康）时，不再追问禁忌和注意事项。 */
 export const ASKED_PET_FIELDS = ["species", "taboos", "careNotes"] as const;
 export function askablePetFields(draft: PetConversationDraft): string[] {
-  return ASKED_PET_FIELDS.filter((key) => !draft.fields[key]);
+  const has = (...keys: string[]) => keys.some((key) => Boolean((draft.fields as Record<string, unknown>)[key]));
+  // 主人已经介绍过饮食、健康或注意事项时，不再追问禁忌/注意事项（没说的就留空，协议里不写）
+  const skip = (key: string) => key === "taboos" ? has("diet", "healthNotes", "careNotes") : key === "careNotes" ? has("healthNotes", "diet") && has("careNotes", "healthNotes") : false;
+  return ASKED_PET_FIELDS.filter((key) => !draft.fields[key] && !skip(key));
 }
 
 /**

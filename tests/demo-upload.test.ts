@@ -35,7 +35,7 @@ describe("核验记录的展示（手机端共用脚本）", () => {
   });
   it("展示块转义内容；来源标签区分站内相机与补充上传", () => {
     const html = V.html({ version: 2, fulfillmentState: "INSUFFICIENT", reason: "<b>缺</b>", ruleFindings: ["VISION_IRRELEVANT:猫碗（m；<script>）"] }, esc);
-    expect(html).toContain("核验 v2：证据不足，需要补充"); expect(html).not.toContain("<script>"); expect(html).not.toContain("<b>缺</b>");
+    expect(html).toContain("核验：证据不足，需要补充"); expect(html).not.toContain("<script>"); expect(html).not.toContain("<b>缺</b>");
     expect(V.html(null, esc)).toBe("");
     expect(V.sourceLabel("CAPTURE_FLOW_BOUND")).toBe("站内相机"); expect(V.sourceLabel("SUPPLEMENTAL_UPLOAD")).toBe("补充上传（非站内相机）");
     expect(V.thumb({ id: "e/1", sourceState: "SUPPLEMENTAL_UPLOAD", duplicateFlag: true }, esc)).toContain("/api/evidences/e%2F1/preview");

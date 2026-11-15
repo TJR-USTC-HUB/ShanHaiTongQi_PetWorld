@@ -23,7 +23,8 @@
   const h = (value) => escapeHtml(value ?? "");
   const pathId = (value) => encodeURIComponent(String(value ?? ""));
   const money = (cents) => typeof cents === "number" ? `¥${(cents / 100).toFixed(2)}` : "待确定";
-  const date = (value) => value ? new Date(value).toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" }) : "待确定";
+  const date = (value) => value ? new Date(value).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short" }) : "待确定";
+  const SERVICE_NAMES = { PET_HOME_VISIT: "上门喂养照护", CAT_HOME_VISIT: "上门喂养照护", PET_GROOMING: "洗护美容", DOG_WALKING: "遛狗" };
   const record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const orderStatus = {
     DRAFT: "草稿", NEEDS_INFO: "待补充", PLAN_REVIEW: "方案待确认", PROVIDER_PENDING: "等待服务方接单",
@@ -202,12 +203,14 @@
     finally { owner.loading = false; applyRoleChrome(); updateTabHighlight(); renderCurrentPage(); }
   }
   window.ownerReload = () => { void reload(); };
-  async function act(task) {
+  /** 点按钮后的统一反馈：成功弹提示（说清做了什么），失败也弹提示（错误卡在页面顶部，滚在下面看不到）。 */
+  const say = (text) => { if (typeof showToast === "function" && text) showToast(text); };
+  async function act(task, successText) {
     if (owner.busy) return;
     owner.busy = true; owner.error = ""; renderCurrentPage();
     // 先释放 busy 再重载：reload 会重绘页面，若仍是 busy，按钮会一直保持禁用（连续确认两张宠物卡会卡住）。
-    try { await task(); owner.busy = false; await reload(true); }
-    catch (cause) { owner.error = cause instanceof Error ? cause.message : "操作没有完成"; owner.busy = false; renderCurrentPage(); }
+    try { await task(); owner.busy = false; await reload(true); say(successText); }
+    catch (cause) { owner.error = cause instanceof Error ? cause.message : "操作没有完成"; owner.busy = false; renderCurrentPage(); say(owner.error); }
     finally { owner.busy = false; }
   }
 
@@ -361,7 +364,7 @@
     return `<section class="pt-1" id="owner-sitters"><div class="flex items-center justify-between px-1 mb-2"><h3 class="font-hand text-lg">可接单服务方 ${candidates.length} 位</h3><span class="text-sm text-[#9A8578]">按已保存服务地址匹配</span></div>${previewOnly ? '<p class="px-1 mb-2 text-sm text-[#B5442E]" data-testid="sitter-preview-hint">这些服务方已匹配到你的订单；先把上面的资料填完、点“保存资料并生成新方案”，就能选择。</p>' : ""}<div class="flex gap-1.5 overflow-x-auto pb-2"><button onclick="setSitterFilter('recommend')" class="px-2.5 py-1 rounded-full text-sm border ${owner.sitterFilter === "recommend" ? "bg-[#E8674A] text-white" : ""}">推荐</button><button onclick="setSitterFilter('distance')" class="px-2.5 py-1 rounded-full text-sm border">距离</button><button onclick="setSitterFilter('price')" class="px-2.5 py-1 rounded-full text-sm border">报价</button></div><div class="space-y-2.5">${cards || emptyCard(previewOnly ? "还没有服务地址，选好地址并保存资料后，会在这里显示可接单的服务方。" : "当前没有符合范围的服务方。请先核对地址和服务区域。")}</div></section>`;
   };
   setSitterFilter = (key) => { owner.sitterFilter = key; renderCurrentPage(); };
-  selectSitter = (id) => { const order = activeOrder(); if (!order) return; void act(async () => { await post(`/api/orders/${pathId(order.id)}/select-provider`, { providerId: id }); await loadOrder(order.id); }); };
+  selectSitter = (id) => { const order = activeOrder(); if (!order) return; void act(async () => { await post(`/api/orders/${pathId(order.id)}/select-provider`, { providerId: id }); await loadOrder(order.id); }, "已选择服务方，报价已更新"); };
 
   const PET_FIELD_LABELS = { name: "名字", species: "种类", color: "毛色", birthApprox: "年龄", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康备注", careNotes: "照护提醒" };
   function petDraftCard(card) {
@@ -376,7 +379,7 @@
   function requestDraftCard(card) {
     const known = record(card.data?.known);
     const lines = [
-      ["服务类型", known.serviceType],
+      ["服务类型", SERVICE_NAMES[known.serviceType] || known.serviceType],
       ["照护对象", Array.isArray(known.petIds) ? `${known.petIds.map((id) => owner.pets.find((pet) => pet.id === id)?.name || "宠物").join("、")}（共 ${known.petIds.length} 只，一份规划）` : ""],
       ["开始时间", known.preferredStart ? date(known.preferredStart) : ""],
       ["结束时间", known.preferredEnd ? date(known.preferredEnd) : ""],
@@ -424,7 +427,7 @@
     const addressDone = Boolean(order || owner.conversation?.context?.serviceAddressRef);
     return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-base text-[#9A8578]">对话生成草稿，确认由你决定</p></div><button onclick="navigateTo('home')" class="text-base bg-[#FDEBDA] px-2.5 py-1 rounded-full">先返回</button></header>${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-base">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="pw-btn pw-btn-primary pw-btn-sm" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}<div id="chat-thread" class="space-y-2.5 pt-1">${renderChatMessages()}</div>${owner.busy ? progressCard() : ""}${quickReplyBlock()}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}</div>`;
   };
-  window.ownerConfirmPet = (draftId, revision) => { const conversationId = owner.conversation?.conversationId; if (!conversationId) return; void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/confirm-pet`, { draftId, draftRevision: revision }); }); };
+  window.ownerConfirmPet = (draftId, revision) => { const conversationId = owner.conversation?.conversationId; if (!conversationId) return; void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/confirm-pet`, { draftId, draftRevision: revision }); }, "宠物档案已保存"); };
   window.ownerChooseAddress = () => {
     const conversationId = owner.conversation?.conversationId, addressId = document.getElementById("owner-address")?.value;
     if (!conversationId || !addressId) { owner.error = "请先选择已保存地址"; renderCurrentPage(); return; }
@@ -531,7 +534,7 @@
       if (result.order.status === "PLAN_REVIEW") { owner.progress.push("正在整理照护协议和任务清单"); renderCurrentPage(); await post(`/api/orders/${pathId(result.order.id)}/contract`, { action: "draft" }); }
       owner.progress = [];
       appState.currentPage = "agreement";
-    });
+    }, "已建单，请在协议页补充资料并选服务方");
   };
 
   const SOURCE_KIND = { pet_profile: "宠物档案", request: "本次需求", owner_message: "主人原话", provider_offer: "服务方报价", service_history: "服务历史", general_guidance: "通用指引" };
@@ -650,7 +653,7 @@
     void act(async () => {
       await post(`/api/orders/${pathId(order.id)}/contract`, { action: "update_details", details });
       owner.detailsNote = { ok: true, text: "已保存。看上面的待办，还差的项点“去填”。" };
-    });
+    }, "资料已保存，方案已重新生成");
   };
   /** 确认过的宠物档案和服务地址并入规划：会话里不再保留这两张卡 */
   function basicsBlock(order) {
@@ -680,13 +683,13 @@
     const tasksHtml = tasks.map((task) => groupHeading(task) + `<div class="flex items-start gap-2.5 p-2 rounded-lg"><span class="w-5 h-5 mt-0.5 rounded-[5px] border-2 border-[#6B4F3A] bg-[#FFFDF9] flex items-center justify-center">·</span><div><p class="text-base font-bold">${h(task.title)}</p><p class="text-[15px] text-[#5A4638]">${h(task.instruction || "")}</p></div></div>`).join("");
     const special = [...(plan.specialRequirements || plan.specialInstructions || []).map((item) => ({ text: `注意：${item.text}`, sources: item.sources })), ...(plan.prohibitions || []).map((item) => ({ text: `禁止：${item.text}`, sources: item.sources }))];
     const conflicts = review.conflicts || [];
-    return `<div class="space-y-3 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl">一页小小的约定</h1><p class="text-base text-[#9A8578]">${review.providerConfirmed ? "双方已确认，按此方案执行" : "双方确认前仅是草案"}</p></div><div class="postmark-stamp w-12 h-12 text-[15px]">v${h(current?.version || "—")}</div></header>${errorCard()}${stepsBanner(order, review)}${["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status) && !review.providerConfirmed ? detailForm(order) : ""}<div class="scrap-card p-4 pt-5 relative"><div class="washi-tape-apricot -top-2.5 left-1/2 -translate-x-1/2 rotate-1"></div><div class="flex items-center justify-between bg-[#FFF8F1] px-3 py-2 rounded-xl border border-dashed border-[#9A8578]/40 mb-3"><span class="text-base">宠主 · ${h(owner.user?.displayName || "当前用户")}</span><span class="text-base">${h(petName(order))}</span><span class="text-base">服务方 · ${order.providerId ? h(owner.candidates.find((candidate) => candidate.providerId === order.providerId)?.providerName || "已选择") : "待选择"}</span></div>${basicsBlock(order)}<div class="mb-1 flex items-center justify-between"><span class="text-[15px] font-bold">照护清单</span><span class="font-note text-base text-[#9A8578]">${date(order.createdAt)}</span></div><div class="space-y-1">${tasksHtml || '<p class="text-base text-[#9A8578]">方案尚未生成</p>'}</div>${special.map((line) => `<div class="mt-1"><p class="text-[15px] text-[#5A4638]">${h(line.text)}</p></div>`).join("")}${conflicts.map((item) => `<p class="text-[15px] text-[#B5442E] mt-1">${item.resolved ? "已确认" : "待双方确认"}：${h(item.question)}</p>`).join("")}<hr class="stitch-divider"><p class="text-base">${window.petWorldIcon("owner", "owner-quote-tag", 16)} 主人预算：${money(review.budgetCents)} · 服务方报价：${money(review.quoteCents)}</p><p class="text-base mt-1">取消条款：${h(review.cancellationProposal || "待补充")}</p><div class="grid grid-cols-2 gap-3 pt-3"><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">宠主确认处<br>${review.ownerConfirmed ? `${window.petWorldIcon("owner", "owner-home-paw", 16)} 已确认` : "待确认"}</div><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">服务方确认处<br>${review.providerConfirmed ? `${window.petWorldIcon("sitter", "sitter-accept-order", 16)} 已接单` : "待确认"}</div></div></div>${renderSitterRecommend()}${blockersCard(order, review)}${current && !review.ownerConfirmed ? `<section class="scrap-card p-3.5" id="owner-confirm"><label class="block text-base"><input type="checkbox" onchange="ownerConsent('quote', this.checked)" ${owner.quoteAccepted ? "checked" : ""}> 我确认上述后端报价</label><label class="block text-base mt-2"><input type="checkbox" onchange="ownerConsent('terms', this.checked)" ${owner.termsAccepted ? "checked" : ""}> 我同意上述取消条款</label><button onclick="handleOwnerStamp()" ${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-base disabled:opacity-50">确认报价与照护方案</button></section>` : ""}${review.ownerConfirmed ? `<button onclick="navigateTo('progress')" class="coral-sticker-btn w-full py-2.5 rounded-2xl font-hand text-lg">${review.providerConfirmed ? "查看服务进度" : "等待服务方确认 · 查看订单"} →</button>` : ""}</div>`;
+    return `<div class="space-y-3 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl">一页小小的约定</h1><p class="text-base text-[#9A8578]">${review.providerConfirmed ? "双方已确认，按此方案执行" : "双方确认前仅是草案"}</p></div><div class="postmark-stamp w-12 h-12 text-[15px]">v${h(current?.version || "—")}</div></header>${errorCard()}${stepsBanner(order, review)}${["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status) && !review.providerConfirmed ? detailForm(order) : ""}<div class="scrap-card p-4 pt-5 relative"><div class="washi-tape-apricot -top-2.5 left-1/2 -translate-x-1/2 rotate-1"></div><div class="flex items-center justify-between bg-[#FFF8F1] px-3 py-2 rounded-xl border border-dashed border-[#9A8578]/40 mb-3"><span class="text-base">宠主 · ${h(owner.user?.displayName || "当前用户")}</span><span class="text-base">${h(petName(order))}</span><span class="text-base">服务方 · ${order.providerId ? h(owner.candidates.find((candidate) => candidate.providerId === order.providerId)?.providerName || "已选择") : "待选择"}</span></div>${basicsBlock(order)}<div class="mb-1 flex items-center justify-between"><span class="text-[15px] font-bold">照护清单</span><span class="font-note text-base text-[#9A8578]">${date(order.createdAt)}</span></div><div class="space-y-1">${tasksHtml || '<p class="text-base text-[#9A8578]">方案尚未生成</p>'}</div>${special.map((line) => `<div class="mt-1"><p class="text-[15px] text-[#5A4638]">${h(line.text)}</p></div>`).join("")}${conflicts.map((item) => `<p class="text-[15px] text-[#B5442E] mt-1">${item.resolved ? "已确认" : "待双方确认"}：${h(item.question)}</p>`).join("")}<hr class="stitch-divider"><p class="text-base">${window.petWorldIcon("owner", "owner-quote-tag", 16)} 主人预算：${money(review.budgetCents)} · 服务方报价：${money(review.quoteCents)}</p><p class="text-base mt-1">取消条款：${h(review.cancellationProposal || "待补充")}</p><div class="grid grid-cols-2 gap-3 pt-3"><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">宠主确认处<br>${review.ownerConfirmed ? `${window.petWorldIcon("owner", "owner-home-paw", 16)} 已确认` : "待确认"}</div><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">服务方确认处<br>${review.providerConfirmed ? `${window.petWorldIcon("sitter", "sitter-accept-order", 16)} 已接单` : "待确认"}</div></div></div>${renderSitterRecommend()}${blockersCard(order, review)}${current && !review.ownerConfirmed ? `<section class="scrap-card p-3.5" id="owner-confirm"><label class="block text-base"><input type="checkbox" onchange="ownerConsent('quote', this.checked)" ${owner.quoteAccepted ? "checked" : ""}> 我确认上述后端报价</label><label class="block text-base mt-2"><input type="checkbox" onchange="ownerConsent('terms', this.checked)" ${owner.termsAccepted ? "checked" : ""}> 我同意上述取消条款</label><button onclick="handleOwnerStamp()" ${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-base disabled:opacity-50">确认报价与照护方案</button>${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted ? `<p class="mt-2 text-base text-[#B5442E]" data-testid="confirm-why">现在还不能点：${[!review.canOwnerConfirm ? "上面“还不能确认”的待办还没清完" : "", !owner.quoteAccepted || !owner.termsAccepted ? "请先勾选上面两个同意项" : ""].filter(Boolean).join("；")}。</p>` : ""}</section>` : ""}${review.ownerConfirmed ? `<button onclick="navigateTo('progress')" class="coral-sticker-btn w-full py-2.5 rounded-2xl font-hand text-lg">${review.providerConfirmed ? "查看服务进度" : "等待服务方确认 · 查看订单"} →</button>` : ""}</div>`;
   };
   window.ownerConsent = (which, checked) => { if (which === "quote") owner.quoteAccepted = checked; else owner.termsAccepted = checked; renderCurrentPage(); };
   handleOwnerStamp = () => {
     const order = activeOrder(), review = order?.contractReview, current = review?.current;
     if (!order || !current || !review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || review.quoteCents === null || owner.consentProposalKey !== proposalKey(order)) return;
-    void act(async () => { await post(`/api/orders/${pathId(order.id)}/contract`, { action: "approve", contractId: current.contractId, contractHash: current.contractHash, quoteCents: review.quoteCents, acceptQuote: true, acceptCancellationTerms: true }); owner.quoteAccepted = false; owner.termsAccepted = false; appState.currentPage = "progress"; });
+    void act(async () => { await post(`/api/orders/${pathId(order.id)}/contract`, { action: "approve", contractId: current.contractId, contractHash: current.contractHash, quoteCents: review.quoteCents, acceptQuote: true, acceptCancellationTerms: true }); owner.quoteAccepted = false; owner.termsAccepted = false; appState.currentPage = "progress"; }, "已确认，等宠托师接单");
   };
   toggleAgreementItem = () => { owner.error = "照护清单不能在确认页直接改动；请补充资料并重新生成方案。"; renderCurrentPage(); };
 
@@ -825,7 +828,7 @@
   window.ownerReasonFill = (taskId, text) => { const field = document.getElementById(`owner-confirm-reason-${taskId}`); if (field) { field.value = text; field.focus(); } };
   window.ownerConfirmTask = (taskId) => {
     const note = (document.getElementById(`owner-confirm-reason-${taskId}`)?.value || "").trim();
-    void act(async () => { await post(`/api/tasks/${pathId(taskId)}/owner-confirm`, note ? { note } : {}); });
+    void act(async () => { await post(`/api/tasks/${pathId(taskId)}/owner-confirm`, note ? { note } : {}); }, "已确认这项，以你的判断为准");
   };
 
   renderReportPage = function () {

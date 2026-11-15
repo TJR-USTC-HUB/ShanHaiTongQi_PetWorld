@@ -261,3 +261,16 @@ describe("B2 grounded conversation extraction", () => {
     }
   });
 });
+
+describe("带标签的宠物特征与“叫X的Y猫”名字", () => {
+  const ctx = { referenceTime: "2026-11-15T12:00:00Z", pets: [], known: {}, sourceSpans: [] } as never;
+  const message = "帮我喂猫，我有两只小猫一只叫奶牛的奶牛猫，一只叫年糕的中华田园猫性格 怕生、慢热 饮食 定时喂食、多喝水 偏好 熟悉环境后更放松 注意 肠胃敏感";
+  it("名字取“的”之前，标签特征按标签拆开，只写一遍时两只都适用", () => {
+    const result = extractWithRules({ message, context: ctx });
+    expect(result.pets.map((pet) => pet.fields.name)).toEqual(["奶牛", "年糕"]);
+    for (const pet of result.pets) expect(pet.fields).toMatchObject({ species: "猫", personality: "怕生、慢热", diet: "定时喂食、多喝水", careNotes: "熟悉环境后更放松", healthNotes: "肠胃敏感" });
+    expect(result.pets[0].fields.color).toBe("奶牛");
+    // 宠物特征不再重复进“特殊要求”
+    expect(result.request.known.specialRequirements).toBeUndefined();
+  });
+});
