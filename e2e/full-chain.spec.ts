@@ -87,7 +87,7 @@ test("full chain: 三端完成发需求、履约、报告验收和计费", async
     await owner.reload();
     await expect(owner.locator("#main-content")).toContainText("双方已确认", { timeout: 30_000 });
     await sitter.reload();
-    await sitter.getByRole("button", { name: "切换身份" }).click();
+    await expect(sitter.locator("#role-pill")).toHaveText("宠托师");
     await expect(sitter.locator("#main-content")).toContainText(petData.pet.name, { timeout: 30_000 });
     await json(await sitter.request.post(`/api/visits/${accepted.visit.id}/depart`, { data: point }), "出发");
     const checkedIn = await json<{ locationState: string }>(await sitter.request.post(`/api/visits/${accepted.visit.id}/check-in`, { data: point }), "签到");

@@ -192,7 +192,13 @@
       healthReportIssuedAt: new Date(`${issued}T00:00:00+08:00`).toISOString(),
       healthReportExpiresAt: new Date(`${expires}T00:00:00+08:00`).toISOString(),
     };
-    await perform(async () => { await jsonPost('/api/provider-applications', payload); }, '资料已提交，等待人工审核');
+    await perform(async () => {
+      await jsonPost('/api/provider-applications', payload);
+      try {
+        const mode = await jsonPost('/api/auth/view-mode', { mode: 'sitter' });
+        if (mode && !mode.registrationRequired) sessionStorage.removeItem('petworld_sitter_registration');
+      } catch { /* The application is saved; the owner can switch views again. */ }
+    }, '资料已提交，等待人工审核');
   }
   function updateAcceptButton() {
     const button = document.getElementById('sitter-accept-button');

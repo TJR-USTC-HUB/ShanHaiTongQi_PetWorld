@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>山海同栖 · 宠物可信照护手账小程序</title>
+  <title>山海同栖 · 手机端</title>
   <!-- 引入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- 引入温馨手写感与圆润中文字体 -->
@@ -570,7 +570,7 @@
   <div class="desktop-hint mb-3 flex items-center gap-3 text-xs text-[#6B4F3A] bg-[#FFF8F1]/85 px-4 py-1.5 rounded-full border border-[#D8C7B4] shadow-sm">
     <span class="font-hand text-sm text-[#E8674A]">🐾 山海同栖</span>
     <span>·</span>
-    <span>可交互手账风小程序原型（点击底部「小栖」或卡片体验完整流程）</span>
+    <span>主人／宠托师手机端 · 服务记录来自当前账号</span>
   </div>
 
   <!-- 375×812 移动端主视口 -->
@@ -581,7 +581,7 @@
     <!-- 顶部状态栏模拟 (iOS 风格) -->
     <div class="h-7 px-5 pt-1.5 flex items-center justify-between text-[11px] font-semibold text-[#5A4638] z-20 shrink-0 select-none">
       <div class="flex items-center gap-1.5">
-        <span>09:41</span>
+        <span id="status-time">--:--</span>
         <span id="role-pill" class="role-pill">主人</span>
       </div>
       <div class="flex items-center gap-1.5">
@@ -732,108 +732,17 @@
   <script>
     /* ================= 全局应用状态管理 ================= */
     const appState = {
-      currentPage: 'home',
-      role: 'owner', // 'owner' = 主人手账 | 'sitter' = 宠托师工作台
-      // 宠托师工作台状态（迁自工作台版逻辑，行为保持一致）
-      sitterReady: false,
-      sitterInfo: { name: '周雨桐', area: '静安区 · 梧桐里 3km 内' },
-      sitterTask: {
-        accepted: false,
-        view: 'list', // list | detail
-        steps: { arrive: 0, feed: 0, water: 0, leave: 0 }
-      },
-      // 主人：报告页评分与验收
-      reportScore: 0,
-      reportAccepted: false,
-      companionType: 'cat', // 'cat' = 小栖(奶橘猫), 'dog' = 阿浪(奶白柴犬)
-      petMood: 'doze',      // doze | note | flag | roll | medal | happy
-      // 发布需求表单状态
-      draftNote: {
-        time: '周六下午 15:00 - 16:00',
-        address: '静安区·梧桐里 3号楼 402',
-        carePoints: '主食冻干25g + 换凉白开 + 清理豆腐砂',
-        remark: '' // 初始留空，展示手绘虚线框待补充
-      },
-      // 照护协议状态
-      agreementItems: [
-        { id: 1, text: '按勺定量喂冻干主食 25g，并清洗水碗换新凉白开', checked: true },
-        { id: 2, text: '彻底清理猫砂盆结团，带走垃圾袋并检查余量', checked: true },
-        { id: 3, text: '用逗猫棒陪玩 20 分钟，观察精神与排便状态', checked: true },
-        { id: 4, text: '离开前拍摄门窗反锁视频，确认玄关挡板归位', checked: true }
-      ],
-      ownerStamped: false,
-      // 宠托师推荐与筛选状态
-      selectedSitterId: 'linxi',
-      sitterFilter: 'recommend',
-      sitters: [
-        {
-          id: 'linxi',
-          name: '林溪',
-          title: '资深宠托师 · 猫科专精',
-          avatar: '👩',
-          avatarBg: '#FFEBD6',
-          rating: 4.98,
-          orders: 42,
-          distance: 0.8,
-          price: 48,
-          match: 98,
-          shortNote: '老朋友优先',
-          note: '已服务年糕 6 次，熟悉它的玻璃胃与躲藏习惯',
-          tags: ['实名核验', '宠物急救证', '猫科专精']
-        },
-        {
-          id: 'zhouzhou',
-          name: '周舟',
-          title: '新锐宠托师 · 双猫家庭',
-          avatar: '🧑',
-          avatarBg: '#E6EFF6',
-          rating: 4.95,
-          orders: 28,
-          distance: 0.4,
-          price: 42,
-          match: 95,
-          shortNote: '离家最近',
-          note: '步行 6 分钟可达，支持 30 分钟加急上门',
-          tags: ['实名核验', '多猫经验', '可加急']
-        }
-      ],
-      // 与小栖的对话（发布需求页）
-      chatMessages: [
-        { role: 'user', text: '周六下午三点麻烦上门喂一下年糕，换凉白开、铲下猫砂，它玻璃胃别喂零食啦~' },
-        { role: 'pet', text: '听懂啦！时间、地点、要点我都记下来了，你核对一下下面这张便签～' }
-      ],
-      // 订单进度与证据状态
-      missingPhotoUploaded: false,
-      // 选中的宠物档案
-      selectedPetIndex: 0,
-      pets: [
-        {
-          name: '年糕',
-          breed: '中华田园奶橘 · 2岁3个月',
-          weight: '5.2 kg',
-          birthday: '2024.08.12',
-          vaccine: '妙三多已齐（2026.08到期）',
-          dietNote: '玻璃胃，忌海鲜与冰水，爱吃冻干鸡肉粒',
-          avatarBg: '#FDEBDA',
-          emoji: '🐱',
-          photo: 'https://images.unsplash.com/photo-1574158622682-e40e69881006?auto=format&fit=crop&w=400&q=80',
-          stamps: ['11.13', '11.02', '10.18', '10.03', '09.21', '09.05']
-        },
-        {
-          name: '团子',
-          breed: '短腿英短银渐层 · 1岁半',
-          weight: '4.1 kg',
-          birthday: '2025.05.04',
-          vaccine: '狂犬+三联已齐',
-          dietNote: '慢食碗进食，胆小怕吹风机，喜欢躲衣柜',
-          avatarBg: '#E6EFF6',
-          emoji: '🐈',
-          photo: 'https://images.unsplash.com/photo-1514888286974-6c03e2ca1dba?auto=format&fit=crop&w=400&q=80',
-          stamps: ['10.29', '10.12', '09.15']
-        }
-      ]
+      currentPage: 'home', role: 'owner', sitterReady: false,
+      sitterInfo: { name: '', area: '' },
+      sitterTask: { accepted: false, view: 'list', steps: {} },
+      reportScore: 0, reportAccepted: false,
+      companionType: 'cat', petMood: 'doze',
+      draftNote: { time: '', address: '', carePoints: '', remark: '' },
+      agreementItems: [], ownerStamped: false,
+      selectedSitterId: '', sitterFilter: 'distance', sitters: [],
+      chatMessages: [], missingPhotoUploaded: false,
+      selectedPetIndex: 0, pets: []
     };
-
     /* ================= 灵魂角色「小栖 / 阿浪」SVG 与动作引擎 ================= */
     function renderPetSVG(type, mood) {
       const isCat = type === 'cat';
@@ -2140,10 +2049,10 @@
       });
     }
 
-    // 身份切换：主人手账 <-> 宠托师工作台
-    function toggleRole() {
-      appState.role = appState.role === 'owner' ? 'sitter' : 'owner';
-      appState.currentPage = appState.role === 'owner' ? 'home' : 'tasks';
+    // 身份切换由当前账号的服务端视图记录；新申请人仍可打开本页资料表。
+    function setRole(role) {
+      appState.role = role;
+      appState.currentPage = role === 'owner' ? 'home' : 'tasks';
 
       const pill = document.getElementById('role-pill');
       if (pill) {
@@ -2155,7 +2064,30 @@
       renderNav();
       updateTabHighlight();
       renderCurrentPage();
-      showToast(appState.role === 'owner' ? '已切回主人手账本' : '已切到宠托师工作台');
+    }
+
+    let switchingRole = false;
+    async function toggleRole() {
+      if (switchingRole) return;
+      switchingRole = true;
+      const next = appState.role === 'owner' ? 'sitter' : 'owner';
+      try {
+        const response = await fetch('/api/auth/view-mode', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ mode: next })
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error?.message || '身份切换没有完成');
+        if (next === 'sitter' && result.data?.registrationRequired) sessionStorage.setItem('petworld_sitter_registration', '1');
+        else sessionStorage.removeItem('petworld_sitter_registration');
+        setRole(next);
+        showToast(next === 'owner' ? '已切回主人手账本' : result.data?.registrationRequired ? '请先提交宠托师资料' : '已切到宠托师工作台');
+      } catch (error) {
+        showToast(error instanceof Error ? error.message : '身份切换没有完成');
+      } finally {
+        switchingRole = false;
+      }
     }
 
     function applyRoleChrome() {
@@ -2258,9 +2190,19 @@
 
     // 页面加载初始化
     window.addEventListener('DOMContentLoaded', () => {
+      const time = document.getElementById('status-time');
+      if (time) time.textContent = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
+      if (!window.petWorldOwnerReady || !window.PetWorldSitter) {
+        document.getElementById('main-content').innerHTML = '<div role="alert" class="scrap-card p-5 text-sm">手机端暂时无法加载，请刷新后重试。</div>';
+        return;
+      }
       document.body.setAttribute('data-role', appState.role);
       renderNav();
       navigateTo('home');
+      fetch('/api/auth/view-mode', { credentials: 'same-origin', cache: 'no-store' })
+        .then(response => response.ok ? response.json() : null)
+        .then(result => { if (result?.data?.mode === 'sitter' || sessionStorage.getItem('petworld_sitter_registration') === '1') setRole('sitter'); })
+        .catch(() => {});
     });
   </script>
   <script src="/pet-world-owner.js" defer></script>
