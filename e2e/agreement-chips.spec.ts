@@ -21,6 +21,9 @@ test("协议页：缺时间和预算 → 点选补全并保存，待办清单随
     await page.evaluate((id) => { (window as unknown as { navigateTo: (name: string) => void }).navigateTo("agreement"); void id; }, orderId);
     const blockers = page.getByTestId("blockers");
     await expect(blockers).toContainText("还不能确认", { timeout: 30_000 });
+    // 待办清单里每项都有“去填”：点预算那项直接跳到表单里的预算输入框
+    await blockers.getByTestId("goto-budgetYuan").click();
+    await expect(page.locator('#owner-details-form [name="budgetYuan"]')).toBeFocused();
     // 点选：时间、时长、预算、疫苗/应急方案
     await page.getByTestId("chips-startLocal").getByRole("button").first().click();
     await expect(page.locator('#owner-details-form [name="startLocal"]')).not.toHaveValue("");

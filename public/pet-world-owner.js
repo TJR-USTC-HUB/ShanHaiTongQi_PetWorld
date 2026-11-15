@@ -604,9 +604,31 @@
     if (!reasons.length) return "";
     const needInfo = ["DRAFT", "NEEDS_INFO"].includes(order.status);
     const hint = needInfo ? "先把上面“补充本次照护资料”里的时间、预算、服务区域等填好并保存；补齐后这里会出现可选的服务方，选好服务方就能确认。"
-      : !order.providerId ? "请在上面的“可接单服务方”里选一位，选好后再确认。" : "补齐下面的资料并保存，或等服务方确认。";
-    return `<div class="scrap-card p-3 text-xs" data-testid="blockers"><p class="font-bold text-[#B5442E]">还不能确认：还差 ${reasons.length} 项</p><ol class="list-decimal pl-4 mt-1 space-y-0.5">${reasons.map((reason) => `<li>${h(reason)}</li>`).join("")}</ol><p class="text-[10px] text-[#9A8578] mt-1.5">${h(hint)}</p></div>`;
+      : !order.providerId ? "请在上面的“可接单服务方”里选一位，选好后再确认。" : "点每一项后面的“去填”跳到上面“补充本次照护资料”对应的位置，填好后点“保存资料并生成新方案”。";
+    // 每条待办对应表单里的哪一项：点“去填”直接滚过去并高亮
+    const fieldOf = (reason) => (BLOCKER_FIELDS.find(([pattern]) => pattern.test(reason)) || [])[1];
+    const items = reasons.map((reason) => { const field = fieldOf(reason); return `<li>${h(reason)}${field ? ` <button type="button" onclick="ownerFocusField('${field}')" class="pw-btn pw-btn-blue pw-btn-sm ml-1" data-testid="goto-${field}">去填</button>` : ""}</li>`; }).join("");
+    const canQuickFill = !needInfo && reasons.some((reason) => /取消条款|应急/.test(reason));
+    return `<div class="scrap-card p-3 text-xs" data-testid="blockers"><p class="font-bold text-[#B5442E]">还不能确认：还差 ${reasons.length} 项</p><ol class="list-decimal pl-4 mt-1 space-y-1">${items}</ol><p class="text-[10px] text-[#9A8578] mt-1.5">${h(hint)}</p>${canQuickFill ? `<button type="button" onclick="ownerFillRecommended()" ${owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary mt-2" data-testid="fill-recommended">一键填入取消条款和应急方案并保存</button><p class="text-[10px] text-[#9A8578] mt-1">疫苗、饮水、用品位置这些是你家的实际情况，需要你自己选。</p>` : ""}</div>`;
   }
+  const BLOCKER_FIELDS = [[/取消条款/, "cancellationTerms"], [/疫苗/, "vaccinationStatus"], [/饮水/, "waterType"], [/应急/, "emergencyPlan"], [/用品/, "suppliesLocation"], [/食物品牌|品牌/, "foodBrand"], [/预算/, "budgetYuan"], [/开始时间|服务时间|时间/, "startLocal"], [/区域/, "district"]];
+  /** 跳到资料表单里的某一项并高亮（待办清单里的“去填”）。 */
+  window.ownerFocusField = (name) => {
+    const field = document.querySelector(`#owner-details-form [name="${name}"]`);
+    if (!field) { ownerGoto("owner-details-form"); return; }
+    field.scrollIntoView({ behavior: "smooth", block: "center" });
+    field.classList.add("ring-2", "ring-[#E8674A]"); setTimeout(() => field.classList.remove("ring-2", "ring-[#E8674A]"), 1800);
+    setTimeout(() => field.focus({ preventScroll: true }), 350);
+  };
+  /** 一键填入“平台提案类”的两项（取消条款、应急方案）并保存；疫苗、饮水等实际情况仍由主人自己选。 */
+  window.ownerFillRecommended = () => {
+    const form = document.getElementById("owner-details-form"); if (!form) return;
+    const cancel = form.querySelector('select[name="cancellationTerms"]');
+    if (cancel && !cancel.value && cancel.options.length > 1) cancel.selectedIndex = 1;
+    const emergency = form.querySelector('[name="emergencyPlan"]');
+    if (emergency && !emergency.value.trim()) emergency.value = "异常联系主人；失联时联系平台人工";
+    form.requestSubmit();
+  };
   const pad2 = (value) => String(value).padStart(2, "0");
   const toLocalInput = (iso) => { const at = iso ? new Date(iso) : null; return at && !Number.isNaN(at.getTime()) ? `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())}T${pad2(at.getHours())}:${pad2(at.getMinutes())}` : ""; };
   window.ownerSaveDetails = (event) => {
