@@ -22,6 +22,7 @@ describe("B1 OpenAI-compatible LLM adapter", () => {
     ["deepseek", "DEEPSEEK_API_KEY", "https://api.deepseek.com/chat/completions", "deepseek-flash"],
     ["openai", "OPENAI_API_KEY", "https://api.openai.com/v1/chat/completions", "gpt-5.4-mini"],
     ["qwen", "DASHSCOPE_API_KEY", "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions", "qwen3.8-max"],
+    ["opendev", "OPENDEV_API_KEY", "https://api.openai-next.com/v1/chat/completions", "gpt-6-astra"],
   ])("switches %s solely through environment selection", async (provider, keyName, endpoint, model) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(reply());
     const adapter = createLlmAdapter({ env: { LLM_PROVIDER: provider, [keyName]: syntheticSecret }, fetch: fetcher });

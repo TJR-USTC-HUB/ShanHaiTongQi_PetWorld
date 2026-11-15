@@ -459,3 +459,14 @@
 - 需要决定：无。
 - commit：待提交。
 
+## 2026-11-15 04:34  B1 OpenDev Key 接入核查  [部分完成]
+- 做了什么：核对 OpenDev 交接文档与当前 `src/server/ai/llm.ts` 的 OpenAI 兼容适配；在本机 `.env` 增加 `OPENDEV_API_KEY`（未进入 Git），在 `config/llm.json` 增加 `opendev` provider，默认仍保持 DeepSeek；更新 `.env.example` 和 B1 provider 切换测试。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 通过（37 个测试文件、223 个测试，31.52s）；`pnpm exec vitest run tests/b1.llm.test.ts` 通过（11 个测试）；配置 JSON 校验通过。使用无代理客户端探测 OpenDev 的 `/v1/chat/completions`、`/v1/responses`、`/v1/messages` 均返回 HTTP 403，网关正文为 Cloudflare 1010，未得到模型响应。
+- 改动：`config/llm.json`、`.env.example`、`tests/b1.llm.test.ts`；本机 `.env` 仅新增 `OPENDEV_API_KEY`，文件权限为 600。
+- 契约变更：无。
+- fake / 真实模型：现有测试使用项目既有测试配置；OpenDev Key 未完成真实调用验证，未切换 `LLM_PROVIDER`，当前业务仍使用原默认配置。
+- 遗留问题：当前网络/网关对该 Key 的真实请求返回 403/Cloudflare 1010；需在可访问 OpenDev 的网络或控制台确认 Key 状态，并确认 `gpt-6-astra` 在该活动额度中的可用模型 ID后再切换默认 provider。
+- 需要甲处理 / 需要乙处理：无。
+- 需要决定：是否在 OpenDev Key 验证成功后把 `LLM_PROVIDER` 切换为 `opendev`。
+- commit：`6b49722`。
+

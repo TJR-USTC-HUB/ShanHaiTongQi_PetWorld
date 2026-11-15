@@ -40,6 +40,16 @@
       "key_env": "DASHSCOPE_API_KEY",
       "token_limit_parameter": "max_tokens",
       "request_defaults": { "enable_thinking": false }
+    },
+    "opendev": {
+      "base_url": "https://api.openai-next.com/v1",
+      "model": "gpt-6-astra",
+      "supports_images": false,
+      "supports_tool_calls": true,
+      "supports_vision": false,
+      "key_env": "OPENDEV_API_KEY",
+      "token_limit_parameter": "max_tokens",
+      "request_defaults": {}
     }
   }
 }
