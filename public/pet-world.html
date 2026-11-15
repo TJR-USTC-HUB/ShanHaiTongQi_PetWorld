@@ -2016,7 +2016,7 @@
         </button>
 
         <button onclick="navigateTo('progress')" data-tab="progress" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90 relative">
-          <span id="service-dot" class="absolute top-1 right-3 w-2 h-2 rounded-full bg-[#E8674A]"></span>
+          <span id="service-dot" hidden aria-hidden="true" class="absolute top-1 right-3 w-2 h-2 rounded-full bg-[#E8674A]"></span>
           <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
             <rect x="4" y="7" width="20" height="14" rx="3"/>
             <path d="M5 9l9 6 9-6"/>
@@ -2060,6 +2060,8 @@
     function updateTabHighlight() {
       const map = { report: 'progress', agreement: 'publish' };
       const activeTab = map[appState.currentPage] || appState.currentPage;
+      const serviceDot = document.getElementById('service-dot');
+      if (serviceDot) serviceDot.hidden = !window.ownerHasPendingService?.();
       document.querySelectorAll('.tab-btn').forEach(btn => {
         const tabName = btn.getAttribute('data-tab');
         const active = tabName === activeTab;

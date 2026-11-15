@@ -10,6 +10,8 @@
     wallet: null, viewMessages: [], viewSessionId: "", pinnedConversationId: "",
   };
   window.petWorldOwner = owner;
+  window.ownerHasPendingService = () => !owner.loading && owner.orders.some((order) =>
+    ["NEEDS_INFO", "PLAN_REVIEW", "ACCEPTANCE_PENDING"].includes(order.status));
   appState.pets = [];
   appState.sitters = [];
   appState.chatMessages = [];
@@ -45,6 +47,59 @@
     if (/狗|犬|dog/i.test(species)) return window.petWorldIcon("owner", "owner-pet-dog", size);
     if (!species || /猫|cat/i.test(species)) return window.petWorldIcon("owner", "owner-pet-cat", size);
     return /鸟|雀|鹦鹉/.test(species) ? "🐦" : /鱼/.test(species) ? "🐟" : /兔/.test(species) ? "🐰" : /仓鼠|鼠|豚/.test(species) ? "🐹" : /龟/.test(species) ? "🐢" : window.petWorldIcon("owner", "owner-pet-cat", size);
+  };
+  let avatarPetId = "";
+  window.ownerPickPetAvatar = (id) => {
+    if (owner.busy) return;
+    avatarPetId = id;
+    document.getElementById("pet-avatar-file")?.click();
+  };
+  window.ownerPreviewPetAvatar = (event) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 8 * 1024 * 1024) {
+      owner.error = "请选择不超过 8MB 的 JPG、PNG 或 WebP 照片";
+      renderCurrentPage();
+      return;
+    }
+    const pet = owner.pets.find((item) => item.id === avatarPetId);
+    if (!pet) return;
+    const previewUrl = URL.createObjectURL(file);
+    const dialog = document.createElement("div");
+    dialog.className = "fixed inset-0 z-[100] flex items-center justify-center bg-[#3B2B21]/60 p-5";
+    dialog.setAttribute("role", "dialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-label", `确认更换${pet.name}的照片`);
+    dialog.innerHTML = `<section class="w-full max-w-sm rounded-3xl border-2 border-[#C7AC92] bg-[#FFFDF9] p-5 shadow-xl"><h2 class="font-hand text-xl">更换${h(pet.name)}的照片</h2><p class="mt-1 text-xs text-[#9A8578]">先预览，再由你确认保存。</p><img class="mx-auto mt-4 h-52 w-52 rounded-2xl object-cover" alt="新照片预览"><p data-avatar-status aria-live="polite" class="mt-3 min-h-5 text-xs text-[#5A4638]"></p><div class="mt-3 flex gap-3"><button type="button" data-avatar-cancel class="flex-1 rounded-xl border border-[#C7AC92] py-2">取消</button><button type="button" data-avatar-confirm class="coral-sticker-btn flex-1 rounded-xl py-2">确认更换</button></div></section>`;
+    dialog.querySelector("img").src = previewUrl;
+    const status = dialog.querySelector("[data-avatar-status]");
+    const cancel = dialog.querySelector("[data-avatar-cancel]");
+    const confirm = dialog.querySelector("[data-avatar-confirm]");
+    const close = () => { dialog.remove(); URL.revokeObjectURL(previewUrl); };
+    cancel.addEventListener("click", () => { if (!owner.busy) close(); });
+    dialog.addEventListener("click", (click) => { if (click.target === dialog && !owner.busy) close(); });
+    dialog.addEventListener("keydown", (key) => { if (key.key === "Escape" && !owner.busy) { key.preventDefault(); close(); } });
+    confirm.addEventListener("click", async () => {
+      if (owner.busy) return;
+      owner.busy = true; confirm.disabled = true; cancel.disabled = true;
+      status.textContent = "正在保存照片…";
+      try {
+        const form = new FormData();
+        form.append("file", file); form.append("petId", pet.id);
+        const upload = await api("/api/media", { method: "POST", body: form });
+        if (!upload.media?.id) throw new Error("照片上传没有完成，请重试");
+        await api(`/api/pets/${pathId(pet.id)}/avatar`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ mediaId: upload.media.id }) });
+        close();
+        await reload();
+      } catch (cause) {
+        status.textContent = cause instanceof Error ? cause.message : "照片没有保存，请重试";
+        confirm.disabled = false; cancel.disabled = false;
+      } finally { owner.busy = false; }
+    });
+    document.body.append(dialog);
+    confirm.focus();
   };
 
   async function api(path, options) {

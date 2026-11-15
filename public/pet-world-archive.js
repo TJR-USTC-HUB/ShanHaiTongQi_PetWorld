@@ -107,7 +107,14 @@
       <div class="scrap-card-apricot p-4 relative">
         <div class="washi-tape-blue -top-2.5 right-6 rotate-2"></div>
         <div class="flex items-center gap-3.5">
-          <div class="w-16 h-16 rounded-2xl bg-[#FFFDF9] flex items-center justify-center text-3xl">${petIcon(pet, 32)}</div>
+          <button type="button" data-pet-id="${h(pet.id)}" onclick="ownerPickPetAvatar(this.dataset.petId)"
+            aria-label="更换${h(pet.name)}的照片" class="relative h-16 w-16 shrink-0 rounded-2xl bg-[#FFFDF9]">
+            <span class="absolute inset-0 flex items-center justify-center">${petIcon(pet, 32)}</span>
+            ${pet.avatarMediaId ? `<img data-pet-avatar src="/api/media/${pathId(pet.avatarMediaId)}" alt="${h(pet.name)}的照片"
+              class="absolute inset-0 h-full w-full rounded-2xl object-cover" onerror="this.remove()">` : ""}
+            <span class="absolute -bottom-1 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-[#FFFDF9] px-1.5 text-[9px] text-[#E8674A] shadow">更换照片</span>
+          </button>
+          <input id="pet-avatar-file" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="ownerPreviewPetAvatar(event)">
           <div class="min-w-0"><h2 class="font-hand truncate text-xl">${h(pet.name)}</h2>
           <p class="text-xs text-[#5A4638]">${h(pet.species)}${pet.birthApprox ? ` · ${h(pet.birthApprox)}` : ""}</p></div>
         </div>
