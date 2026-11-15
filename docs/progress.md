@@ -1,3 +1,12 @@
+## 2026-11-15  模型额度、主人确认以主人为准、撤销照片、异步局部刷新、按钮化、封面入口  [完成]
+- 做了什么：（1）**模型额度**：今日真实调用已达 500/500（多为测试和演示），每日上限改 2000、每单 40（`config/llm.json`）；DeepSeek 文本接口不支持图片输入，识图仍走 OpenDev `gpt-6-astra`。（2）**主人为准**：`POST /api/tasks/:id/owner-confirm`，核验未通过的任务由订单主人确认，记 `HUMAN_CONFIRMED`、工单标已解决、报告草案重生成、事件留痕；报告页新增“我确认这项没问题（以我为准）”。（3）**撤销照片**：`DELETE /api/evidences/:id`（仅服务中、本单宠托师），任务回到待提交，可重传；任务卡每张照片下有“撤销这张”。（4）**异步刷新**：重绘保留滚动位置和已改的输入，点按钮后的刷新原地更新（不再切“加载中”页），请求超过 250ms 显示顶部进度条和按钮转圈（`public/pet-world-loading.js`）。（5）下划线链接统一改为 `.pw-btn` 按钮组件。（6）**主人确认卡点**：区县来自所选地址时补来源（原误报“未标来源”）、协议页新增“食物品牌”输入、缺资料阶段预览已匹配服务方（不可选，先补资料），解释了“全能宠托师没出现”的原因。（7）**演示入口**：二维码指向 `/demo/start`（演示模式先退出旧账号再回封面，上滑登录）；剧本同步更新。
+- 验收结果：`npx tsc --noEmit` 无输出；`pnpm lint` 0 个错误 3 个警告；`pnpm test` 67 文件/424 测试通过（新增 `owner-override-withdraw`）；全量 `pnpm e2e` 63 通过 / 1 跳过 / 1 失败（`agreement-chips`，原因是缺资料阶段也显示“可接单服务方”导致测试等待条件提前满足，已改测试，单独重跑通过）；未在合并队友 B7 之后重跑全量 e2e。主人确认、撤销照片的界面点击未做自动化 e2e，仅有服务层单元测试和在手机宽度浏览器里看过按钮渲染。
+- 改动：`config/llm.json`、`src/server/orders/{fulfillment,product-system}.ts`、`src/app/api/{tasks/[id]/owner-confirm,evidences/[id],demo/start}`、`public/pet-world{,-owner,-sitter,-archive,-history,-loading}.*`、`scripts/demo-{qr,tunnel}.ts`、`e2e/agreement-chips.spec.ts`、`tests/owner-override-withdraw.test.ts`、文档。
+- 契约变更：新增接口 `owner-confirm`、`DELETE evidences/:id`；事件 `OWNER_CONFIRMED_TASK`、`EVIDENCE_WITHDRAWN`；报告条目可出现 `HUMAN_CONFIRMED`。
+- 遗留问题：撤销的照片文件暂不物理删除；主人确认目前按任务，未覆盖订单级工单（如定位异常）；重启 `pnpm dev` 后额度配置才一定生效。
+- 需要决定：撤销后原图文件是否要物理删除；主人确认是否需要必填理由。
+- commit：见 git log。
+
 ## 2026-11-16 01:14  B7 后台订单进度与私有上传资料查看  [完成]
 - 做了什么：后台订单详情改为中文业务进度、双方确认、协议版本、上门任务、核验、现场水印图、报告、费用与事件时间线；管理员按需查看服务地址和电话并留审计。注册审核可查看上传的图片及 PDF，投诉页可查看投诉附图和消息附图；未履约订单明确显示没有现场图片。保留原有服务类型筛选、任务核验与遛狗轨迹。手机端原有页面未改。
 - 验收结果：基于 `origin/main` 的 `3ca2bd4` 重基后，`pnpm lint && pnpm typecheck && pnpm test && pnpm e2e` 依次退出 0：lint 0 错误、3 条既有警告；typecheck 通过；单测 66 文件、422 测试通过；e2e 65 通过、1 跳过（11.8 分钟）。上传验收真实经 API 上传宠物头像、现场证据、投诉附图、图片资料和有效 PDF；后台页面图片 `naturalWidth > 0`，PDF 返回 200、内联类型及有效文件头，普通用户 401、错配资源 404，并核对查看审计。重基后另以有界面本机 Chrome 跑 `PETWORLD_PDF_HEADED=true pnpm e2e e2e/admin-private-uploads.spec.ts`：1 通过，点击后台资料链接能打开 PDF 新窗口。此前一次全量 e2e 有手机追问草稿保存、一次有候选服务方异步加载的短等待竞态；改为等待真实持久化及候选结果后，最终整套通过。

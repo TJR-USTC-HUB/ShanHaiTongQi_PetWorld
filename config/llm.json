@@ -3,8 +3,8 @@
   "request_timeout_ms": 30000,
   "limits": {
     "max_output_tokens": 2048,
-    "max_model_calls_per_order": 20,
-    "daily_model_calls": 500
+    "max_model_calls_per_order": 40,
+    "daily_model_calls": 2000
   },
   "purposes": {
     "text": { "provider": "deepseek" },

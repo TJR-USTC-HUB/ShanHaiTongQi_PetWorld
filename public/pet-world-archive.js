@@ -81,7 +81,7 @@
         ${lines ? `<p class="text-[10px] text-[#9A8578]">确认后才会写入档案。</p>
           <button type="button" onclick="ownerConfirmPetUpdate()" ${owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-2 w-full rounded-xl py-2 text-xs disabled:opacity-50">确认更新这只宠物</button>` : ""}
       </div>` : ""}
-      <button type="button" onclick="ownerCancelPetEdit()" class="mt-3 text-xs text-[#9A8578] underline">返回档案</button>
+      <button type="button" onclick="ownerCancelPetEdit()" class="pw-btn mt-3">返回档案</button>
     </section>`;
   }
 

@@ -17,7 +17,7 @@ const given = process.argv.find((arg) => arg.startsWith("--url="))?.slice(6);
 const lan = lanAddress();
 if (!lan && !given) { console.error("没有找到局域网地址：请确认电脑已连接 Wi-Fi。"); process.exit(1); }
 
-const url = given ?? `${https ? "https" : "http"}://${lan!.address}:${port}/`;
+const url = given ?? `${https ? "https" : "http"}://${lan!.address}:${port}/demo/start`; // 扫码先退出旧账号，从封面上滑进入登录
 console.log(`手机打开：${url}${given ? "" : `   （网卡 ${lan!.name}）`}`);
 const out = path.resolve("experiments", given ? "phone-entry-qr-cpolar.png" : "phone-entry-qr.png");
 mkdirSync(path.dirname(out), { recursive: true });

@@ -7,6 +7,7 @@
   <!-- 引入 Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="/uuid-polyfill.js"></script>
+  <script src="/pet-world-loading.js"></script>
   <!-- 引入温馨手写感与圆润中文字体 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -585,6 +586,24 @@
     @media (prefers-reduced-motion: reduce) {
       * { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
     }
+
+    /* 统一按钮组件：原来的下划线文字链接改成按钮 */
+    .pw-btn { display:inline-flex; align-items:center; justify-content:center; gap:4px; padding:5px 12px; border-radius:999px; font-size:11px; line-height:1.2; border:1px solid #C7AC92; background:#FFFDF9; color:#5A4638; cursor:pointer; transition:transform .12s, background .15s, opacity .15s; text-decoration:none; }
+    .pw-btn:active:not([disabled]) { transform:scale(.96); }
+    .pw-btn[disabled] { opacity:.5; cursor:not-allowed; }
+    .pw-btn-primary { background:#E8674A; border-color:#E8674A; color:#fff; }
+    .pw-btn-blue { background:#EAF4FB; border-color:#8FBEDF; color:#3E6F94; }
+    .pw-btn-danger { background:#FFF1EE; border-color:#E8674A; color:#B5442E; }
+    .pw-btn-ghost { background:transparent; }
+    .pw-btn-sm { padding:3px 9px; font-size:10px; }
+    /* 异步刷新：顶部细进度条 + 按钮转圈，页面不再整页闪烁 */
+    #pw-progress { position:absolute; left:0; right:0; top:0; height:3px; z-index:60; overflow:hidden; pointer-events:none; opacity:0; transition:opacity .2s; }
+    #pw-progress.on { opacity:1; }
+    #pw-progress::before { content:""; position:absolute; inset:0; width:40%; background:linear-gradient(90deg,transparent,#E8674A,transparent); animation:pw-slide 1s linear infinite; }
+    @keyframes pw-slide { from { transform:translateX(-100%); } to { transform:translateX(250%); } }
+    @keyframes pw-spin { to { transform:rotate(360deg); } }
+    .pw-spinner { display:inline-block; width:11px; height:11px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:pw-spin .7s linear infinite; vertical-align:-2px; }
+    body.pw-loading #main-content button.coral-sticker-btn[disabled]::before, body.pw-loading #main-content .pw-btn-primary[disabled]::before { content:""; display:inline-block; width:11px; height:11px; margin-right:6px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:pw-spin .7s linear infinite; vertical-align:-2px; }
   </style>
 </head>
 <body>
@@ -600,6 +619,7 @@
   <div class="phone-frame" id="app-frame">
     <!-- 纸张肌理叠层 -->
     <div class="paper-grain"></div>
+    <div id="pw-progress" role="progressbar" aria-label="正在加载"></div>
 
     <!-- 桌面预览显示模拟状态；真机仅保留身份切换并避开系统安全区域 -->
     <div class="status-shell h-7 px-5 pt-1.5 flex items-center justify-between text-[11px] font-semibold text-[#5A4638] z-20 shrink-0 select-none">
@@ -1313,7 +1333,7 @@
                 ${hasRemark ? `
                   <div onclick="fillDraftRemark()" class="p-2.5 rounded-xl bg-[#FDEBDA]/60 border border-[#6B4F3A]/40 text-[#3B2B21] flex items-center justify-between cursor-pointer">
                     <span>${d.remark}</span>
-                    <span class="text-[10px] text-[#E8674A] underline">修改</span>
+                    <span class="pw-btn pw-btn-sm">修改</span>
                   </div>
                 ` : `
                   <div onclick="fillDraftRemark()" class="p-2.5 rounded-xl border-2 border-dashed border-[#E8674A]/60 bg-[#FFF8F1] text-center cursor-pointer hover:bg-[#FDEBDA]/40 transition-colors">
@@ -1549,7 +1569,7 @@
                   </div>
                   <div class="text-[11px] text-[#5A4638] space-y-1">
                     <p>“水碗已刷洗并换上凉白开，冻干 25g 刚倒进碗里年糕就跑过来蹭腿啦~”</p>
-                    <span class="inline-block text-[10px] text-[#E8674A] underline cursor-pointer" onclick="openPhotoModal('${catPhoto1}', '午后换水与冻干添粮', '今日 14:20 · 宠托师林溪实拍')">点击放大拍立得</span>
+                    <span class="pw-btn pw-btn-blue pw-btn-sm" onclick="openPhotoModal('${catPhoto1}', '午后换水与冻干添粮', '今日 14:20 · 宠托师林溪实拍')">点击放大拍立得</span>
                   </div>
                 </div>
               </div>
@@ -2168,7 +2188,36 @@
       renderCurrentPage();
     }
 
+    /* 重绘时保留滚动位置和用户已改过的输入（换页才回到顶部），避免每次操作都像整页刷新 */
+    let pwLastRenderKey = '';
+    const pwFieldKey = (el) => el.id || (el.form && el.form.id && el.name ? `${el.form.id}::${el.name}` : '');
     function renderCurrentPage() {
+      const container = document.getElementById('main-content');
+      const key = `${appState.role}:${appState.currentPage}`;
+      const samePage = key === pwLastRenderKey; pwLastRenderKey = key;
+      const keepTop = samePage ? container.scrollTop : 0;
+      const drafts = new Map(); let focusKey = '', focusPos = null;
+      if (samePage) {
+        container.querySelectorAll('input, textarea, select').forEach((el) => {
+          const k = pwFieldKey(el); if (!k || el.type === 'file' || el.type === 'radio') return;
+          const dirty = el.type === 'checkbox' ? el.checked !== el.defaultChecked : el.tagName === 'SELECT' ? el.selectedIndex !== [...el.options].findIndex((option) => option.defaultSelected) : el.value !== el.defaultValue;
+          if (dirty) drafts.set(k, el.type === 'checkbox' ? el.checked : el.value);
+        });
+        const active = document.activeElement;
+        if (active && container.contains(active) && pwFieldKey(active)) { focusKey = pwFieldKey(active); try { focusPos = [active.selectionStart, active.selectionEnd]; } catch { focusPos = null; } }
+      }
+      try { pwRenderCurrentPageRaw(); } finally {
+        if (samePage) {
+          container.querySelectorAll('input, textarea, select').forEach((el) => {
+            const k = pwFieldKey(el); if (!k || !drafts.has(k)) return;
+            if (el.type === 'checkbox') el.checked = drafts.get(k); else el.value = drafts.get(k);
+          });
+          if (focusKey) { const el = [...container.querySelectorAll('input, textarea, select')].find((item) => pwFieldKey(item) === focusKey); if (el) { el.focus({ preventScroll: true }); try { if (focusPos && focusPos[0] != null) el.setSelectionRange(focusPos[0], focusPos[1]); } catch { /* 不支持光标的类型 */ } } }
+        }
+        container.scrollTop = keepTop;
+      }
+    }
+    function pwRenderCurrentPageRaw() {
       const container = document.getElementById('main-content');
       container.scrollTop = 0;
       // 主人发布页为对话输入条预留底部空间

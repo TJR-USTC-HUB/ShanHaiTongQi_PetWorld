@@ -231,7 +231,9 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
     if (allPetIds.length < 2) delete (known as Record<string, unknown>).petIds;
     if (selectedAddress) known.district = selectedAddress.district;
     const missing = missingForOrder({ ...request, known }, Boolean(serviceLocation));
-    const snapshot = parsedRequestSchema.parse({ ...request, known, missingRequired: missing });
+    // 区县取自主人选中的地址，需带来源，否则协议会因 UNSOURCED_REQUEST_FIELD 无法确认
+    const sourceSpans = selectedAddress ? [...request.sourceSpans.filter((span) => span.field !== "district"), { field: "district", text: selectedAddress.district, source: "owner_message" as const }] : request.sourceSpans;
+    const snapshot = parsedRequestSchema.parse({ ...request, known, sourceSpans, missingRequired: missing });
     const pricingSnapshot: Record<string, unknown> = { ...record(existing?.pricingSnapshot), ...(serviceLocation ? { serviceLocation, locationMode } : {}) };
     // Completing a request invalidates its old derived quote, not the care
     // details and provenance the owner has already saved through the form.

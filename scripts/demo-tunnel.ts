@@ -43,7 +43,7 @@ const onData = (chunk: Buffer) => {
   const url = text.match(/https:\/\/[a-z0-9.-]+\.(?:cpolar\.top|cpolar\.cn|cpolar\.io|vip\.cpolar\.cn)\S*/i)?.[0]?.replace(/[",\s].*$/, "");
   if (url && !announced) {
     announced = true;
-    const target = url.endsWith("/") ? url : `${url}/`;
+    const target = `${url.replace(/\/+$/, "")}/demo/start`; // 扫码先退出旧账号，从封面上滑进入登录
     console.log(`\n公网 https 地址：${target}\n${useAuth ? `访问用户名：${user}\n访问密码：${password}\n（打开时浏览器会先要求输入）` : "（没有访问密码，拿到地址的人都能打开）"}\n演示完请 Ctrl+C 关闭隧道\n`);
     spawnSync("pnpm", ["exec", "tsx", "scripts/demo-qr.ts", `--url=${target}`], { stdio: "inherit" });
   } else if (/error|failed|invalid|expired/i.test(text) && !announced) process.stderr.write(text);

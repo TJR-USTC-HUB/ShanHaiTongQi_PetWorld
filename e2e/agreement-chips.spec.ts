@@ -33,7 +33,8 @@ test("协议页：缺时间和预算 → 点选补全并保存，待办清单随
     await page.locator('#owner-details-form select[name="cancellationTerms"]').selectOption({ index: 1 });
     await page.getByRole("button", { name: "保存资料并生成新方案" }).click();
     // 保存后：服务方候选出现（订单进入“待确认方案”），时间/预算不再是待办
-    await expect(page.locator("#main-content")).toContainText("可接单服务方", { timeout: 60_000 });
+    // 缺资料时也会预览服务方（按钮是“先补资料”）；保存成功后按钮变成“选择”
+    await expect(page.getByTestId("sitter-select").first()).toHaveText(/选择|已选/, { timeout: 60_000 });
     const order = (await json<{ order: { status: string; contractReview: { details: { budgetCents?: number; preferredStart?: string } } } }>(await page.request.get(`/api/orders/${orderId}`), "读订单")).order;
     expect(order.status).toBe("PLAN_REVIEW");
     expect(order.contractReview.details.budgetCents).toBe(8000);

@@ -437,6 +437,51 @@ export async function verifyTask(taskId: string, actorId: string, db: Db = defau
   return verification;
 }
 
+/**
+ * 主人确认：AI/规则核验没通过（证据不足、与约定不一致、需人工复核）时，以主人自己的判断为准。
+ * 只有订单主人能做；任务要已提交；会把该任务的未解决工单标为已解决（记录“主人确认”），任务状态记为 HUMAN_CONFIRMED，
+ * 并写入事件留痕。服务方之后补传新证据会重新核验，覆盖这次确认。
+ */
+export async function ownerConfirmTask(input: { taskId: string; ownerId: string; note?: string }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } } } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以确认任务");
+  if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
+  if (task.fulfillmentState === "HUMAN_CONFIRMED") return task;
+  if (!task.submittedAt && task.status !== "SUBMITTED") throw new OrderError("CONFLICT", "服务方还没有提交这项任务，暂时不能确认");
+  if (task.fulfillmentState === "EVIDENCE_SUPPORTED" || task.fulfillmentState === "SELF_REPORTED") {
+    const open = await db.issueV13.count({ where: { taskId: task.id, status: { not: "RESOLVED" } } });
+    if (!open) throw new OrderError("CONFLICT", "这项任务核验已通过，无需再确认");
+  }
+  const note = input.note?.trim().slice(0, 200);
+  return db.$transaction(async (tx) => {
+    const updated = await tx.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED" } });
+    await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), ...(note ? { note } : {}) } } });
+    // 旧的报告草案引用了未通过的核验，作废后会按最新状态重新生成
+    await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
+    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, ...(note ? { note } : {}) }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
+    return updated;
+  });
+}
+
+/**
+ * 服务方撤销一张已上传的照片（拍错了、传错了）：只能在上门服务进行中、由本单服务方操作。
+ * 删除这张证据（文件记录一并移除）并写事件留痕；任务回到“待提交”，补传后会重新核验。
+ */
+export async function withdrawEvidence(input: { evidenceId: string; actorId: string }, db: Db = defaultPrisma) {
+  const evidence = await db.evidenceV13.findUnique({ where: { id: input.evidenceId }, include: { task: true } });
+  if (!evidence) throw new OrderError("NOT_FOUND", "照片不存在");
+  await providerVisit(evidence.visitId, input.actorId, db, { requireInProgress: true });
+  return db.$transaction(async (tx) => {
+    await tx.evidenceV13.delete({ where: { id: evidence.id } });
+    // 只在这张图是该任务当前要求的角色时重置任务；任务回到待提交，等待重新提交
+    await tx.taskV13.update({ where: { id: evidence.taskId }, data: { status: "PENDING", submittedAt: null, submission: Prisma.DbNull, fulfillmentState: "SELF_REPORTED" } });
+    await tx.reportV13.deleteMany({ where: { orderId: evidence.orderId, status: "DRAFT" } });
+    await appendOrderEvent({ orderId: evidence.orderId, actorId: input.actorId, eventType: "EVIDENCE_WITHDRAWN", payload: { taskId: evidence.taskId, evidenceId: evidence.id, role: evidence.evidenceRole, sha256: evidence.sha256 }, idempotencyKey: `evidence-withdrawn:${evidence.id}` }, tx);
+    return { evidenceId: evidence.id, taskId: evidence.taskId };
+  });
+}
+
 export async function recheckIssue(issueId: string, actorId: string, db: Db = defaultPrisma) {
   const issue = await db.issueV13.findUnique({ where: { id: issueId }, select: { id: true, orderId: true, taskId: true, status: true, resubmissionCount: true } });
   if (!issue?.taskId) throw new OrderError("NOT_FOUND", "补证工单不存在");
@@ -470,7 +515,7 @@ export async function draftFulfillmentReport(orderId: string, actorId: string, d
   if (!isOwner && !isProvider) throw new OrderError("FORBIDDEN", "无权查看报告");
   const visit = order.visitsV13[0]; if (!visit) throw new OrderError("CONFLICT", "上门任务尚未生成");
   const contractVersion = order.contracts[0]?.version ?? visit.tasks[0]?.contractVersion ?? 1;
-  const items = visit.tasks.map((task) => { const verification = task.verifications[0]; const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED"); const fulfillmentState = unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState, ...(unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : verification?.reason ? { note: verification.reason } : {}) }; });
+  const items = visit.tasks.map((task) => { const verification = task.verifications[0]; const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED"); const fulfillmentState = task.fulfillmentState === "HUMAN_CONFIRMED" ? "HUMAN_CONFIRMED" : unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState, ...(task.fulfillmentState === "HUMAN_CONFIRMED" ? { note: "AI 核验未完全通过，主人已确认这项服务（以主人判断为准）" } : unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : verification?.reason ? { note: verification.reason } : {}) }; });
   const summary = await generateReportSummary({ items: items.map((item) => ({ taskId: item.taskId, fulfillmentState: item.fulfillmentState, note: item.note, issueCount: item.issueIds.length })), usage: { orderId, userId: actorId } });
   const snapshot = await validateFulfillmentReportSnapshot(orderId, { orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString(), summary: summary.summary, generationMode: summary.mode }, db);
   const existing = await db.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
