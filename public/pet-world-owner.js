@@ -537,6 +537,16 @@
     .map((item) => `${SOURCE_KIND[item.kind] || item.kind}${item.field ? `·${SOURCE_FIELD[item.field] || item.field}` : ""}${item.text ? `「${String(item.text).slice(0, 24)}」` : ""}`);
   const sourceNote = (sources) => { const lines = sourceLines(sources); return lines.length ? `<p class="text-[10px] text-[#4F7F4A]" data-source>来源：${h(lines.join("；"))}</p>` : ""; };
   /** 时间、时长、预算、服务区域：聊天里没问到或还想改时，在这里直接填。 */
+  const chipRow = (name, values, labelOf = (value) => value) => `<div class="flex flex-wrap gap-1.5 mt-1.5" data-testid="chips-${name}">${values.map((value) => `<button type="button" onclick="ownerFill('${name}', '${h(String(value).replace(/'/g, "\\'"))}')" class="px-2.5 py-1 rounded-full border border-[#E8674A]/50 bg-[#FFF4EC] text-[11px] text-[#5A4638]">${h(labelOf(value))}</button>`).join("")}</div>`;
+  /** 点选常用值填进表单项（可再手改）。时间类的值是 datetime-local 格式，时长是分钟数。 */
+  window.ownerFill = (name, value) => {
+    const field = document.querySelector(`#owner-details-form [name="${name}"]`);
+    if (!field) return;
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true }));
+    field.classList.add("ring-2", "ring-[#E8674A]/40"); setTimeout(() => field.classList.remove("ring-2", "ring-[#E8674A]/40"), 900);
+  };
+  const dayAt = (offsetDays, hour) => { const at = new Date(); at.setDate(at.getDate() + offsetDays); at.setHours(hour, 0, 0, 0); return toLocalInput(at.toISOString()); };
   function scheduleFields(order, details) {
     const known = record(order.requestParsed?.known);
     const startIso = details.preferredStart || known.preferredStart;
@@ -545,10 +555,14 @@
     const budget = details.budgetCents ?? known.budgetCents;
     const durations = [30, 45, 60, 90, 120, 180];
     const options = [...new Set([...durations, minutes > 0 ? minutes : 60])].sort((a, b) => a - b);
-    return `<label class="block text-xs mt-2">开始时间<input type="datetime-local" name="startLocal" value="${h(toLocalInput(startIso))}" class="w-full rounded-lg border p-2 mt-1"></label>`
-      + `<label class="block text-xs mt-2">服务时长<select name="durationMin" class="w-full rounded-lg border p-2 mt-1">${options.map((value) => `<option value="${value}" ${value === (minutes > 0 ? minutes : 60) ? "selected" : ""}>${value >= 60 && value % 60 === 0 ? `${value / 60} 小时` : `${value} 分钟`}</option>`).join("")}</select></label>`
-      + `<label class="block text-xs mt-2">预算（元）<input type="number" name="budgetYuan" min="1" inputmode="numeric" value="${typeof budget === "number" ? h(budget / 100) : ""}" class="w-full rounded-lg border p-2 mt-1"></label>`
-      + `<label class="block text-xs mt-2">服务区域（区）<input name="district" value="${h(details.district || order.district || known.district || "")}" placeholder="如：海淀区" class="w-full rounded-lg border p-2 mt-1"></label>`;
+    const walking = order.serviceType === "DOG_WALKING";
+    const times = [[1, walking ? 8 : 9], [1, walking ? 17 : 14], [1, 19]].map(([day, hour]) => dayAt(day, hour));
+    const timeLabel = (value) => { const [date, clock] = value.split("T"); const hour = Number(clock.slice(0, 2)); return `明天${hour < 9 ? "早上" : hour < 12 ? "上午" : hour < 18 ? "下午" : "晚上"}${hour > 12 ? hour - 12 : hour}点`; };
+    const districts = [...new Set([order.district, details.district, ...owner.addresses.map((address) => address.district)].filter(Boolean))].slice(0, 4);
+    return `<label class="block text-xs mt-2">开始时间<input type="datetime-local" name="startLocal" value="${h(toLocalInput(startIso))}" class="w-full rounded-lg border p-2 mt-1"></label>${chipRow("startLocal", times, timeLabel)}`
+      + `<label class="block text-xs mt-2">服务时长<select name="durationMin" class="w-full rounded-lg border p-2 mt-1">${options.map((value) => `<option value="${value}" ${value === (minutes > 0 ? minutes : 60) ? "selected" : ""}>${value >= 60 && value % 60 === 0 ? `${value / 60} 小时` : `${value} 分钟`}</option>`).join("")}</select></label>${chipRow("durationMin", [30, 60, 120], (value) => (value >= 60 ? `${value / 60}小时` : `${value}分钟`))}`
+      + `<label class="block text-xs mt-2">预算（元）<input type="number" name="budgetYuan" min="1" inputmode="numeric" value="${typeof budget === "number" ? h(budget / 100) : ""}" class="w-full rounded-lg border p-2 mt-1"></label>${chipRow("budgetYuan", [50, 80, 100, 150], (value) => `${value}元`)}`
+      + `<label class="block text-xs mt-2">服务区域（区）<input name="district" value="${h(details.district || order.district || known.district || "")}" placeholder="如：海淀区" class="w-full rounded-lg border p-2 mt-1"></label>${districts.length ? chipRow("district", districts) : chipRow("district", ["海淀区", "朝阳区"])}`;
   }
   function detailForm(order) {
     const details = record(order.contractReview?.details);
@@ -561,7 +575,7 @@
       ],
     };
     const select = (key, label) => `<label class="block text-xs mt-2">${label}<select name="${key}" class="w-full rounded-lg border p-2 mt-1"><option value="">请选择</option>${options[key].map((value) => `<option value="${h(value)}" ${details[key] === value ? "selected" : ""}>${h(value)}</option>`).join("")}</select></label>`;
-    return `<section class="scrap-card p-4"><h3 class="font-hand text-base">补充本次照护资料</h3><p class="text-[10px] text-[#9A8578]">保存后将重新生成草案；未填项目仍需双方确认。</p><form id="owner-details-form" onsubmit="ownerSaveDetails(event)">${scheduleFields(order, details)}${select("vaccinationStatus", "疫苗情况")}${order.serviceType === "PET_GROOMING" || order.serviceType === "DOG_WALKING" ? "" : `${select("waterType", "饮水类型")}<label class="block text-xs mt-2">用品位置<textarea name="suppliesLocation" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.suppliesLocation || "")}</textarea></label>`}<label class="block text-xs mt-2">应急方案<textarea name="emergencyPlan" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.emergencyPlan || "")}</textarea></label>${select("cancellationTerms", "取消条款建议提案（选择后仍须双方确认）")}<button ${owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-sm">保存资料并生成新方案</button></form></section>`;
+    return `<section class="scrap-card p-4"><h3 class="font-hand text-base">补充本次照护资料</h3><p class="text-[10px] text-[#9A8578]">保存后将重新生成草案；未填项目仍需双方确认。</p><form id="owner-details-form" onsubmit="ownerSaveDetails(event)">${scheduleFields(order, details)}${select("vaccinationStatus", "疫苗情况")}${order.serviceType === "PET_GROOMING" || order.serviceType === "DOG_WALKING" ? "" : `${select("waterType", "饮水类型")}<label class="block text-xs mt-2">用品位置<textarea name="suppliesLocation" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.suppliesLocation || "")}</textarea></label>${chipRow("suppliesLocation", ["客厅收纳柜", "玄关鞋柜上层", "厨房台面"])}`}<label class="block text-xs mt-2">应急方案<textarea name="emergencyPlan" class="w-full rounded-lg border p-2 mt-1" rows="2">${h(details.emergencyPlan || "")}</textarea></label>${chipRow("emergencyPlan", ["异常联系主人；失联时联系平台人工", "异常先联系主人，必要时联系平台人工并按已确认授权处理"])}${select("cancellationTerms", "取消条款建议提案（选择后仍须双方确认）")}<button ${owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-sm">保存资料并生成新方案</button></form></section>`;
   }
   /** “为什么不能确认”：把后端的待办整理成不重复的清单，并说清楚下一步做什么。 */
   function blockersCard(order, review) {

@@ -10,6 +10,7 @@ function localNetworkOrigins(): string[] {
 const nextConfig: NextConfig = {
   typedRoutes: false,
   distDir: process.env.PETWORLD_E2E === "true" ? ".next-e2e" : ".next",
-  allowedDevOrigins: localNetworkOrigins(),
+  // cpolar / ngrok 等内网穿透域名也要允许，否则开发服务会拦住它们的资源请求（只影响 next dev）
+  allowedDevOrigins: [...localNetworkOrigins(), "*.cpolar.top", "*.cpolar.cn", "*.cpolar.io", "*.r1.vip.cpolar.cn", "*.ngrok-free.app", "*.ngrok.app"],
 };
 export default nextConfig;
