@@ -12,6 +12,30 @@ export const petProfileFieldsSchema = z.object({
   personality: text.optional(), diet: text.optional(), taboos: text.optional(), healthNotes: text.optional(), careNotes: text.optional(),
 }).strict();
 export type PetProfileFields = z.infer<typeof petProfileFieldsSchema>;
+/** A saved pet is changed only after its owner confirms this server-stored card. */
+export const petProfileUpdateChangesSchema = petProfileFieldsSchema.superRefine((fields, ctx) => {
+  const limits: Partial<Record<keyof PetProfileFields, number>> = { name: 40, species: 30, birthApprox: 30 };
+  for (const [field, max] of Object.entries(limits)) {
+    const value = fields[field as keyof PetProfileFields];
+    if (value && value.length > max) ctx.addIssue({ code: "custom", path: [field], message: `${field} 过长` });
+  }
+}).refine(
+  (fields) => Object.values(fields).some((value) => typeof value === "string" && value.trim()),
+  "至少需要一项档案修改",
+);
+export const petProfileUpdateDraftSchema = z.object({
+  draftId: id, revision: z.number().int().positive(), petId: id,
+  baseUpdatedAt: z.string().datetime({ offset: true }),
+  changes: petProfileUpdateChangesSchema,
+  mode: z.enum(["fake", "real"]), fallbackReason: id.optional(),
+  confirmedAt: z.string().datetime({ offset: true }).optional(),
+}).strict();
+export type PetProfileUpdateDraft = z.infer<typeof petProfileUpdateDraftSchema>;
+export const petProfileUpdateCardSchema = z.object({
+  kind: z.literal("PET_PROFILE_UPDATE"), requiresConfirmation: z.literal(true),
+  mode: z.enum(["fake", "real"]), data: petProfileUpdateDraftSchema,
+}).strict();
+export type PetProfileUpdateCard = z.infer<typeof petProfileUpdateCardSchema>;
 export const conversationKnownSchema = requestKnownFieldsSchema.extend({ serviceAddressRef: id.optional() });
 export const conversationExtractionSchema = z.object({
   pets: z.array(z.object({ fields: petProfileFieldsSchema, sourceSpans: z.array(conversationSourceSchema) }).strict()).max(20),

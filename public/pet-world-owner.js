@@ -5,6 +5,7 @@
     conversation: null, messages: [], cards: [], order: null, orders: [],
     candidates: [], reportDetails: null, selectedPetId: "", selectedOrderId: "",
     pendingMessage: null, score: 0, quoteAccepted: false, termsAccepted: false, consentProposalKey: "",
+    editingPetId: "", petEditMode: "", petAiDraft: null, showAllOrders: false,
     sitterFilter: "distance",
   };
   window.petWorldOwner = owner;
@@ -42,7 +43,7 @@
 
   async function api(path, options) {
     const response = await fetch(path, { cache: "no-store", credentials: "same-origin", ...options });
-    if (response.status === 401) { location.assign("/login?next=%2Fpet-world.html"); throw new Error("请先登录"); }
+    if (response.status === 401) { location.assign("/login?next=%2Fmobile"); throw new Error("请先登录"); }
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new Error(body?.error?.message || `请求失败 (${response.status})`);
     return body?.data || {};
@@ -121,9 +122,11 @@
       if (addresses.status === "rejected") owner.error = `常用地址暂时无法加载：${addresses.reason instanceof Error ? addresses.reason.message : "请求失败"}`;
       owner.orders = orders.status === "fulfilled" ? orders.value.orders || [] : [];
       if (orders.status === "rejected" && !/\(405\)/.test(String(orders.reason))) owner.error = `订单列表暂时无法加载：${orders.reason instanceof Error ? orders.reason.message : "请求失败"}`;
-      const orderId = owner.selectedOrderId || owner.conversation?.orderId || owner.orders[0]?.id;
+      const orderFromUrl = new URL(location.href).searchParams.get("orderId");
+      const orderId = orderFromUrl || owner.selectedOrderId || owner.conversation?.orderId || owner.orders[0]?.id;
       if (orderId) await loadOrder(orderId);
       else { owner.order = null; owner.candidates = []; owner.reportDetails = null; }
+      if (orderFromUrl) appState.currentPage = "progress";
     } catch (cause) { owner.error = cause instanceof Error ? cause.message : "手账暂时打不开"; }
     finally { owner.loading = false; applyRoleChrome(); updateTabHighlight(); renderCurrentPage(); }
   }
@@ -302,7 +305,22 @@
     if (owner.orders.length < 2) return "";
     return `<div class="flex gap-2 overflow-x-auto pb-1">${owner.orders.map((order) => `<button onclick="ownerSelectOrder('${h(order.id)}')" class="shrink-0 px-3 py-1.5 rounded-full border text-xs ${order.id === owner.selectedOrderId ? "bg-[#E8674A] text-white" : "bg-[#FFFDF9]"}">${h(petName(order))} · ${h(orderStatus[order.status] || order.status)}</button>`).join("")}</div>`;
   }
-  window.ownerSelectOrder = (id) => { void act(async () => { await loadOrder(id); }); };
+  function orderUrl(id) {
+    const url = new URL(location.href);
+    if (id) url.searchParams.set("orderId", id);
+    else url.searchParams.delete("orderId");
+    return `${url.pathname}${url.search}`;
+  }
+  window.ownerOpenOrder = (id) => {
+    if (!owner.orders.some((order) => order.id === id)) return;
+    history.pushState({ orderId: id }, "", orderUrl(id));
+    appState.currentPage = "progress";
+    void act(async () => { await loadOrder(id); });
+  };
+  window.ownerSelectOrder = (id) => {
+    history.replaceState({ orderId: id }, "", orderUrl(id));
+    void act(async () => { await loadOrder(id); });
+  };
   const eventLabels = {
     REQUEST_CONFIRMED: "主人确认需求", CONTRACT_DRAFTED: "方案草案已生成", PROVIDER_SELECTED: "主人选择服务方",
     CONTRACT_OWNER_CONFIRMED: "主人确认报价与方案", CONTRACT_PROVIDER_CONFIRMED: "服务方确认接单", PROVIDER_DEPARTED: "服务方已出发",
@@ -347,15 +365,32 @@
   switchPetArchive = (index) => { owner.selectedPetId = owner.pets[index]?.id || ""; renderCurrentPage(); };
   window.ownerOpenPetOrder = (id) => { void act(async () => { await loadOrder(id); appState.currentPage = "report"; }); };
 
+  function profileOrderCards() {
+    const shown = owner.showAllOrders ? owner.orders : owner.orders.slice(0, 5);
+    const cards = shown.map((order) => `
+      <button type="button" data-order-card="${h(order.id)}" onclick="ownerOpenOrder('${h(order.id)}')" class="w-full rounded-xl border border-[#E7D8C6] bg-[#FFFDF9] p-3 text-left">
+        <span class="flex items-center justify-between gap-2 text-xs font-bold">
+          <span class="min-w-0 truncate">${icon(order.pet)} ${h(petName(order))} · ${h(orderStatus[order.status] || order.status)}</span>
+          <span class="shrink-0 text-[#E8674A]">详情 →</span>
+        </span>
+        <span class="mt-1 block text-[10px] text-[#9A8578]">${date(order.createdAt)} · ${money(order.priceCents)}</span>
+      </button>`).join("");
+    return `<section class="scrap-card p-3.5 space-y-2 text-xs"><div class="flex justify-between border-b border-dashed pb-2"><strong>📝 我的订单</strong>${owner.orders.length > 5 ? `<button onclick="ownerToggleAllOrders()" class="text-[#E8674A]">${owner.showAllOrders ? "收起" : "查看全部 →"}</button>` : ""}</div>${cards || '<p class="text-[#9A8578]">还没有订单。</p>'}</section>`;
+  }
+  window.ownerToggleAllOrders = () => { owner.showAllOrders = !owner.showAllOrders; renderCurrentPage(); };
+
   renderProfilePage = function () {
     if (owner.loading) return loadingCard("正在加载我的手账");
     const isCat = appState.companionType === "cat";
-    return `<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl">我的手账屋</h1><p class="text-xs text-[#9A8578]">管理毛孩子、常用地址与订单</p></header>${errorCard()}<div class="role-card p-3.5 flex items-center justify-between"><div><p class="text-xs font-bold">切换到宠托师身份</p><p class="text-[10px] text-[#5C87A8]">接单、任务线、现场证据</p></div><button onclick="toggleRole()" class="text-[11px] text-white bg-[#5C87A8] px-3 py-1.5 rounded-full">去接单 →</button></div><div class="scrap-card p-4 flex items-center justify-between"><div class="flex items-center gap-3"><span class="text-2xl">🧑</span><div><h2 class="font-hand text-lg">${h(owner.user?.displayName || "当前用户")}</h2><p class="text-xs text-[#9A8578]">${owner.pets.length} 只宠物 · ${owner.orders.length} 笔订单</p></div></div></div><div class="scrap-card-apricot p-4"><h3 class="font-hand text-base">选择你的手账陪伴伙伴</h3><div class="grid grid-cols-2 gap-2.5 mt-2"><button onclick="switchCompanion('cat')" class="p-2.5 rounded-xl border-2 text-left ${isCat ? "border-[#E8674A]" : "border-transparent"}">🐱 小栖</button><button onclick="switchCompanion('dog')" class="p-2.5 rounded-xl border-2 text-left ${!isCat ? "border-[#E8674A]" : "border-transparent"}">🐶 阿浪</button></div></div><div class="scrap-card p-3.5 space-y-2.5 text-xs"><div class="flex justify-between border-b border-dashed py-1"><span>📍 常用上门地址</span><a href="/addresses?next=%2Fpet-world.html" class="text-[#E8674A]">${owner.addresses.length} 个已保存 · 管理 →</a></div>${owner.addresses.slice(0, 2).map((address) => `<p class="text-[#5A4638]">${h(address.label)} · ${h(address.city)}${h(address.district)}${h(address.detail)}</p>`).join("")}<div class="flex justify-between py-1"><span>📝 我的订单</span><button onclick="navigateTo('progress')" class="text-[#E8674A]">查看 →</button></div></div></div>`;
+    return `<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl">我的手账屋</h1><p class="text-xs text-[#9A8578]">管理毛孩子、常用地址与订单</p></header>${errorCard()}<div class="role-card p-3.5 flex items-center justify-between"><div><p class="text-xs font-bold">切换到宠托师身份</p><p class="text-[10px] text-[#5C87A8]">接单、任务线、现场证据</p></div><button onclick="toggleRole()" class="text-[11px] text-white bg-[#5C87A8] px-3 py-1.5 rounded-full">去接单 →</button></div><div class="scrap-card p-4 flex items-center justify-between"><div class="flex items-center gap-3"><span class="text-2xl">🧑</span><div><h2 class="font-hand text-lg">${h(owner.user?.displayName || "当前用户")}</h2><p class="text-xs text-[#9A8578]">${owner.pets.length} 只宠物 · ${owner.orders.length} 笔订单</p></div></div></div><div class="scrap-card-apricot p-4"><h3 class="font-hand text-base">选择你的手账陪伴伙伴</h3><div class="grid grid-cols-2 gap-2.5 mt-2"><button onclick="switchCompanion('cat')" class="p-2.5 rounded-xl border-2 text-left ${isCat ? "border-[#E8674A]" : "border-transparent"}">🐱 小栖</button><button onclick="switchCompanion('dog')" class="p-2.5 rounded-xl border-2 text-left ${!isCat ? "border-[#E8674A]" : "border-transparent"}">🐶 阿浪</button></div></div><div class="scrap-card p-3.5 space-y-2.5 text-xs"><div class="flex justify-between border-b border-dashed py-1"><span>📍 常用上门地址</span><a href="/addresses?next=%2Fmobile" class="text-[#E8674A]">${owner.addresses.length} 个已保存 · 管理 →</a></div>${owner.addresses.slice(0, 2).map((address) => `<p class="text-[#5A4638]">${h(address.label)} · ${h(address.city)}${h(address.district)}${h(address.detail)}</p>`).join("")}</div>${profileOrderCards()}</div>`;
   };
 
   const originalNavigate = navigateTo;
   navigateTo = function (page) {
     if (appState.role !== "owner") { originalNavigate(page); return; }
+    if (!owner.loading && page !== "progress" && page !== "report" && new URL(location.href).searchParams.has("orderId")) {
+      history.replaceState({}, "", orderUrl(null));
+    }
     if (appState.role === "owner" && page === "publish" && !owner.conversation?.conversationId && !owner.loading) {
       void act(async () => { await ensureConversation(); appState.currentPage = "publish"; });
       return;
@@ -371,6 +406,12 @@
     renderCurrentPage();
   };
   window.addEventListener("DOMContentLoaded", () => {
+    window.addEventListener("popstate", () => {
+      const orderId = new URL(location.href).searchParams.get("orderId");
+      if (!orderId) { appState.currentPage = "profile"; renderCurrentPage(); return; }
+      appState.currentPage = "progress";
+      void act(async () => { await loadOrder(orderId); });
+    });
     document.getElementById("main-content")?.addEventListener("click", (event) => {
       const preview = event.target instanceof Element ? event.target.closest("button[data-photo-preview]") : null;
       if (preview) openPhotoModal(preview.dataset.photoSrc || "", preview.dataset.photoTitle || "", preview.dataset.photoTime || "");

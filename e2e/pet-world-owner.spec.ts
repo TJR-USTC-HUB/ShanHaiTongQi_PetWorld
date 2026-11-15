@@ -65,7 +65,8 @@ test("手账只展示当前草稿，并从后续订单分页读取宠物服务�
   await page.goto("/pet-world.html");
   await expect(page.locator("#main-content")).toContainText("一一的照护");
   await page.getByRole("button", { name: "档案" }).click();
-  await page.getByRole("button", { name: "二二" }).click();
+  await page.locator("[data-pet-picker-toggle]").click();
+  await page.locator('[data-pet-option="pet-two"]').click();
   await expect(page.locator("#main-content")).toContainText("已完成");
   await page.locator('#app-nav button[onclick="navigateTo(\'publish\')"]').click();
   await expect(page.locator("#main-content")).toContainText("新版名字");

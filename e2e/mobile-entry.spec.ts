@@ -5,7 +5,7 @@ test("正式手机端沿用线稿并持久切换主人和宠托师", async ({ pa
   expect(login.ok()).toBe(true);
 
   await page.goto("/");
-  await expect(page).toHaveURL(/\/pet-world\.html$/);
+  await expect(page).toHaveURL(/\/mobile$/);
   await expect(page.locator("#main-content")).toContainText("山海同栖");
   await expect(page.locator("#main-content")).not.toContainText("林溪");
   await expect(page.locator("#role-pill")).toHaveText("主人");
@@ -20,4 +20,57 @@ test("正式手机端沿用线稿并持久切换主人和宠托师", async ({ pa
   await expect(page.locator("#role-pill")).toHaveText("主人");
   await page.reload();
   await expect(page.locator("#role-pill")).toHaveText("主人");
+});
+
+test("手机端可搜索并切换宠物，订单卡片直达同一单详情", async ({ page }) => {
+  const login = await page.request.post("/api/auth/demo", { data: { demoKey: "A" } });
+  expect(login.ok()).toBe(true);
+
+  const pets = [
+    { id: "pet-one", name: "奶糖", species: "猫", profile: { diet: "定量喂食" } },
+    { id: "pet-two", name: "团子", species: "猫", profile: { diet: "正常喂食" } },
+    { id: "pet-three", name: "小麦", species: "狗", profile: {} },
+  ];
+  const orders = [
+    { id: "order-one", status: "COMPLETED", createdAt: "2026-11-14T08:00:00.000Z", priceCents: 6000, pet: { id: "pet-one", name: "奶糖", species: "猫" } },
+    { id: "order-two", status: "COMPLETED", createdAt: "2026-11-15T08:00:00.000Z", priceCents: 8000, pet: { id: "pet-two", name: "团子", species: "猫" } },
+  ];
+  await page.route("**/api/**", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (data: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify({ data }) });
+    if (path === "/api/auth/me") return json({ user: { id: "owner-one", displayName: "测试主人" } });
+    if (path === "/api/auth/view-mode") return json({ mode: "owner" });
+    if (path === "/api/pets") return json({ pets });
+    if (path === "/api/addresses") return json({ addresses: [] });
+    if (path === "/api/orders") return json({ orders, pagination: { pageCount: 1 } });
+    if (path === "/api/conversations") return json({ conversation: null, messages: [] });
+    const match = path.match(/^\/api\/orders\/(order-one|order-two)(?:\/(candidates|reports\/details))?$/);
+    if (match?.[2] === "candidates") return json({ candidates: [] });
+    if (match?.[2] === "reports/details") return json({ details: null });
+    if (match) {
+      const order = orders.find((item) => item.id === match[1]);
+      return json({ order: { ...order, eventsV13: [], visitsV13: [], contractReview: null } });
+    }
+    return json(null, 404);
+  });
+
+  await page.goto("/mobile");
+  await expect(page).toHaveURL(/\/mobile$/);
+  await page.getByRole("button", { name: "档案" }).click();
+  await page.locator("[data-pet-picker-toggle]").click();
+  await page.locator("[data-pet-picker-search]").fill("团子");
+  await expect(page.locator("[data-pet-option]:visible")).toHaveCount(1);
+  await page.locator('[data-pet-option="pet-two"]').click();
+  await expect(page.locator("#main-content")).toContainText("正常喂食");
+  await expect(page.locator("#main-content")).not.toContainText("定量喂食");
+
+  await page.getByRole("button", { name: "我的" }).click();
+  await page.locator('[data-order-card="order-two"]').click();
+  await expect(page).toHaveURL(/\/mobile\?orderId=order-two$/);
+  await expect(page.locator("#main-content")).toContainText("订单 order-two");
+  await expect(page.locator("#main-content")).toContainText("团子");
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/mobile\?orderId=order-two$/);
+  await expect(page.locator("#main-content")).toContainText("订单 order-two");
 });

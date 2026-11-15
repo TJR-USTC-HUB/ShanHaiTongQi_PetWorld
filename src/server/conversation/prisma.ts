@@ -5,12 +5,17 @@ import {
   conversationStateSchema,
   parsedRequestSchema,
   petProfileFieldsSchema,
+  petProfileUpdateCardSchema,
+  petProfileUpdateDraftSchema,
+  type PetProfileUpdateDraft,
   type ConversationDomainServices,
   type ConversationState,
   type ParsedRequest,
 } from "@/lib/contracts";
 import { prisma as defaultPrisma } from "@/server/db";
 import { addressIdFromReference, readOwnedServiceAddress, districtCentres } from "@/server/addresses";
+import { suggestPetProfileUpdate } from "./profile-update";
+import type { LlmAdapter } from "@/server/ai/llm";
 
 type Db = typeof defaultPrisma;
 export type ConversationMessageRole = "user" | "assistant" | "system";
@@ -173,6 +178,92 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       }
       throw error;
     }
+  }
+
+  /** Persist an owner-reviewed update proposal as a message card, never a Pet write. */
+  async proposePetProfileUpdate(input: { conversationId: string; petId: string; messageId: string; message: string }, actorId: string, adapter?: LlmAdapter) {
+    await this.readConversation(input.conversationId, actorId);
+    const pet = await this.db.pet.findFirst({ where: { id: input.petId, ownerId: actorId } });
+    if (!pet) throw new ConversationPersistenceError("FORBIDDEN", "无权修改该宠物档案");
+    const requestKey = `pet-update-request:${input.messageId}`;
+    const responseKey = `pet-update-response:${input.messageId}`;
+    const digest = createHash("sha256").update(JSON.stringify([input.petId, input.message])).digest("hex");
+    const replay = async () => {
+      const [request, response] = await Promise.all([
+        this.db.agentMessage.findUnique({ where: { sessionId_clientMessageId: { sessionId: input.conversationId, clientMessageId: requestKey } } }),
+        this.db.agentMessage.findUnique({ where: { sessionId_clientMessageId: { sessionId: input.conversationId, clientMessageId: responseKey } } }),
+      ]);
+      if (!request || !response) return null;
+      if (record(request.card).requestDigest !== digest) throw new ConversationPersistenceError("CONFLICT", "消息编号已用于另一条修改请求");
+      const saved = record(response.card);
+      if (saved.kind !== "PET_PROFILE_UPDATE_RESULT") throw new ConversationPersistenceError("CONFLICT", "档案草稿记录无效");
+      const draft = saved.draft ? petProfileUpdateDraftSchema.parse(saved.draft) : null;
+      return { draft, reply: response.text, mode: saved.mode === "real" ? "real" as const : "fake" as const,
+        ...(typeof saved.fallbackReason === "string" ? { fallbackReason: saved.fallbackReason } : {}) };
+    };
+    const previous = await replay();
+    if (previous) return previous;
+    const suggestion = await suggestPetProfileUpdate({ pet, message: input.message, ownerId: actorId, adapter });
+    const draft: PetProfileUpdateDraft | null = suggestion.changes ? petProfileUpdateDraftSchema.parse({
+      draftId: input.messageId, revision: 1, petId: pet.id, baseUpdatedAt: pet.updatedAt.toISOString(),
+      changes: suggestion.changes, mode: suggestion.mode,
+      ...(suggestion.fallbackReason ? { fallbackReason: suggestion.fallbackReason } : {}),
+    }) : null;
+    const reply = draft
+      ? `我整理了 ${Object.keys(draft.changes).length} 项档案修改草稿。请核对内容，点击确认后才会保存。`
+      : "还没有可确认的档案修改。请明确告诉我想修改哪一项和新内容。";
+    try {
+      await this.db.$transaction(async (tx) => {
+        const session = await tx.agentSession.findUnique({ where: { id: input.conversationId }, select: { ownerId: true } });
+        if (!session || session.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权写入该会话");
+        const currentPet = await tx.pet.findFirst({ where: { id: pet.id, ownerId: actorId }, select: { updatedAt: true } });
+        if (!currentPet || currentPet.updatedAt.getTime() !== pet.updatedAt.getTime()) throw new ConversationPersistenceError("CONFLICT", "档案在生成草稿期间已变化，请重新生成");
+        await tx.agentMessage.create({ data: { sessionId: input.conversationId, role: "user", text: suggestion.safeMessage || "[REDACTED_PRIVATE]",
+          clientMessageId: requestKey, card: { kind: "PET_PROFILE_UPDATE_REQUEST", petId: pet.id, requestDigest: digest } as Prisma.InputJsonValue } });
+        await tx.agentMessage.create({ data: { sessionId: input.conversationId, role: "assistant", text: reply,
+          clientMessageId: responseKey, card: { kind: "PET_PROFILE_UPDATE_RESULT", mode: suggestion.mode,
+            ...(suggestion.fallbackReason ? { fallbackReason: suggestion.fallbackReason } : {}),
+            ...(draft ? { draft } : {}) } as Prisma.InputJsonValue } });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+        const concurrent = await replay();
+        if (concurrent) return concurrent;
+      }
+      throw error;
+    }
+    return { draft, reply, mode: suggestion.mode, ...(suggestion.fallbackReason ? { fallbackReason: suggestion.fallbackReason } : {}) };
+  }
+
+  /** The client supplies only a draft reference; its proposed fields are read from storage. */
+  async confirmPetProfileUpdate(input: { conversationId: string; draftId: string; revision: number }, actorId: string) {
+    return this.db.$transaction(async (tx) => {
+      const key = `pet-update-response:${input.draftId}`;
+      await tx.$queryRaw`SELECT "id" FROM "AgentMessage" WHERE "sessionId" = ${input.conversationId} AND "clientMessageId" = ${key} FOR UPDATE`;
+      const session = await tx.agentSession.findUnique({ where: { id: input.conversationId }, select: { ownerId: true } });
+      if (!session || session.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权确认该会话草稿");
+      const message = await tx.agentMessage.findUnique({ where: { sessionId_clientMessageId: { sessionId: input.conversationId, clientMessageId: key } } });
+      if (!message || message.role !== "assistant") throw new ConversationPersistenceError("NOT_FOUND", "档案修改草稿不存在");
+      const saved = record(message.card);
+      if (saved.kind !== "PET_PROFILE_UPDATE_RESULT" || !saved.draft) throw new ConversationPersistenceError("INVALID_INPUT", "没有可确认的档案修改");
+      const draft = petProfileUpdateDraftSchema.parse(saved.draft);
+      if (draft.draftId !== input.draftId || draft.revision !== input.revision) throw new ConversationPersistenceError("CONFLICT", "档案修改草稿版本已变化");
+      if (draft.confirmedAt) return { petId: draft.petId, confirmedAt: draft.confirmedAt, alreadyConfirmed: true };
+      const pet = await tx.pet.findFirst({ where: { id: draft.petId, ownerId: actorId } });
+      if (!pet) throw new ConversationPersistenceError("FORBIDDEN", "无权修改该宠物档案");
+      if (pet.updatedAt.toISOString() !== draft.baseUpdatedAt) throw new ConversationPersistenceError("CONFLICT", "宠物档案已变化，请重新生成修改草稿");
+      const { name, species, birthApprox, ...profileChanges } = draft.changes;
+      const updated = await tx.pet.updateMany({ where: { id: pet.id, ownerId: actorId, updatedAt: pet.updatedAt }, data: {
+        ...(name ? { name } : {}), ...(species ? { species } : {}), ...(birthApprox ? { birthApprox } : {}),
+        ...(Object.keys(profileChanges).length ? { profile: { ...record(pet.profile), ...profileChanges } as Prisma.InputJsonValue } : {}),
+      } });
+      if (updated.count !== 1) throw new ConversationPersistenceError("CONFLICT", "宠物档案已变化，请重新生成修改草稿");
+      const confirmedAt = new Date().toISOString();
+      const confirmed = petProfileUpdateCardSchema.parse({ kind: "PET_PROFILE_UPDATE", requiresConfirmation: true,
+        mode: draft.mode, data: { ...draft, confirmedAt } });
+      await tx.agentMessage.update({ where: { id: message.id }, data: { card: { ...saved, draft: confirmed.data } as Prisma.InputJsonValue } });
+      return { petId: pet.id, confirmedAt, alreadyConfirmed: false };
+    });
   }
 
   async readRequestForParsing(requestId: string, actorId: string) {
