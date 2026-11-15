@@ -110,7 +110,9 @@ export function checkB3Fixture(input: CareContractInput, draft: PersonalizedCare
   check("no-snacks", /不喂零食/.test(prohibitionText));
   check("every-requirement-has-owner-or-profile-source", [...draft.specialInstructions, ...(draft.prohibitions ?? [])].every((item) => item.sources.some((origin) => origin.kind === "request" || origin.kind === "pet_profile")));
   const codes = draft.conflicts.map((item) => item.code);
-  for (const code of ["PRICE_CONFLICT", "CANCELLATION_CONFLICT", "MISSING_VACCINATION_STATUS", "MISSING_WATER_TYPE", "MISSING_SUPPLIES_LOCATION", "MISSING_EMERGENCY_PLAN"]) check(`pending:${code}`, codes.includes(code));
+  for (const code of ["PRICE_CONFLICT", "CANCELLATION_CONFLICT", "MISSING_SUPPLIES_LOCATION", "MISSING_EMERGENCY_PLAN"]) check(`pending:${code}`, codes.includes(code));
+  // 疫苗情况、饮水类型选填：缺了不再是待双方确认的冲突，而是在协议里如实写“未知”
+  for (const code of ["MISSING_VACCINATION_STATUS", "MISSING_WATER_TYPE"]) check(`optional:${code}`, !codes.includes(code));
   check("no-fee-calculation-or-unilateral-terms", draft.pricing.budgetCents === 6000 && draft.pricing.offeredPriceCents === undefined && draft.cancellationTerms === undefined);
   check("30-minute-service-fits-window", draft.durationMinutes === 30 && !codes.includes("TIME_WINDOW_CONFLICT"));
   return checks;

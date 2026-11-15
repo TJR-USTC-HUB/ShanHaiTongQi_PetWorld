@@ -306,7 +306,10 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
   const detailLabels = { vaccinationStatus: "疫苗情况", waterType: "饮水类型", suppliesLocation: "用品位置", emergencyPlan: "应急方案（异常联系、授权与处置安排）" };
   for (const field of (Object.keys(detailLabels) as Array<keyof typeof detailLabels>).filter((key) => family === "VISIT" || key === "vaccinationStatus" || key === "emergencyPlan")) {
     const detail = input.careDetails?.[field];
-    if (!usable(detail?.value) || /未知|未提供|未补齐|待补|不详|未明确/.test(detail.value)) problem(`MISSING_${field.replace(/[A-Z]/g, (char) => `_${char}`).toUpperCase()}`, [field], `${detailLabels[field]}尚未补齐，请双方确认。`, detail ? [detail.source] : []);
+    const missing = !usable(detail?.value) || /未知|未提供|未补齐|待补|不详|未明确|不确定/.test(detail.value);
+    // 疫苗情况、饮水类型选填：没填就如实告诉宠托师“未知”，不挡住主人确认
+    if (missing && (field === "vaccinationStatus" || field === "waterType")) note(`detail-${field}`, `${detailLabels[field]}：未知（主人未提供，请现场留意）`, detail ? [detail.source] : [source("request", field, "未知", input.order.orderId)]);
+    else if (missing) problem(`MISSING_${field.replace(/[A-Z]/g, (char) => `_${char}`).toUpperCase()}`, [field], `${detailLabels[field]}尚未补齐，请双方确认。`, detail ? [detail.source] : []);
     else note(`detail-${field}`, `${detailLabels[field]}：${detail.value}`, [detail.source]);
   }
 

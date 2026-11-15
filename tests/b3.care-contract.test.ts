@@ -196,7 +196,11 @@ describe("B3 personalized contract acceptance", () => {
     expect(draft.pricing).toEqual({ budgetCents: 6000, state: "SIMULATED" });
     expect(draft.cancellationTerms).toBeUndefined();
     expect(draft.commercialTerms).toMatchObject({ ownerCancellationTerms: input.ownerCancellationTerms!.value, providerCancellationTerms: input.provider!.cancellationTerms, providerPricingTerms: input.provider!.pricingTerms });
-    expect(draft.conflicts.map((issue) => issue.code)).toEqual(expect.arrayContaining(["PRICE_CONFLICT", "CANCELLATION_CONFLICT", "MISSING_VACCINATION_STATUS", "MISSING_WATER_TYPE", "MISSING_SUPPLIES_LOCATION", "MISSING_EMERGENCY_PLAN"]));
+    expect(draft.conflicts.map((issue) => issue.code)).toEqual(expect.arrayContaining(["PRICE_CONFLICT", "CANCELLATION_CONFLICT", "MISSING_SUPPLIES_LOCATION", "MISSING_EMERGENCY_PLAN"]));
     expect(draft.conflicts.every((issue) => issue.question.startsWith("待双方确认："))).toBe(true);
+    // 疫苗情况、饮水类型选填：缺了不挡确认，协议里如实写“未知”
+    expect(draft.conflicts.map((issue) => issue.code)).not.toEqual(expect.arrayContaining(["MISSING_VACCINATION_STATUS"]));
+    expect(JSON.stringify(draft.specialInstructions)).toMatch(/疫苗情况：未知/);
+    expect(JSON.stringify(draft.specialInstructions)).toMatch(/饮水类型：未知/);
   });
 });
