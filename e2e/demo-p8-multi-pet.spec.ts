@@ -94,6 +94,12 @@ test("P8：一次发布“喂狗”，一份规划里分别规划两只狗，怕
     await owner.reload();
     await owner.evaluate(() => (window as unknown as { navigateTo: (page: string) => void }).navigateTo("publish"));
     await expect(owner.getByTestId("chat-progress-card")).toContainText("进度", { timeout: 30_000 });
+    // 点开进度卡：任务线按狗分组（第 1 只 · 斑点、第 2 只 · 黑色）
+    await owner.getByTestId("chat-progress-card").click();
+    const lineGroups = owner.locator("#main-content").getByTestId("task-group");
+    await expect(lineGroups).toHaveCount(2, { timeout: 30_000 });
+    await expect(lineGroups.nth(0)).toContainText("第 1 只 · 斑点");
+    await expect(lineGroups.nth(1)).toContainText("第 2 只 · 黑色");
     expect(new Set(accepted.tasks.filter((task) => task.code === "FEED").map((task) => task.id)).size).toBe(2);
   } finally {
     await context.close();
