@@ -54,6 +54,9 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     expect((await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } })).fulfillmentState).toBe("HUMAN_CONFIRMED");
     expect(await prisma.issueV13.count({ where: { taskId, status: { not: "RESOLVED" } } })).toBe(0);
     expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "OWNER_CONFIRMED_TASK" } })).toBe(1);
+    // 主人确认后服务方再提交/重新核验，不会把主人的确认覆盖回“证据不足/不一致”
+    await submitTaskData({ taskId, actorId: sitterId, amountG: 88, idempotencyKey: `${suffix}-data-again` });
+    expect((await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } })).fulfillmentState).toBe("HUMAN_CONFIRMED");
     await prisma.order.update({ where: { id: orderId }, data: { status: "SUBMITTED" } });
     const report = await draftFulfillmentReport(orderId, ownerId);
     const item = (report.snapshot as { items: Array<{ taskId: string; fulfillmentState: string }> }).items.find((entry) => entry.taskId === taskId);

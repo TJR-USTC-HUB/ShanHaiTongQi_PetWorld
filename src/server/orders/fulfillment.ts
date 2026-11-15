@@ -352,6 +352,13 @@ export async function verifyTask(taskId: string, actorId: string, db: Db = defau
   const task = await db.taskV13.findUnique({ where: { id: taskId }, include: { visit: true, evidences: { orderBy: { createdAt: "asc" } } } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
   await providerVisit(task.visitId, actorId, db);
+  // 主人已确认这项（以主人为准）：之后只有新上传了照片才重新核验，否则保留主人的确认，不被重新核验覆盖
+  if (task.fulfillmentState === "HUMAN_CONFIRMED") {
+    const confirmedAt = await db.orderEventV13.findFirst({ where: { orderId: task.orderId, eventType: "OWNER_CONFIRMED_TASK", payload: { path: ["taskId"], equals: task.id } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const newer = confirmedAt ? task.evidences.some((item) => item.createdAt > confirmedAt.createdAt) : true;
+    const latestKept = await db.verificationV13.findFirst({ where: { taskId: task.id }, orderBy: { version: "desc" } });
+    if (!newer && latestKept) return latestKept;
+  }
   const required = Array.isArray(task.requiredEvidence) ? task.requiredEvidence.filter((item): item is string => typeof item === "string") : [];
   const roles = new Set(task.evidences.map((evidence) => evidence.evidenceRole));
   const missing = required.filter((role) => !roles.has(role));
@@ -449,7 +456,6 @@ export async function ownerConfirmTask(input: { taskId: string; ownerId: string;
   const note = input.note?.trim().slice(0, 200) || undefined;
   if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
   if (task.fulfillmentState === "HUMAN_CONFIRMED") return task;
-  if (!task.submittedAt && task.status !== "SUBMITTED") throw new OrderError("CONFLICT", "服务方还没有提交这项任务，暂时不能确认");
   if (task.fulfillmentState === "EVIDENCE_SUPPORTED" || task.fulfillmentState === "SELF_REPORTED") {
     const open = await db.issueV13.count({ where: { taskId: task.id, status: { not: "RESOLVED" } } });
     if (!open) throw new OrderError("CONFLICT", "这项任务核验已通过，无需再确认");
