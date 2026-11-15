@@ -74,7 +74,7 @@
     const canResubmit = !app || app.status === 'rejected' || app.status === 'needs_more_info';
     const status = app ? (statusText[app.status] || app.status) : '尚未提交资料';
     if (!canResubmit) return `${notice()}<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">宠托师资料</h1><p class="text-xs text-[#9A8578]">${esc(status)} · 第 ${esc(app.version)} 版</p></header>${sticker(status, app.reviewReason || (app.status === 'approved' ? '审核通过后，可在任务页查看匹配订单。' : '已提交，等待管理员逐项人工核对。'))}<button onclick="PetWorldSitter.retry()" class="w-full py-2.5 rounded-xl border-2 border-dashed border-[#8FBEDF] text-[#5C87A8] bg-[#FFFDF9] font-hand text-sm">刷新审核状态</button></div>`;
-    return `${notice()}<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">完善宠托师资料</h1><p class="text-xs text-[#9A8578]">${esc(status)} · 提交后由人工审核</p></header>${app && app.reviewReason ? sticker('请按意见补充', app.reviewReason) : ''}<div class="role-card p-4 relative space-y-2.5"><p class="font-hand text-base text-[#3B2B21]">服务资料</p><p class="text-[11px] text-[#5A4638]">账号昵称：${esc(state.overview.user.displayName)} · 可提供三类服务：上门喂养照护、洗护美容、遛狗（暂不含寄养）</p><label class="block text-[11px] font-bold">服务区域（可填区、市、省或国家，用顿号分隔；填“全国”“全球”表示不限）<input id="sitter-districts" list="sitter-area-list" class="field mt-1" value="${esc(districtsText)}" placeholder="例如 海淀区、上海市、日本"><datalist id="sitter-area-list">${window.PetWorldDistricts.areaSuggestions().map((name) => '<option value="' + esc(name) + '">').join('')}</datalist></label><label class="block text-[11px] font-bold">适用宠物（用顿号分隔）<input id="sitter-species" class="field mt-1" value="${esc(speciesText)}" placeholder="例如 猫、狗、鸟、鱼"></label><label class="block text-[11px] font-bold">出发点<button type="button" onclick="PetWorldSitter.getOrigin()" class="pw-btn pw-btn-blue pw-btn-sm ml-2">获取当前定位</button>${demoOn() ? '<button type="button" onclick="PetWorldSitter.useDemoOrigin()" class="pw-btn pw-btn-ghost pw-btn-sm ml-2" data-testid="demo-origin">使用演示出发点</button>' : ''}<select id="sitter-origin" class="field mt-1"><option value="current">当前位置（请先获取定位）</option></select></label><p class="text-[10px] text-[#9A8578]">${state.location ? '当前位置已获取，仅用于服务半径匹配。' : '提交资料前请获取真实出发点；定位只用于服务范围匹配。'}</p>${state.originNote ? `<p class="text-[11px] text-[#B5442E] leading-relaxed" data-testid="origin-note">${esc(state.originNote)}</p>` : ''}<label class="block text-[11px] font-bold">服务半径（公里）<input id="sitter-radius" type="number" min="0.5" max="20" step="0.5" class="field mt-1" value="${esc(app && app.serviceRadiusM ? app.serviceRadiusM / 1000 : '')}" placeholder="例如 5"></label><div class="grid grid-cols-3 gap-1.5">${[0, 1, 2].map((i) => `<label class="text-[10px] font-bold">${['3 公里内', '5 公里内', '9 公里内'][i]}（元）<input id="sitter-tier-${i}" type="number" min="0" step="0.01" class="field mt-1" value="${esc(tier(i))}" placeholder="填写报价"></label>`).join('')}</div><label class="block text-[11px] font-bold">服务经验<textarea id="sitter-bio" class="field mt-1" rows="3" maxlength="2000" placeholder="说说上门照护经验">${esc(app && app.bio || '')}</textarea></label><div class="border border-dashed border-[#8FBEDF]/65 rounded-xl px-3 py-2"><p class="text-[11px] font-bold">健康体检报告</p><input id="sitter-report-file" type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="PetWorldSitter.uploadReport(this)"><button type="button" onclick="document.getElementById('sitter-report-file').click()" class="pw-btn pw-btn-blue">选择并上传 JPG、PNG 或 PDF</button><p id="sitter-report-status" class="text-[10px] text-[#9A8578]">${esc(state.reportName || (state.reportId ? '报告已上传' : '尚未上传'))}</p><div class="grid grid-cols-2 gap-2 mt-2"><label class="text-[10px]">出具日期<input id="sitter-report-issued" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportIssuedAt))}"></label><label class="text-[10px]">到期日期<input id="sitter-report-expires" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportExpiresAt))}"></label></div></div><button onclick="PetWorldSitter.submitApplication()" ${state.busy ? 'disabled' : ''} class="coral-sticker-btn w-full py-2.5 rounded-xl font-hand text-base">${state.busy ? '正在提交' : '提交人工审核'}</button><p class="text-[10px] text-[#9A8578] text-center">提交后状态为待审核；只有管理员通过后才能接单。</p></div></div>`;
+    return `${notice()}<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl text-[#3B2B21]">完善宠托师资料</h1><p class="text-xs text-[#9A8578]">${esc(status)} · 提交后由人工审核</p></header>${app && app.reviewReason ? sticker('请按意见补充', app.reviewReason) : ''}<div class="role-card p-4 relative space-y-2.5"><p class="font-hand text-base text-[#3B2B21]">服务资料</p><p class="text-[11px] text-[#5A4638]">账号昵称：${esc(state.overview.user.displayName)} · 可提供三类服务：上门喂养照护、洗护美容、遛狗（暂不含寄养）</p><label class="block text-[11px] font-bold">服务区域（可填区、市、省或国家，用顿号分隔；填“全国”“全球”表示不限）<input id="sitter-districts" list="sitter-area-list" class="field mt-1" value="${esc(districtsText)}" placeholder="例如 海淀区、上海市、日本"><datalist id="sitter-area-list">${window.PetWorldDistricts.areaSuggestions().map((name) => '<option value="' + esc(name) + '">').join('')}</datalist></label><label class="block text-[11px] font-bold">适用宠物（用顿号分隔）<input id="sitter-species" class="field mt-1" value="${esc(speciesText)}" placeholder="例如 猫、狗、鸟、鱼"></label><label class="block text-[11px] font-bold">出发点<button type="button" onclick="PetWorldSitter.getOrigin()" class="pw-btn pw-btn-blue pw-btn-sm ml-2">获取当前定位</button>${demoOn() ? '<button type="button" onclick="PetWorldSitter.useDemoOrigin()" class="pw-btn pw-btn-ghost pw-btn-sm ml-2" data-testid="demo-origin">使用演示出发点</button>' : ''}<select id="sitter-origin" class="field mt-1"><option value="current">${esc(originLabel())}</option></select></label>${originResult()}${state.originNote ? `<p class="text-[11px] text-[#B5442E] leading-relaxed" data-testid="origin-note">${esc(state.originNote)}</p>` : ''}<label class="block text-[11px] font-bold">服务半径（公里）<input id="sitter-radius" type="number" min="0.5" max="20" step="0.5" class="field mt-1" value="${esc(app && app.serviceRadiusM ? app.serviceRadiusM / 1000 : '')}" placeholder="例如 5"></label><div class="grid grid-cols-3 gap-1.5">${[0, 1, 2].map((i) => `<label class="text-[10px] font-bold">${['3 公里内', '5 公里内', '9 公里内'][i]}（元）<input id="sitter-tier-${i}" type="number" min="0" step="0.01" class="field mt-1" value="${esc(tier(i))}" placeholder="填写报价"></label>`).join('')}</div><label class="block text-[11px] font-bold">服务经验<textarea id="sitter-bio" class="field mt-1" rows="3" maxlength="2000" placeholder="说说上门照护经验">${esc(app && app.bio || '')}</textarea></label><div class="border border-dashed border-[#8FBEDF]/65 rounded-xl px-3 py-2"><p class="text-[11px] font-bold">健康体检报告</p><input id="sitter-report-file" type="file" accept="image/jpeg,image/png,application/pdf" class="hidden" onchange="PetWorldSitter.uploadReport(this)"><button type="button" onclick="document.getElementById('sitter-report-file').click()" class="pw-btn pw-btn-blue">选择并上传 JPG、PNG 或 PDF</button><p id="sitter-report-status" class="text-[10px] text-[#9A8578]">${esc(state.reportName || (state.reportId ? '报告已上传' : '尚未上传'))}</p><div class="grid grid-cols-2 gap-2 mt-2"><label class="text-[10px]">出具日期<input id="sitter-report-issued" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportIssuedAt))}"></label><label class="text-[10px]">到期日期<input id="sitter-report-expires" type="date" class="field mt-1" value="${esc(reportDate(app && app.healthReportExpiresAt))}"></label></div></div><button onclick="PetWorldSitter.submitApplication()" ${state.busy ? 'disabled' : ''} class="coral-sticker-btn w-full py-2.5 rounded-xl font-hand text-base">${state.busy ? '正在提交' : '提交人工审核'}</button><p class="text-[10px] text-[#9A8578] text-center">提交后状态为待审核；只有管理员通过后才能接单。</p></div></div>`;
   }
   function orderCard(row) {
     return `<button onclick="PetWorldSitter.openOrder('${esc(row.id)}')" class="scrap-card p-3.5 w-full text-left active:scale-[0.99] transition-transform"><div class="flex items-start justify-between gap-2"><div><h3 class="font-hand text-base text-[#3B2B21]">上门照护 · ${esc(row.pet && row.pet.name || '宠物')}</h3><p class="text-[10.5px] text-[#9A8578] mt-1">${esc(date(row.updatedAt))} · ${esc(row.district || '区域待确认')} · ${esc(statusText[row.status] || row.status)}</p></div><span class="font-hand text-base text-[#E8674A]">${esc(money(row.priceCents))}</span></div></button>`;
@@ -254,19 +254,45 @@
       { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 },
     ));
   }
+  const placeName = place => place ? [place.province, place.city && place.city !== place.province ? place.city : '', place.district].filter(Boolean).join(' ') || place.country : '';
+  /** 出发点下拉里显示真实坐标和精度，而不是一直写“请先获取定位”。 */
+  function originLabel() {
+    const loc = state.location;
+    if (!loc) return '当前位置（请先获取定位）';
+    return `${state.originDemo ? '演示出发点' : '当前位置'}：北纬 ${loc.latitude.toFixed(4)}°，东经 ${loc.longitude.toFixed(4)}°${Number.isFinite(loc.accuracyM) ? `（精度约 ±${Math.round(loc.accuracyM)} 米）` : ''}`;
+  }
+  /** 定位结果区：成功与否、定位到哪个地区、服务区域是否已按定位更新。 */
+  function originResult() {
+    if (!state.location) return '<p class="text-[10px] text-[#9A8578]">提交资料前请获取真实出发点；定位只用于服务范围匹配。</p>';
+    const place = state.originPlace;
+    const coarse = place && place.precision === 'COUNTRY';
+    const where = place ? (coarse ? `大致在${place.country}（只能粗略定位到国家，请手动确认服务区域）` : `${placeName(place)}附近（距所在${place.district ? '区' : '城市'}中心约 ${place.distanceKm.toFixed(1)} 公里）`) : '暂时没匹配到所在地区，请手动确认服务区域';
+    const filled = state.originFilled ? `，已把“${esc(state.originFilled)}”加入上面的服务区域（可修改）` : '，上面的服务区域已包含这个地区';
+    return `<p class="text-[11px] leading-relaxed ${coarse || !place ? 'text-[#B5442E]' : 'text-[#3F6B37]'}" data-testid="origin-result">✓ 定位成功：${esc(where)}${place && !coarse ? filled : ''}。仅用于服务范围匹配。</p>`;
+  }
+  /** 拿到定位后：反查所在地区，并把它补进“服务区域”输入框（没有时才加，不覆盖已填的其他区域），让人一眼看出定位是否可信。 */
+  function applyLocation(demo) {
+    const loc = state.location, D = window.PetWorldDistricts;
+    const place = D && D.loaded && typeof D.nearest === 'function' ? D.nearest(loc.latitude, loc.longitude) : null;
+    state.originDemo = Boolean(demo); state.originPlace = place; state.originFilled = '';
+    const name = place ? (place.district || place.city || place.country) : '';
+    const input = document.getElementById('sitter-districts');
+    if (input && name && place.precision !== 'COUNTRY') {
+      const list = input.value.split(/[、,，\s]+/).filter(Boolean);
+      if (!list.includes(name) && !list.some(item => /^(全国|全球)$/.test(item))) { list.unshift(name); input.value = list.join('、'); state.originFilled = name; }
+    }
+    state.originNote = '';
+    rerender();
+  }
   async function getOrigin() {
     try {
       state.location = await location();
-      const option = document.querySelector('#sitter-origin option[value="current"]');
-      if (option) option.disabled = false;
-      const select = document.getElementById('sitter-origin');
-      if (select) select.value = 'current';
-      state.originNote = '';
-      toast('当前位置已获取');
+      applyLocation(false);
+      toast(state.originPlace ? `定位成功：${placeName(state.originPlace)}` : '当前位置已获取');
     } catch (error) { state.originNote = error.message; rerender(); }
   }
   /** 演示：定位不可用时用海淀区中心作为出发点（只在 DEMO_MODE 出现）。 */
-  function useDemoOrigin() { state.location = { latitude: 39.983, longitude: 116.307, accuracyM: 50 }; state.originNote = ''; toast('已使用演示出发点（海淀区中心）'); rerender(); }
+  function useDemoOrigin() { state.location = { latitude: 39.983, longitude: 116.307, accuracyM: 50 }; applyLocation(true); toast('已使用演示出发点（海淀区中心）'); }
   async function uploadReport(input) {
     const file = input.files && input.files[0];
     if (!file) return;
