@@ -98,6 +98,6 @@ describe("B1 OpenAI-compatible LLM adapter", () => {
     const adapter = createLlmAdapter({ env: { LLM_PROVIDER: "qwen", DASHSCOPE_API_KEY: syntheticSecret }, fetch: fetcher });
     await expect(adapter.complete({ messages: [{ role: "user", content: [{ type: "image_url", image_url: { url: "https://example.invalid/image.png" } }] }] })).rejects.toMatchObject({ code: "LLM_IMAGE_UNSUPPORTED" });
     expect(fetcher).not.toHaveBeenCalled();
-    expect(createLlmAdapter({ env: { OPENDEV_API_KEY: syntheticSecret }, purpose: "vision" })).toMatchObject({ provider: "opendev", model: "gpt-6-astra", supportsImages: true });
+    expect(createLlmAdapter({ env: { OPENDEV_API_KEY: syntheticSecret }, purpose: "vision" })).toMatchObject({ provider: "opendev", model: "qwen3-vl-plus", supportsImages: true });
   });
 });

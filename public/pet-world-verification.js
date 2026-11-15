@@ -58,12 +58,20 @@
 
   const toneClass = { ok: 'text-[#4F7F4A]', warn: 'text-[#B5442E]', unknown: 'text-[#8A5A17]', off: 'text-[#9A8578]', note: 'text-[#5C87A8]' };
   /** 一次核验的展示块；esc 由调用方传入（各自页面已有的转义函数）。 */
+  /** 核验说明里偶尔带着模型/工具的内部字样（工具名、字段名、任务编号）：不展示，换成人话。 */
+  const INTERNAL = /get_[a-z_]+|requiredRoles|missingRoles|objectiveFindings|taskId\s*[=:]|\bcmw[a-z0-9]{12,}|check_history|WAITING_RESUBMISSION|MISSING_EVIDENCE|[A-Z]{3,}_[A-Z_]{3,}/;
+  function reasonLine(verification, esc) {
+    const reason = verification.reason;
+    if (!reason) return '';
+    if (INTERNAL.test(reason)) return verification.fulfillmentState === 'INSUFFICIENT' ? '<p class="text-sm text-[#5A4638]">还没有收到该任务所需的照片或记录。</p>' : '';
+    return `<p class="text-sm text-[#5A4638]">${esc(reason)}</p>`;
+  }
   function html(verification, esc) {
     if (!verification) return '';
     const items = findings(verification).filter(item => item.tone !== 'ok' || item.kind === 'time');
     const state = stateText[verification.fulfillmentState] || verification.fulfillmentState || '';
     const rows = items.map(item => `<p class="text-sm leading-snug ${toneClass[item.tone] || ''}" data-finding="${esc(item.kind)}">${esc(item.icon)} ${esc(item.title)}${item.detail && item.tone !== 'warn' && item.kind !== 'time' ? `<span class="block text-[#9A8578]">${esc(item.detail)}</span>` : ''}</p>`).join('');
-    return `<div class="mt-1.5 rounded-lg bg-[#FFF7EC] border border-dashed border-[#9A8578]/40 px-2 py-1.5 space-y-1" data-verification><p class="text-sm font-bold text-[#3B2B21]">核验：${esc(state)}</p>${verification.reason ? `<p class="text-sm text-[#5A4638]">${esc(verification.reason)}</p>` : ''}${rows}</div>`;
+    return `<div class="mt-1.5 rounded-lg bg-[#FFF7EC] border border-dashed border-[#9A8578]/40 px-2 py-1.5 space-y-1" data-verification><p class="text-sm font-bold text-[#3B2B21]">核验：${esc(state)}</p>${reasonLine(verification, esc)}${rows}</div>`;
   }
 
   function gapText(ms) {
@@ -93,5 +101,10 @@
     const src = `/api/evidences/${encodeURIComponent(evidence.id)}/preview`;
     return `<a href="${src}" target="_blank" rel="noreferrer" class="inline-flex flex-col items-center mr-2 mt-1"><img src="${src}" alt="${esc(roleLabel || '证据照片')}" loading="lazy" class="w-16 h-16 object-cover rounded-md border border-[#9A8578]/40 bg-[#F1E6D9]"><span class="text-[15px] text-[#9A8578] max-w-[92px] text-center leading-tight">${esc(sourceLabel(evidence.sourceState))}${evidence.duplicateFlag ? ' · 重复文件' : ''}<br>${esc(timeLabel(evidence))}</span></a>`;
   }
-  return { findingView, findings, html, sourceLabel, thumb, stateText, timeLabel, beforeAfterGap, gapText };
+  /** 选展示哪条核验：按版本号取最新；最新一条只是“等待提交”（Agent 的占位记录）而前面有更具体的结论时，展示更具体的那条。 */
+  function latest(list) {
+    const sorted = (Array.isArray(list) ? list : []).slice().sort((a, b) => (b.version || 0) - (a.version || 0));
+    return sorted.find(item => item.fulfillmentState !== 'SELF_REPORTED') || sorted[0];
+  }
+  return { findingView, findings, html, latest, sourceLabel, thumb, stateText, timeLabel, beforeAfterGap, gapText };
 });

@@ -33,6 +33,11 @@ describe("核验记录的展示（手机端共用脚本）", () => {
     expect(V.findingView("MODEL_MODE:RULE").title).toBe("文字理解：规则");
     expect(V.findingView("观察文字中的投喂量与协议 40g 不一致").title).toBe("观察文字中的投喂量与协议 40g 不一致");
   });
+  it("核验说明里的工具名、字段名、任务编号不展示，换成人话", () => {
+    const leaked = V.html({ version: 1, fulfillmentState: "INSUFFICIENT", reason: "FEED 任务提交 SINGLE 照片 (requiredRoles:[SINGLE], missingRoles:[SINGLE]) get_submission(taskId=cmwidx17w03n340rgdz8er04)", ruleFindings: [] }, esc);
+    expect(leaked).not.toContain("get_submission"); expect(leaked).not.toContain("requiredRoles"); expect(leaked).toContain("还没有收到该任务所需的照片或记录");
+    expect(V.html({ version: 2, fulfillmentState: "INSUFFICIENT", reason: "照片里没有识别到食物，按空碗处理", ruleFindings: [] }, esc)).toContain("照片里没有识别到食物，按空碗处理");
+  });
   it("展示块转义内容；来源标签区分站内相机与补充上传", () => {
     const html = V.html({ version: 2, fulfillmentState: "INSUFFICIENT", reason: "<b>缺</b>", ruleFindings: ["VISION_IRRELEVANT:猫碗（m；<script>）"] }, esc);
     expect(html).toContain("核验：证据不足，需要补充"); expect(html).not.toContain("<script>"); expect(html).not.toContain("<b>缺</b>");

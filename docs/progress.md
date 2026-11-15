@@ -1,3 +1,12 @@
+## 2026-11-15  宠托师端演示视频（AI 核验）：视觉模型换成 OpenDev 的 Qwen；空碗识别出问题，满碗审核通过  [完成]
+- 做了什么：（1）**视频二额度用完的原因**：库里“今日”调用数（按 UTC 日算）已到上限 2000，视觉调用被拦成 `MODEL_DAILY_LIMIT`，核验退回“只核对数量”；每日上限调到 6000（订单上限此前已调到 100）。DeepSeek 的文本接口不支持图片输入，识图必须走支持图片的模型。（2）**换成 OpenDev 里的 Qwen 视觉模型**：列出网关的可用模型，对空碗/满碗两张图各测多次——`qwen3-omni-flash` 16/16、`qwen3-vl-plus` 16/16 全对，`qwen-vl-max/plus`、`qwen3-vl-flash` 在该网关 404/过载；选**主模型 `qwen3-vl-plus`（专用视觉模型）+ 备用 `qwen3-omni-flash`**（主模型过载/超时/格式不对时第二次自动换备用，保证核验能正常反馈）。网关额度：账单接口显示上限 $500，已用约 13949（按分计约 $139），余量充足。（3）**Qwen 兼容修复**：OpenDev 网关对该模型开 `response_format` 会在 JSON 后多吐 ``` 破坏格式——provider 增加 `"response_format": false`；视觉解析改为容错（去掉 ``` 围栏、取第一个 { 到最后一个 }）。（4）**界面**：核验说明里偶尔漏出的工具名/字段名/任务编号（如 get_submission、requiredRoles）不再展示；同一任务有多条核验时展示最新且最具体的一条（不再展示 Agent 的“等待提交”占位）；宠托师详情页去掉“证据 SINGLE/BEFORE、AFTER”内部代码。（5）**视频**：`scripts/demo-video-sitter.ts` 约 20 秒——上传结果（空碗）→ 识别问题（红框框出 AI 提醒：照片里没有识别到食物，按空碗处理：尚未喂食，以及补正要求）→ 请求补正（重新拍满碗）→ AI 通过（识别到食物，核验通过）→ 订单完成；顶部三段标题。剪辑改用“每个片段一种颜色”的角落标记（按颜色在视频里找片段，不依赖时间）。`scripts/demo-video-combine.ts` 可拼接主人端和宠托师端；`docs/demo-assets/` 放两张演示照片。
+- 验收结果：`pnpm check:changed --e2e=mobile-sitter-evidence,mobile-camera-time`：类型检查、lint 通过；单测 37 文件/306 通过（新增 Qwen JSON 解析、主模型 429 切备用模型、核验文本不漏内部字样）；e2e 2 通过；视频逐帧缩略图和红框截图人工查看：空碗被识别并指出问题、满碗通过。
+- 改动：`config/llm.json`、`config/llm-pricing.json`、`src/server/ai/{llm,vision}.ts`、`public/pet-world-{verification,sitter,owner}.js`、`scripts/demo-video-{p8,sitter,combine}.ts`、`tests/*`、`docs/demo-assets/*`、`experiments/p8-demo/p8-sitter-20s.mp4`。
+- 契约变更：`config/llm.json` 视觉用途新增 `fallback_model`，opendev provider 新增 `response_format:false`。
+- 遗留问题：第三条“全流程概览（5 个阶段各 4 秒）”脚本还没做完（已放在草稿里，未提交）；每日额度按 UTC 日计算，北京时间 8 点前后会重置；建单规划等 Agent 调用很费额度，需继续压缩。
+- 需要决定：无。
+- commit：见 git log。
+
 ## 2026-11-15  AI 用量与投入产出总结文档（每单 3 元，服务器和人工忽略不计）  [完成]
 - 做了什么：新增 `scripts/usage-summary.ts`，从数据库生成 `docs/AI用量与投入产出总结.md`：口径（只算 token 估算成本，服务器和人工审核忽略不计，每单收入假设 3 元）、token 统计（今日/累计/近 7 日/按模型/按功能）、按订单成本、投入产出比（3 元 ÷ 平均每单成本）、保本线和结论提醒。后端服务（3000 端口生产构建）与隧道保持运行，后台页面 `/admin/usage` 可直接截图。
 - 验收结果：脚本跑通并生成文档；数字与后台页面同源（同一个 `getAiUsageReport`）；类型检查无输出。文档数字为生成时刻的快照，之后后台页面会继续变化。

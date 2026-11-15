@@ -1,6 +1,6 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, renameSync } from "node:fs";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 /**
@@ -34,15 +34,31 @@ async function banner(page: Page, stage: number) {
   }, { stage, names: STAGES });
 }
 
-/** 同步标记：左上角闪一个品红小方块（0.5 秒）。剪辑时在视频里找它来定位阶段，不依赖墙钟时间（录像时间轴会和墙钟有偏差）。 */
-async function flash(page: Page) {
-  await page.evaluate(() => {
-    const el = document.createElement("div");
-    el.style.cssText = "position:fixed;left:0;top:0;width:16px;height:16px;background:#ff00ff;z-index:2147483647;pointer-events:none";
-    document.body.appendChild(el);
-    setTimeout(() => el.remove(), 500);
-  });
-  await sleep(650);
+const MARKER_COLORS: Array<[number, number, number]> = [[255, 0, 255], [0, 255, 255], [255, 255, 0], [0, 255, 0], [255, 128, 0], [160, 0, 255], [255, 0, 100], [0, 160, 255]];
+/** 同步标记：左上角 8×8 像素的持久色块。第 k 个片段用第 k 种颜色，片段之间用蓝色；剪辑时在视频里按颜色找每个片段（不依赖墙钟时间，视频时间轴和实际时间会有偏差），并裁掉左/上 8 像素。 */
+async function setMarker(page: Page, index: number) {
+  await page.evaluate((color) => {
+    let el = document.getElementById("demo-marker");
+    if (!el) { el = document.createElement("div"); el.id = "demo-marker"; el.style.cssText = "position:fixed;left:0;top:0;width:8px;height:8px;z-index:2147483647;pointer-events:none"; document.body.appendChild(el); }
+    el.style.background = color;
+  }, index < 0 ? "rgb(0,0,255)" : `rgb(${MARKER_COLORS[index % MARKER_COLORS.length].join(",")})`);
+  await sleep(450);
+}
+/** 从原始录像里找每种颜色最长的连续区间 = 对应的片段 */
+function findSegments(rawFile: string): Array<{ start: number; end: number }> {
+  const probe = spawnSync("ffmpeg", ["-v", "error", "-i", rawFile, "-vf", "crop=6:6:1:1,scale=1:1,fps=20", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 64 * 1024 * 1024 });
+  const data = probe.stdout;
+  const best: Array<{ start: number; end: number }> = MARKER_COLORS.map(() => ({ start: 0, end: -1 }));
+  let current: { index: number; start: number; end: number } | null = null;
+  const flush = () => { if (current && current.end - current.start > best[current.index].end - best[current.index].start) best[current.index] = { start: current.start, end: current.end }; current = null; };
+  for (let offset = 0; offset + 2 < data.length; offset += 3) {
+    const time = offset / 3 / 20; let found = -1;
+    MARKER_COLORS.forEach((color, index) => { const distance = Math.hypot(data[offset] - color[0], data[offset + 1] - color[1], data[offset + 2] - color[2]); if (distance < 90 && (found < 0 || distance < Math.hypot(data[offset] - MARKER_COLORS[found][0], data[offset + 1] - MARKER_COLORS[found][1], data[offset + 2] - MARKER_COLORS[found][2]))) found = index; });
+    if (found >= 0 && current && current.index === found) current.end = time;
+    else { flush(); if (found >= 0) current = { index: found, start: time, end: time }; }
+  }
+  flush();
+  return best.filter((run) => run.end - run.start >= 0.4);
 }
 
 type Frame = { target: Locator; caption: string };
@@ -106,12 +122,14 @@ async function main() {
   const page = await context.newPage();
   const t0 = Date.now();
   const marks: Record<string, number> = {};
-  const mark = async (name: string) => { marks[name] = (Date.now() - t0) / 1000; await flash(page); };
+  let markIndex = -1;
+  const mark = async (name: string) => { marks[name] = (Date.now() - t0) / 1000; if (/Start$/.test(name) || name === "typeStart") { markIndex += 1; await setMarker(page, markIndex); } else await setMarker(page, -1); };
   const main = page.locator("#main-content");
   try {
     // —— 准备：登录、进入发需求页（不进成片）——
     await page.goto(`${BASE}/login`);
-    await page.getByLabel("手机号", { exact: true }).fill(`136${String(Date.now()).slice(-8)}`);
+    const ownerPhone = `136${String(Date.now()).slice(-8)}`;
+    await page.getByLabel("手机号", { exact: true }).fill(ownerPhone);
     await page.getByLabel("验证码", { exact: true }).fill("246810");
     await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
     await page.waitForURL((url) => !/\/login/.test(url.pathname), { timeout: 30_000 });
@@ -174,6 +192,31 @@ async function main() {
     await pick(/肠胃敏感：不换粮/, "年糕：肠胃敏感不换粮 · 怕生保持距离");
     await mark("planEnd");
     await sleep(600);
+
+    // —— 续接：补资料、选全能宠托师、确认方案（完整录像里有，成片里剪掉），并记下订单号供宠托师视频续接 ——
+    console.log("▶ 续接：补资料、选服务方、确认方案");
+    const form = page.locator("#owner-details-form");
+    await form.scrollIntoViewIfNeeded(); await sleep(600);
+    for (const name of ["suppliesLocation", "foodBrand", "emergencyPlan"]) {
+      const chip = page.getByTestId(`chips-${name}`).getByRole("button").first();
+      if (await chip.count()) { await chip.scrollIntoViewIfNeeded(); await chip.click(); await sleep(500); }
+    }
+    const terms = form.locator('select[name="cancellationTerms"]');
+    if (await terms.count()) { await terms.selectOption({ index: 1 }); await sleep(500); }
+    await form.getByRole("button", { name: "保存资料并生成新方案" }).click(); await sleep(6000);
+    const sitterCard = page.locator(".sitter-card").filter({ hasText: "山野" }).getByTestId("sitter-select");
+    await sitterCard.first().scrollIntoViewIfNeeded(); await sitterCard.first().click(); await sleep(4500);
+    const boxes = page.locator("#owner-confirm input[type=checkbox]");
+    for (let index = 0; index < await boxes.count(); index += 1) { await boxes.nth(index).scrollIntoViewIfNeeded(); await boxes.nth(index).check().catch(() => undefined); await sleep(400); }
+    const confirm = page.getByRole("button", { name: "确认报价与照护方案" });
+    await confirm.scrollIntoViewIfNeeded();
+    if (!(await confirm.isEnabled())) throw new Error("确认方案按钮仍不可点，订单无法续接");
+    await confirm.click(); await sleep(3500);
+    const orderId = await page.evaluate(async () => { const response = await fetch("/api/orders"); const body = await response.json(); return (body.data?.orders ?? [])[0]?.id as string | undefined; });
+    if (!orderId) throw new Error("没有取到订单号");
+    writeFileSync(path.join(OUT, "last-order.json"), JSON.stringify({ orderId, ownerPhone, createdAt: new Date().toISOString() }));
+    console.log(`  已确认，订单 ${orderId}（已记到 last-order.json）`);
+    await sleep(1500);
   } finally {
     const video = page.video();
     await context.close(); await browser.close();
@@ -183,23 +226,15 @@ async function main() {
     renameSync(raw, rawTarget);
     console.log(`原始录像：${rawTarget}`);
     // —— 剪辑：在视频里找品红标记（按出现顺序：typeStart、sent、cardsStart、cardsEnd、planStart、planEnd）——
-    const probe = spawnSync("ffmpeg", ["-v", "error", "-i", rawTarget, "-vf", "crop=10:10:2:2,scale=1:1,fps=20", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], { maxBuffer: 64 * 1024 * 1024 });
-    const data = probe.stdout; const runs: Array<{ start: number; end: number }> = [];
-    let current: { start: number; end: number } | null = null;
-    for (let index = 0; index + 2 < data.length; index += 3) {
-      const magenta = data[index] > 200 && data[index + 1] < 70 && data[index + 2] > 200; const time = index / 3 / 20;
-      if (magenta) { if (!current) current = { start: time, end: time }; else current.end = time; }
-      else if (current) { if (current.end - current.start >= 0.2) runs.push(current); current = null; }
-    }
-    if (current && current.end - current.start >= 0.2) runs.push(current);
-    console.log(`找到同步标记 ${runs.length} 个：${runs.map((run) => `${run.start.toFixed(1)}-${run.end.toFixed(1)}`).join(" ")}`);
-    if (runs.length < 6) { console.log("同步标记不足 6 个，无法剪辑（保留原始录像）"); return; }
-    const typing = { s: runs[0].end + 0.1, e: runs[1].start - 0.05, speed: 2.5 };
-    const profile = { s: runs[2].end + 0.1, e: runs[3].start - 0.05, speed: 1 };
-    const plan = { s: runs[4].end + 0.1, e: runs[5].start - 0.05, speed: 1 };
+    const segments = findSegments(rawTarget);
+    console.log(`找到 ${segments.length} 个片段：${segments.map((run) => `${run.start.toFixed(1)}-${run.end.toFixed(1)}`).join(" ")}`);
+    if (segments.length < 3) { console.log("同步片段不足 3 个，无法剪辑（保留原始录像）"); return; }
+    const typing = { s: segments[0].start + 0.05, e: segments[0].end - 0.05, speed: 2.5 };
+    const profile = { s: segments[1].start + 0.05, e: segments[1].end - 0.05, speed: 1 };
+    const plan = { s: segments[2].start + 0.05, e: segments[2].end - 0.05, speed: 1 };
     const parts = [typing, profile, plan];
     const filter = parts.map((part, index) => `[0:v]trim=start=${part.s.toFixed(2)}:end=${part.e.toFixed(2)},setpts=(PTS-STARTPTS)/${part.speed}[v${index}]`).join(";")
-      + `;${parts.map((_, index) => `[v${index}]`).join("")}concat=n=${parts.length}:v=1:a=0,scale=540:-2:flags=lanczos,fps=30[out]`;
+      + `;${parts.map((_, index) => `[v${index}]`).join("")}concat=n=${parts.length}:v=1:a=0,crop=iw-8:ih-8:8:8,scale=540:1168:flags=lanczos,fps=30[out]`;
     const output = path.join(OUT, "p8-demo-20s.mp4");
     const result = spawnSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-y", "-i", rawTarget, "-filter_complex", filter, "-map", "[out]", "-c:v", "libx264", "-crf", "22", "-pix_fmt", "yuv420p", "-movflags", "+faststart", output], { stdio: "inherit" });
     const seconds = parts.reduce((sum, part) => sum + (part.e - part.s) / part.speed, 0);

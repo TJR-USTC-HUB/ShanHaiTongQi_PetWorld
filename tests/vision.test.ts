@@ -17,10 +17,10 @@ function chatReply(content: string) {
 }
 function visionAdapter(reply: (request: LlmRequest) => string): LlmAdapter & { requests: LlmRequest[] } {
   const requests: LlmRequest[] = [];
-  return { mode: "real", provider: "opendev", model: "gpt-6-astra", supportsImages: true, requests,
+  return { mode: "real", provider: "opendev", model: "qwen3-omni-flash", supportsImages: true, requests,
     async complete(request: LlmRequest) {
       requests.push(request);
-      return { mode: "real", provider: "opendev", model: "gpt-6-astra", supportsImages: true, content: reply(request), toolCalls: [], finishReason: "stop" };
+      return { mode: "real", provider: "opendev", model: "qwen3-omni-flash", supportsImages: true, content: reply(request), toolCalls: [], finishReason: "stop" };
     },
     async *stream() { throw new Error("not used"); },
   } as unknown as LlmAdapter & { requests: LlmRequest[] };
@@ -36,7 +36,7 @@ describe("vision relevance check (unit)", () => {
   it("sends the image as an image_url part with only the subject, never an address", async () => {
     const adapter = visionAdapter(() => JSON.stringify({ relevance: "RELEVANT", observed_objects: ["猫碗", "猫粮"], reason: "图片明显展示一个盛有猫粮的碗" }));
     const result = await inspectEvidenceImage({ ...subject, taskTitle: "按约定喂食", image: await png(), adapter });
-    expect(result).toMatchObject({ relevance: "RELEVANT", mode: "model", modelVersion: "gpt-6-astra", observedObjects: ["猫碗", "猫粮"] });
+    expect(result).toMatchObject({ relevance: "RELEVANT", mode: "model", modelVersion: "qwen3-omni-flash", observedObjects: ["猫碗", "猫粮"] });
     const user = adapter.requests[0].messages[1].content;
     expect(Array.isArray(user) && user.some((part) => part.type === "image_url" && part.image_url.url.startsWith("data:image/webp;base64,"))).toBe(true);
     expect(JSON.stringify(adapter.requests[0].messages[1])).not.toMatch(/地址|门牌|电话|address/i);
@@ -134,7 +134,20 @@ describe("vision in the verification loop (database)", () => {
     expect(JSON.stringify(verification.ruleFindings)).toContain("VISION_RELEVANT:盛好猫粮的猫碗");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const body = JSON.parse(String((fetchSpy.mock.calls[0] as unknown as [string, { body: string }])[1].body));
-    expect(body.model).toBe("gpt-6-astra");
+    expect(body.model).toBe("qwen3-vl-plus");
+  });
+
+  it("主视觉模型过载（429）时第二次自动换备用模型，核验仍能正常反馈", async () => {
+    enable();
+    let calls = 0;
+    const fetchSpy = vi.fn(async () => { calls += 1; return calls === 1 ? new Response("overloaded", { status: 429 }) : chatReply(JSON.stringify({ relevance: "RELEVANT", observed_objects: ["猫碗"], reason: "图片展示了猫碗" })); });
+    vi.stubGlobal("fetch", fetchSpy);
+    const verification = await verifyTask(await feedTask("fallback-model"), sitterId);
+    expect(verification.fulfillmentState).toBe("EVIDENCE_SUPPORTED");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const models = fetchSpy.mock.calls.map((call) => JSON.parse(String((call as unknown as [string, { body: string }])[1].body)).model);
+    expect(models).toEqual(["qwen3-vl-plus", "qwen3-omni-flash"]);
+    expect(JSON.stringify(verification.ruleFindings)).toContain("qwen3-omni-flash");
   });
   it("IRRELEVANT asks for a re-shoot through the existing missing-evidence issue", async () => {
     enable();
@@ -170,5 +183,15 @@ describe("vision in the verification loop (database)", () => {
     const taskId = await feedTask("idem");
     const first = await verifyTask(taskId, sitterId); const second = await verifyTask(taskId, sitterId);
     expect(second.id).toBe(first.id); expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("视觉模型输出解析：Qwen 有时把 JSON 包在 ``` 里或前后多字符", () => {
+  it("去掉围栏并取第一个 { 到最后一个 }", async () => {
+    const { parseModelJson } = await import("@/server/ai/vision");
+    expect(parseModelJson('\n{\n  "relevance": "IRRELEVANT",\n  "observed_objects": [],\n  "reason": "容器内无食物"\n}\n```')).toMatchObject({ relevance: "IRRELEVANT" });
+    expect(parseModelJson('```json\n{"relevance":"RELEVANT","observed_objects":["猫碗"],"reason":"有猫粮"}\n```')).toMatchObject({ relevance: "RELEVANT" });
+    expect(parseModelJson('{"relevance":"UNKNOWN","observed_objects":[],"reason":"x"}')).toMatchObject({ relevance: "UNKNOWN" });
+    expect(() => parseModelJson("不是 JSON")).toThrow();
   });
 });

@@ -147,6 +147,8 @@ export function createLlmAdapter(options: {
   env?: Record<string, string | undefined>;
   fetch?: typeof fetch;
   purpose?: "text" | "vision";
+  /** 覆盖该用途配置里的模型名（视觉主模型失败时换备用模型）。 */
+  model?: string;
   /** Inject a store in the product boundary; unit tests can use an in-memory store. */
   usageStore?: LlmUsageStore;
   limits?: Partial<LlmLimits>;
@@ -166,7 +168,7 @@ export function createLlmAdapter(options: {
   const metadata: LlmMetadata = {
     mode: "real",
     provider,
-    model: visionRoute?.model ?? settings.model,
+    model: options.model ?? visionRoute?.model ?? settings.model,
     supportsImages: visionRoute?.supports_images ?? settings.supports_images,
     supportsToolCalls: Boolean(settings.supports_tool_calls),
     supportsVision: Boolean(visionRoute?.supports_images ?? settings.supports_vision),
@@ -201,7 +203,8 @@ export function createLlmAdapter(options: {
     const maxTokens = Math.max(1, Math.min(request.maxTokens ?? limits.maxOutputTokens, limits.maxOutputTokens));
     const body = { ...settings.request_defaults, model: metadata.model, messages, stream,
       [settings.token_limit_parameter]: maxTokens,
-      ...(request.json ? { response_format: { type: "json_object" } } : {}),
+      // 部分网关的模型（如 OpenDev 上的 Qwen-Omni）开了 response_format 会在 JSON 后面多吐 ``` 破坏格式：provider 里写 "response_format": false 即可关掉，提示词里已要求只返回 JSON
+      ...(request.json && (settings as { response_format?: boolean }).response_format !== false ? { response_format: { type: "json_object" } } : {}),
       ...(request.tools?.length ? { tools: request.tools, tool_choice: request.toolChoice ?? "auto" } : {}),
     };
     const startedAt = now();
