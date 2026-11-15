@@ -7,7 +7,7 @@
   const record = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const pathId = (value) => encodeURIComponent(String(value));
   const activePet = () => owner.pets.find((pet) => pet.id === owner.selectedPetId) || owner.pets[0];
-  const petIcon = (pet) => pet?.species === "狗" || pet?.species === "dog" ? "🐶" : "🐱";
+  const petIcon = (pet, size = 20) => window.petWorldIcon("owner", pet?.species === "狗" || pet?.species === "dog" ? "owner-pet-dog" : "owner-pet-cat", size);
   const fieldLabels = { name: "名字", species: "种类", birthApprox: "出生信息", color: "毛色", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康备注", careNotes: "照护提醒" };
   function savedDraftFor(petId) {
     return [...owner.messages].reverse().map((message) => record(message.card)).find((card) =>
@@ -107,7 +107,7 @@
       <div class="scrap-card-apricot p-4 relative">
         <div class="washi-tape-blue -top-2.5 right-6 rotate-2"></div>
         <div class="flex items-center gap-3.5">
-          <div class="w-16 h-16 rounded-2xl bg-[#FFFDF9] flex items-center justify-center text-3xl">${petIcon(pet)}</div>
+          <div class="w-16 h-16 rounded-2xl bg-[#FFFDF9] flex items-center justify-center text-3xl">${petIcon(pet, 32)}</div>
           <div class="min-w-0"><h2 class="font-hand truncate text-xl">${h(pet.name)}</h2>
           <p class="text-xs text-[#5A4638]">${h(pet.species)}${pet.birthApprox ? ` · ${h(pet.birthApprox)}` : ""}</p></div>
         </div>
