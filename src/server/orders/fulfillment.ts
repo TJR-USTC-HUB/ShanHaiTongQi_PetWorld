@@ -446,8 +446,7 @@ export async function ownerConfirmTask(input: { taskId: string; ownerId: string;
   const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } } } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
   if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以确认任务");
-  const note = input.note?.trim().slice(0, 200);
-  if (!note || note.length < 2) throw new OrderError("CONFLICT", "请写明确认通过的理由（至少 2 个字），理由会留在报告里");
+  const note = input.note?.trim().slice(0, 200) || undefined;
   if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
   if (task.fulfillmentState === "HUMAN_CONFIRMED") return task;
   if (!task.submittedAt && task.status !== "SUBMITTED") throw new OrderError("CONFLICT", "服务方还没有提交这项任务，暂时不能确认");
@@ -457,10 +456,10 @@ export async function ownerConfirmTask(input: { taskId: string; ownerId: string;
   }
   return db.$transaction(async (tx) => {
     const updated = await tx.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED" } });
-    await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), note } } });
+    await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), ...(note ? { note } : {}) } } });
     // 旧的报告草案引用了未通过的核验，作废后会按最新状态重新生成
     await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
-    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, note }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
+    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, ...(note ? { note } : {}) }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
     return updated;
   });
 }

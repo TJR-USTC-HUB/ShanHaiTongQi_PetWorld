@@ -50,8 +50,6 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     expect((await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } })).fulfillmentState).toBe("INCONSISTENT");
     expect(await prisma.issueV13.count({ where: { taskId, status: { not: "RESOLVED" } } })).toBeGreaterThan(0);
     await expect(ownerConfirmTask({ taskId, ownerId: sitterId, note: "我看了" })).rejects.toThrow(); // 只有订单主人
-    await expect(ownerConfirmTask({ taskId, ownerId })).rejects.toThrow("理由"); // 理由必填
-    await expect(ownerConfirmTask({ taskId, ownerId, note: " " })).rejects.toThrow("理由");
     await ownerConfirmTask({ taskId, ownerId, note: "我看了照片，没问题" });
     expect((await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } })).fulfillmentState).toBe("HUMAN_CONFIRMED");
     expect(await prisma.issueV13.count({ where: { taskId, status: { not: "RESOLVED" } } })).toBe(0);

@@ -1,3 +1,12 @@
+## 2026-11-15  主人确认理由改回选填  [完成]
+- 做了什么：按用户要求，主人确认通过的理由改为选填：接口 `note` 可不传，服务层不再校验长度，界面标签改“选填”，填了仍写入工单和事件；去掉“必填”的单测断言。上一条记录里的“必填”以本条为准。
+- 验收结果：见下方 `check:changed` 结果（提交前运行）。
+- 改动：`src/server/orders/fulfillment.ts`、`src/app/api/tasks/[id]/owner-confirm/route.ts`、`public/pet-world-owner.js`、`tests/owner-override-withdraw.test.ts`、`docs/memory/decisions.md`。
+- 契约变更：`POST /api/tasks/:id/owner-confirm` 的 `note` 恢复选填。
+- 遗留问题：无。
+- 需要决定：无。
+- commit：见 git log。
+
 ## 2026-11-15  撤销照片物理删文件；主人确认理由必填；验证改为只测新的（check:changed）  [完成]
 - 做了什么：（1）撤销照片后物理删除原图和预览图（`withdrawEvidence`，路径限制在存储目录内）。（2）主人确认通过的理由改为必填（≥2 字；接口 `owner-confirm` 和界面都校验，界面有三个常用理由可点选）。（3）新增 `pnpm check:changed`（类型检查 + 改动文件 lint + `vitest --changed origin/main` + 改动/新增 e2e，`--e2e=关键字` 补充）和 `pnpm verify:full`；`pnpm test` 支持传文件名/参数；`AGENTS.md` 完成的定义第 2 条改为“日常只测变更，全量只在合入前或改公共契约时跑一次”。
 - 验收结果：`pnpm check:changed --e2e=agreement-chips,owner-confirm-ui`：类型检查、lint 通过；单测 67 文件/424 通过（因改了 `package.json` 和 `config/llm.json`，`--changed` 自动扩大为全部单测，耗时 110s）；e2e 2 个用例通过（25s）；全程 2 分 20 秒。未跑全量 e2e（本次只改撤销/确认的服务层与界面，已有对应单测；界面点击仍无 e2e）。

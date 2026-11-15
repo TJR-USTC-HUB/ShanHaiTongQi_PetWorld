@@ -3,7 +3,7 @@ import { handleError, jsonOk } from "@/app/api/_utils";
 import { requireCurrentUser } from "@/server/auth/session";
 import { ownerConfirmTask } from "@/server/orders/fulfillment";
 
-const schema = z.object({ note: z.string().trim().min(2, "请写明确认通过的理由（至少 2 个字）").max(200) });
+const schema = z.object({ note: z.string().trim().max(200).optional() });
 
 /** 主人确认：AI 核验没通过时，以主人的判断为准。 */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
