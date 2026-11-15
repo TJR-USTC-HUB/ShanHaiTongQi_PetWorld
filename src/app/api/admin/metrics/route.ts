@@ -14,7 +14,7 @@ export async function GET() {
       end.setUTCDate(end.getUTCDate() + 1);
       return { start, end };
     });
-    const [toolCalls, successfulToolCalls, issues, humanIssues, reports, completeReports, orders, modelRuns, degradedRuns, orderStates, complaintStates, issueStates, providerStates, pendingReviews, weeklyCounts] = await Promise.all([
+    const [toolCalls, successfulToolCalls, issues, humanIssues, reports, completeReports, orders, modelRuns, degradedRuns, orderStates, complaintStates, issueStates, providerStates, pendingReviews, weeklyCounts, serviceTypeStates] = await Promise.all([
       prisma.agentToolCall.count(),
       prisma.agentToolCall.count({ where: { isError: false } }),
       prisma.issueV13.count(),
@@ -30,12 +30,15 @@ export async function GET() {
       prisma.providerProfile.groupBy({ by: ["status"], _count: { _all: true } }),
       prisma.providerApplication.count({ where: { status: "pending" } }),
       Promise.all(days.map(({ start, end }) => prisma.order.count({ where: { createdAt: { gte: start, lt: end } } }))),
+      prisma.order.groupBy({ by: ["serviceType"], _count: { _all: true } }),
     ]);
     return jsonOk({ metrics: {
       toolCalls, successfulToolCalls, toolSuccessRate: toolCalls ? successfulToolCalls / toolCalls : 1,
       issues, humanIssues, reports, completeReports, reportCompleteness: reports ? completeReports / reports : 1,
       orders, modelRuns, degradedRuns, ruleFallbackRate: modelRuns ? degradedRuns / modelRuns : 0,
       pendingReviews,
+      // 旧值 CAT_HOME_VISIT 并入“上门喂养照护”
+      serviceTypes: Object.entries(serviceTypeStates.reduce<Record<string, number>>((acc, row) => { const key = row.serviceType === "CAT_HOME_VISIT" ? "PET_HOME_VISIT" : row.serviceType; acc[key] = (acc[key] ?? 0) + row._count._all; return acc; }, {})).map(([status, count]) => ({ status, count })),
       orderStates: orderStates.map((row) => ({ status: row.status, count: row._count._all })),
       complaintStates: complaintStates.map((row) => ({ status: row.status, count: row._count._all })),
       issueStates: issueStates.map((row) => ({ status: row.status, count: row._count._all })),

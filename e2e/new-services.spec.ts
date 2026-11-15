@@ -111,6 +111,26 @@ test("遛狗：宠托师实时定位上报，轨迹核对时长和距离；站�
     expect(done.verification.ruleFindings.some((item) => item.startsWith("WALK_TRACK:"))).toBe(true);
     // 提交后不能再上报；别人看不了这单轨迹
     expect((await sitter.request.post(`/api/tasks/${walk2.id}/track`, { data: { demo: { minutes: 60, meters: 3000 } } })).status()).toBe(409);
+    // 后台：按服务类型筛选、任务与核验、遛狗轨迹、指标里的服务类型分布
+    const adminCtx = await browser.newContext(); const adminPage = await adminCtx.newPage();
+    await adminPage.goto("/login");
+    await json(await adminPage.request.post("/api/admin/auth/login", { data: { username: process.env.ADMIN_BOOTSTRAP_USERNAME, password: process.env.ADMIN_BOOTSTRAP_PASSWORD } }), "管理员登录");
+    const listed = await json<{ orders: Array<{ id: string; serviceType: string }> }>(await adminPage.request.get("/api/admin/orders?serviceType=DOG_WALKING"), "后台按服务类型筛选");
+    expect(listed.orders.some((item) => item.id === second.orderId)).toBe(true);
+    expect(listed.orders.every((item) => item.serviceType === "DOG_WALKING")).toBe(true);
+    const fulfillment = await json<{ serviceType: string; tasks: Array<{ code: string; verifications: Array<{ fulfillmentState: string; ruleFindings: string[] }> }>; walk: { summary: { durationMinutes: number }; verdict: { state: string }; points: unknown[] } }>(await adminPage.request.get(`/api/admin/orders/${second.orderId}/fulfillment`), "后台任务与核验");
+    expect(fulfillment.serviceType).toBe("DOG_WALKING");
+    const walkTask = fulfillment.tasks.find((task) => task.code === "WALK")!;
+    expect(walkTask.verifications[0].fulfillmentState).toBe("EVIDENCE_SUPPORTED");
+    expect(fulfillment.walk).toMatchObject({ summary: { durationMinutes: 60 }, verdict: { state: "EVIDENCE_SUPPORTED" } });
+    expect(fulfillment.walk.points.length).toBeGreaterThan(10);
+    const metrics = await json<{ metrics: { serviceTypes: Array<{ status: string; count: number }> } }>(await adminPage.request.get("/api/admin/metrics"), "后台指标");
+    expect(metrics.metrics.serviceTypes.find((item) => item.status === "DOG_WALKING")?.count).toBeGreaterThanOrEqual(2);
+    // 页面能打开并显示任务与核验、遛狗轨迹
+    await adminPage.goto(`/admin/orders/${second.orderId}`);
+    await expect(adminPage.getByTestId("admin-fulfillment")).toContainText("遛狗（全程定位）", { timeout: 30_000 });
+    await expect(adminPage.getByTestId("admin-walk")).toContainText("已遛 60 分钟");
+    await adminCtx.close();
     const stranger = await browser.newContext(); const strangerPage = await stranger.newPage(); await freshOwner(strangerPage);
     expect((await strangerPage.request.get(`/api/orders/${second.orderId}/track`)).status()).toBe(403);
     await stranger.close(); await owner2Ctx.close();

@@ -11,8 +11,25 @@ export function askablePetFields(draft: PetConversationDraft): string[] {
   return ASKED_PET_FIELDS.filter((key) => !draft.fields[key]);
 }
 
+/**
+ * 多只宠物时说清楚现在问的是哪一只：有名字用名字；没名字用“毛色+种类”（黑白斑点狗），
+ * 重名或没有特征就用“第 n 只狗”。只有一只宠物草稿时返回空，不加前缀。
+ */
+export function petDraftLabel(draft: PetConversationDraft, all: PetConversationDraft[]): string {
+  const pending = all.filter((item) => !item.confirmedPetId);
+  if (pending.length < 2 && !draft.fields.name) return "";
+  if (draft.fields.name) return draft.fields.name;
+  const species = draft.fields.species ?? "宠物";
+  const labelOf = (item: PetConversationDraft) => `${item.fields.color ?? ""}${item.fields.species ?? "宠物"}`;
+  const same = pending.filter((item) => labelOf(item) === labelOf(draft));
+  if (draft.fields.color && same.length === 1) return labelOf(draft);
+  return `第${pending.findIndex((item) => item.draftId === draft.draftId) + 1}只${species}`;
+}
+
 export type QuickReplyItem = { label: string; value: string };
 export type QuickReplies = {
+  /** 多只宠物时正在问的是哪一只（如“黑白斑点狗”“第2只狗”）；只有一只时为空 */
+  subject?: string;
   /** 正在追问的字段，如 taboos / preferredStart / serviceAddressRef */
   target: string;
   /** choice：点选项即发送；time：“其他”是日期时间选择；address：由前端列出已保存地址和当前位置；number：“其他”是数字输入 */
@@ -22,15 +39,16 @@ export type QuickReplies = {
 };
 
 /** 下一个要追问的字段（与 respond 里选问题的顺序一致）。没有要问的返回 undefined。 */
-export function nextQuestionTarget(state: ConversationState): string | undefined {
+export function nextQuestion(state: ConversationState): { target: string; draft?: PetConversationDraft } | undefined {
   const unconfirmed = state.petDrafts.filter((draft) => !draft.confirmedPetId);
   const requestDraft = state.requestDraft;
   const petFirst = requestDraft && !state.context.pets.length ? unconfirmed.find((draft) => askablePetFields(draft).length) : undefined;
-  if (petFirst) return askablePetFields(petFirst)[0];
-  if (requestDraft) return requestDraft.missingRequired[0];
+  if (petFirst) return { target: askablePetFields(petFirst)[0], draft: petFirst };
+  if (requestDraft) return requestDraft.missingRequired[0] ? { target: requestDraft.missingRequired[0] } : undefined;
   const incomplete = unconfirmed.find((draft) => askablePetFields(draft).length);
-  return incomplete ? askablePetFields(incomplete)[0] : undefined;
+  return incomplete ? { target: askablePetFields(incomplete)[0], draft: incomplete } : undefined;
 }
+export const nextQuestionTarget = (state: ConversationState): string | undefined => nextQuestion(state)?.target;
 
 const timeOptions = (day: string, walking: boolean): QuickReplyItem[] => (walking
   ? [`${day}早上8点`, `${day}下午5点`, `${day}晚上7点`]
@@ -70,4 +88,9 @@ export function quickRepliesFor(target: string | undefined, state: ConversationS
   }
 }
 
-export const quickRepliesForState = (state: ConversationState): QuickReplies | undefined => quickRepliesFor(nextQuestionTarget(state), state);
+export function quickRepliesForState(state: ConversationState): QuickReplies | undefined {
+  const next = nextQuestion(state);
+  const quick = quickRepliesFor(next?.target, state);
+  const subject = next?.draft ? petDraftLabel(next.draft, state.petDrafts) : "";
+  return quick && subject ? { ...quick, subject } : quick;
+}

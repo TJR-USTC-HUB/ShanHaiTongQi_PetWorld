@@ -333,6 +333,12 @@ async function walkTrackView(taskId: string, db: Db) {
   };
 }
 
+/** 后台查看这单的遛狗轨迹（调用方必须已通过后台鉴权）。 */
+export async function getWalkTrackForAdmin(orderId: string, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findFirst({ where: { orderId, code: "WALK" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  return task ? walkTrackView(task.id, db) : null;
+}
+
 /** 主人或服务方查看这单的遛狗轨迹。没有遛狗任务返回 null。 */
 export async function getWalkTrack(input: { orderId: string; actorId: string }, db: Db = defaultPrisma) {
   const order = await db.order.findUnique({ where: { id: input.orderId }, select: { ownerId: true, provider: { select: { userId: true } } } });

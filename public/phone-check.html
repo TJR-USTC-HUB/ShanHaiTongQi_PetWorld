@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>手机自检</title>
+<style>body{font:15px/1.6 system-ui;padding:16px;background:#fdf9f3;color:#3b2b21}h2{margin:.2em 0}.row{display:flex;justify-content:space-between;gap:12px;border-bottom:1px dashed #d8c7b3;padding:6px 0}.ok{color:#3f6b37;font-weight:700}.bad{color:#b5442e;font-weight:700}button{padding:10px 18px;border-radius:12px;border:0;background:#e8674a;color:#fff;font-size:15px;margin:8px 8px 0 0}pre{background:#fff;border:1px solid #e0cdb8;border-radius:10px;padding:10px;white-space:pre-wrap}</style></head>
+<body><h2>手机自检</h2><p>用来查“为什么手机上定位 / 相机不能用”。把这一页的结果截图发给开发者。</p>
+<div id="rows"></div><button id="geo">测试定位</button><button id="cam">测试相机</button><pre id="out">（点上面的按钮测试）</pre>
+<script>
+const rows = document.getElementById('rows'), out = document.getElementById('out');
+const row = (name, value, good) => { const el = document.createElement('div'); el.className = 'row'; el.innerHTML = '<span>' + name + '</span><span class="' + (good === undefined ? '' : good ? 'ok' : 'bad') + '"></span>'; el.lastChild.textContent = value; rows.appendChild(el); };
+row('地址', location.origin);
+row('协议', location.protocol, location.protocol === 'https:');
+row('安全上下文 isSecureContext', String(window.isSecureContext), window.isSecureContext);
+if (location.protocol === 'https:' && !window.isSecureContext) row('结论', '证书没被手机信任（地址栏红叉）→ Chrome 禁止定位和相机。请安装 .certs/ca.crt 后重开', false);
+if (location.protocol === 'http:') row('结论', 'http 地址不允许定位/相机，请改用 HTTPS 二维码', false);
+row('支持定位 API', String(!!navigator.geolocation), !!navigator.geolocation);
+row('支持相机 API', String(!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)), !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia));
+row('浏览器', navigator.userAgent.replace(/\s+/g, ' ').slice(0, 90));
+if (navigator.permissions && navigator.permissions.query) navigator.permissions.query({ name: 'geolocation' }).then(s => row('定位权限状态', s.state, s.state !== 'denied')).catch(() => row('定位权限状态', '读不到'));
+document.getElementById('geo').onclick = () => {
+  out.textContent = '定位中…（最多 15 秒）';
+  if (!navigator.geolocation) { out.textContent = '没有定位 API'; return; }
+  const t0 = performance.now();
+  navigator.geolocation.getCurrentPosition(
+    p => { out.textContent = '成功：' + p.coords.latitude.toFixed(5) + ', ' + p.coords.longitude.toFixed(5) + '，精度 ' + Math.round(p.coords.accuracy) + ' 米，用时 ' + Math.round(performance.now() - t0) + ' ms'; },
+    e => { out.textContent = '失败：错误码 ' + e.code + '（1=没授权/被禁止，2=位置不可用，3=超时），信息：' + e.message; },
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+};
+document.getElementById('cam').onclick = async () => {
+  try { const s = await navigator.mediaDevices.getUserMedia({ video: true }); s.getTracks().forEach(t => t.stop()); out.textContent = '相机可用'; }
+  catch (e) { out.textContent = '相机失败：' + e.name + ' - ' + e.message; }
+};
+</script></body></html>

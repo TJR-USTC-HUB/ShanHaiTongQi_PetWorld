@@ -42,7 +42,11 @@ test("没写名字的两只狗：各自的毛色、性格都记进各自的草�
     await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
     await expect(page).not.toHaveURL(/\/login(\?|$)/);
     const cid = (await (await page.request.post("/api/conversations", { data: {} })).json()).data.conversation.conversationId as string;
-    await (await page.request.post(`/api/conversations/${cid}/messages/stream`, { data: { messageId: "u1", message: "我有两只狗：黑白斑点狗，亲人。黑狗怕生" } })).text();
+    const stream = await (await page.request.post(`/api/conversations/${cid}/messages/stream`, { data: { messageId: "u1", message: "我有两只狗：黑白斑点狗，亲人。黑狗怕生" } })).text();
+    // 两只狗都没名字：追问要说清楚现在问的是哪一只
+    const done = JSON.parse(stream.split("\n\n").find((part) => part.includes('"type":"done"'))!.slice(6)) as { response: { text: string; quickReplies?: { subject?: string } } };
+    expect(done.response.text).toContain("黑白斑点狗：");
+    expect(done.response.quickReplies?.subject).toBe("黑白斑点狗");
     const drafts = (await (await page.request.get(`/api/conversations/${cid}`)).json()).data.conversation.petDrafts as Array<{ fields: { personality?: string; color?: string } }>;
     expect(drafts).toHaveLength(2);
     expect(drafts.map((draft) => draft.fields.personality)).toEqual(["亲人", "怕生"]);

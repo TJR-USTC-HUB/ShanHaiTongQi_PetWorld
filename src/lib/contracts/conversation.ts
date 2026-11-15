@@ -91,6 +91,7 @@ export const conversationResponseSchema = z.object({
   unsupportedService: z.boolean(), fallbackReason: id.optional(),
   /** 当前追问的快捷选项：点选即可回答，不用打字。 */
   quickReplies: z.object({
+    subject: z.string().max(40).optional(),
     target: z.string().min(1).max(60), kind: z.enum(["choice", "address"]),
     items: z.array(z.object({ label: z.string().min(1).max(40), value: z.string().min(1).max(200) }).strict()).max(8),
     other: z.object({ label: z.string().max(30), input: z.enum(["text", "datetime", "number"]), placeholder: z.string().max(60).optional(), prefix: z.string().max(20).optional(), suffix: z.string().max(20).optional() }).strict().optional(),

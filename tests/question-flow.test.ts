@@ -46,3 +46,19 @@ describe("追问的快捷选项", () => {
     expect(quickRepliesForState(base({ petDrafts: [draft({ species: "猫", taboos: "没有", careNotes: "没有" })] as never }))).toBeUndefined();
   });
 });
+
+describe("多只宠物：说清楚现在问的是哪一只", () => {
+  const two = base({ petDrafts: [{ ...draft({ species: "狗", color: "黑白斑点" }), draftId: "a" }, { ...draft({ species: "狗", color: "黑色" }), draftId: "b" }] as never });
+  it("没名字用“毛色+种类”，选项带 subject", () => {
+    expect(quickRepliesForState(two)).toMatchObject({ target: "taboos", subject: "黑白斑点狗" });
+    const second = base({ petDrafts: [{ ...draft({ species: "狗", color: "黑白斑点", taboos: "没有", careNotes: "没有" }), draftId: "a" }, { ...draft({ species: "狗", color: "黑色" }), draftId: "b" }] as never });
+    expect(quickRepliesForState(second)).toMatchObject({ target: "taboos", subject: "黑色狗" });
+  });
+  it("特征相同或没特征：用“第 n 只狗”；有名字用名字；只有一只不加前缀", () => {
+    const same = base({ petDrafts: [{ ...draft({ species: "狗" }), draftId: "a" }, { ...draft({ species: "狗" }), draftId: "b" }] as never });
+    expect(quickRepliesForState(same)?.subject).toBe("第1只狗");
+    const named = base({ petDrafts: [{ ...draft({ species: "狗", name: "斑点" }), draftId: "a" }, { ...draft({ species: "狗" }), draftId: "b" }] as never });
+    expect(quickRepliesForState(named)?.subject).toBe("斑点");
+    expect(quickRepliesForState(base({ petDrafts: [draft({ species: "狗" })] as never }))?.subject).toBeUndefined();
+  });
+});

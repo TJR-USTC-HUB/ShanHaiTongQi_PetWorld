@@ -6,7 +6,7 @@ import {
   type ConversationStreamEvent, type PetConversationDraft, type RequestConversationDraft,
 } from "@/lib/contracts";
 import { isHomeVisitService, speciesKind } from "@/lib/contracts/service-type";
-import { askablePetFields, quickRepliesForState } from "./question-flow";
+import { askablePetFields, petDraftLabel, quickRepliesForState } from "./question-flow";
 import { detectSpeciesMention, extractConversation } from "@/server/ai/conversation-extractor";
 import { generateConversationReply } from "@/server/ai/conversation-reply";
 import type { LlmAdapter } from "@/server/ai/llm";
@@ -200,7 +200,7 @@ export function createConversationService(options: {
         if (petFirst) {
           activePetDraftId = petFirst.draftId;
           questionTarget = askablePetFields(petFirst)[0];
-          question = `${petFirst.fields.name ? `${petFirst.fields.name}：` : ""}${petQuestionFor(petFirst, askablePetFields(petFirst)[0])}`;
+          { const label = petDraftLabel(petFirst, drafts); question = `${label ? `${label}：` : ""}${petQuestionFor(petFirst, askablePetFields(petFirst)[0])}`; }
         } else if (hasRequest) {
           question = requestDraft?.ownerQuestions[0];
           questionTarget = requestDraft?.missingRequired[0];
@@ -210,7 +210,7 @@ export function createConversationService(options: {
           if (incomplete) {
             activePetDraftId = incomplete.draftId;
             questionTarget = askablePetFields(incomplete)[0];
-            question = `${incomplete.fields.name ? `${incomplete.fields.name}：` : ""}${petQuestionFor(incomplete, askablePetFields(incomplete)[0])}`;
+            { const label = petDraftLabel(incomplete, drafts); question = `${label ? `${label}：` : ""}${petQuestionFor(incomplete, askablePetFields(incomplete)[0])}`; }
           } else if (!drafts.length && !state.context.pets.length) {
             question = "请先告诉我你要照护的宠物是什么动物（名字可以不填）。";
             questionTarget = "species";
@@ -249,7 +249,7 @@ export function createConversationService(options: {
       }
       return conversationResponseSchema.parse({ conversationId: input.conversationId, revision: next.revision, mode: result.mode,
         replyMode: reply.mode, ...(reply.fallbackReason ? { replyFallbackReason: reply.fallbackReason } : {}),
-        text: redactAgentText(reply.text), cards, ...(reply.question ? { question: reply.question } : {}), unsupportedService: result.unsupportedService,
+        text: (() => { const text = redactAgentText(reply.text); const subject = quickRepliesForState(next)?.subject; return subject && !text.includes(subject) ? `${subject}：${text}` : text; })(), cards, ...(reply.question ? { question: reply.question } : {}), unsupportedService: result.unsupportedService,
         ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
         ...(!result.unsupportedService && quickRepliesForState(next) ? { quickReplies: quickRepliesForState(next) } : {}),
       });
