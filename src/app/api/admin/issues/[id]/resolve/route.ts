@@ -5,7 +5,7 @@ import { decideAdminIssue } from "@/server/admin/issues";
 
 const schema = z.object({
   decision: z.enum(["RESOLVED", "WAITING_RESUBMISSION"]),
-  reason: z.string().trim().min(4).max(1000),
+  reason: z.string().trim().max(1000),
   idempotencyKey: z.string().min(8).max(120),
 });
 

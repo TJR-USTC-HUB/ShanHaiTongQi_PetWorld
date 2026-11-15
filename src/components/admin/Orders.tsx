@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
-import { adminRequest, displayDate, shortId } from "./client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { adminRequest, displayDate, shortId, writeRequest } from "./client";
 
 type OrderStatus = "DRAFT" | "NEEDS_INFO" | "PLAN_REVIEW" | "PROVIDER_PENDING" | "CONFIRMED" | "IN_PROGRESS" | "SUBMITTED" | "ACCEPTANCE_PENDING" | "COMPLETED" | "ARCHIVED" | "CANCELLED";
 type OrderSummary = {
@@ -57,7 +57,7 @@ export function AdminOrdersList() {
   </>;
 }
 
-export function AdminOrderDetail({ id }: { id: string }) {
+export function AdminOrderDetail({ id, demoAdmin = false }: { id: string; demoAdmin?: boolean }) {
   const [order, setOrder] = useState<OrderSummary | null>(null);
   const [timeline, setTimeline] = useState<Timeline | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,5 +74,37 @@ export function AdminOrderDetail({ id }: { id: string }) {
     finally { setLoading(false); }
   }, [id]);
   useEffect(() => { void load(); }, [load]);
-  return <><div className="admin-page-heading"><div><Link className="admin-link-button" href="/admin/orders">← 返回订单列表</Link><p className="admin-eyebrow">ORDER TIMELINE</p><h1>订单详情</h1><p className="admin-muted">Order ID：<span className="admin-order-id">{id}</span></p></div>{order && <span className="admin-badge brand">{statusLabel(order.status)}</span>}</div>{error && <p role="alert" className="admin-alert error">{error} <button className="admin-link-button" onClick={() => void load()}>重试</button></p>}{loading && !order ? <p className="admin-empty">正在加载订单…</p> : order && timeline ? <div className="admin-workspace-grid"><div><section className="admin-panel"><h2>订单概览</h2><dl className="admin-kv" style={{ marginTop: 15 }}><dt>Order ID</dt><dd className="admin-order-id">{order.id}</dd><dt>状态</dt><dd>{statusLabel(order.status)}</dd><dt>来源</dt><dd>{sourceLabel(order.source)}</dd><dt>服务类型</dt><dd>{order.serviceType === "CAT_HOME_VISIT" ? "猫咪上门基础照护" : order.serviceType}</dd><dt>服务区域</dt><dd>{order.district || "未选择"}</dd><dt>主人</dt><dd>{order.owner.displayName}（{shortId(order.owner.id)}）</dd><dt>服务方</dt><dd>{providerName(order)}{order.sitter ? `（${shortId(order.sitter.id)}）` : ""}</dd><dt>宠物</dt><dd>{order.pet.name} · {order.pet.species}</dd><dt>服务报价</dt><dd>{order.priceCents == null ? "待确认" : `¥${(order.priceCents / 100).toFixed(2)}`}</dd><dt>创建时间</dt><dd>{displayDate(order.createdAt)}</dd></dl><p className="admin-muted" style={{ marginTop: 15 }}>详细地址、电话和门禁信息不在此页展示。</p></section><section className="admin-panel"><h2>关联记录</h2><div className="admin-stats" style={{ marginTop: 15 }}><div className="admin-stat"><small>订单事件</small><strong>{order._count.eventsV13}</strong></div><div className="admin-stat"><small>工单</small><strong>{order._count.issuesV13}</strong></div><div className="admin-stat"><small>投诉</small><strong>{order._count.complaints}</strong></div></div><div className="admin-actions"><Link className="admin-button" href={`/admin/complaints?q=${encodeURIComponent(order.id)}`}>到售后查找此订单</Link><Link className="admin-button" href={`/admin/complaints?tab=issues&q=${encodeURIComponent(order.id)}`}>到履约异常查找</Link></div></section></div><section className="admin-panel"><div className="admin-panel-heading"><h2>事件时间线</h2><button className="admin-button" onClick={() => void load()} disabled={loading}>刷新</button></div>{timeline.eventsV13.length ? <div className="admin-timeline">{timeline.eventsV13.map((event) => <div className="admin-timeline-item" key={event.id}><strong>{event.eventType}</strong><small>{displayDate(event.createdAt)} · trace_id {event.traceId}</small></div>)}</div> : <p className="admin-empty">暂无订单事件。</p>}<div className="admin-section" style={{ marginTop: 18 }}><h3>工单记录</h3>{timeline.issuesV13.length ? timeline.issuesV13.map((issue) => <div className="admin-list-item" key={issue.id}><strong>{issue.type} · {issue.status}</strong><small>{issue.reason}</small></div>) : <p className="admin-muted">暂无工单。</p>}</div></section></div> : null}</>;
+  return <><div className="admin-page-heading"><div><Link className="admin-link-button" href="/admin/orders">← 返回订单列表</Link><p className="admin-eyebrow">ORDER TIMELINE</p><h1>订单详情</h1><p className="admin-muted">Order ID：<span className="admin-order-id">{id}</span></p></div>{order && <span className="admin-badge brand">{statusLabel(order.status)}</span>}</div>{error && <p role="alert" className="admin-alert error">{error} <button className="admin-link-button" onClick={() => void load()}>重试</button></p>}{loading && !order ? <p className="admin-empty">正在加载订单…</p> : order && timeline ? <div className="admin-workspace-grid"><div><section className="admin-panel"><h2>订单概览</h2><dl className="admin-kv" style={{ marginTop: 15 }}><dt>Order ID</dt><dd className="admin-order-id">{order.id}</dd><dt>状态</dt><dd>{statusLabel(order.status)}</dd><dt>来源</dt><dd>{sourceLabel(order.source)}</dd><dt>服务类型</dt><dd>{order.serviceType === "CAT_HOME_VISIT" ? "猫咪上门基础照护" : order.serviceType}</dd><dt>服务区域</dt><dd>{order.district || "未选择"}</dd><dt>主人</dt><dd>{order.owner.displayName}（{shortId(order.owner.id)}）</dd><dt>服务方</dt><dd>{providerName(order)}{order.sitter ? `（${shortId(order.sitter.id)}）` : ""}</dd><dt>宠物</dt><dd>{order.pet.name} · {order.pet.species}</dd><dt>服务报价</dt><dd>{order.priceCents == null ? "待确认" : `¥${(order.priceCents / 100).toFixed(2)}`}</dd><dt>创建时间</dt><dd>{displayDate(order.createdAt)}</dd></dl><p className="admin-muted" style={{ marginTop: 15 }}>详细地址、电话和门禁信息不在此页展示。</p></section>{demoAdmin && <DemoOrderStatusPanel id={id} />}<section className="admin-panel"><h2>关联记录</h2><div className="admin-stats" style={{ marginTop: 15 }}><div className="admin-stat"><small>订单事件</small><strong>{order._count.eventsV13}</strong></div><div className="admin-stat"><small>工单</small><strong>{order._count.issuesV13}</strong></div><div className="admin-stat"><small>投诉</small><strong>{order._count.complaints}</strong></div></div><div className="admin-actions"><Link className="admin-button" href={`/admin/complaints?q=${encodeURIComponent(order.id)}`}>到售后查找此订单</Link><Link className="admin-button" href={`/admin/complaints?tab=issues&q=${encodeURIComponent(order.id)}`}>到履约异常查找</Link></div></section></div><section className="admin-panel"><div className="admin-panel-heading"><h2>事件时间线</h2><button className="admin-button" onClick={() => void load()} disabled={loading}>刷新</button></div>{timeline.eventsV13.length ? <div className="admin-timeline">{timeline.eventsV13.map((event) => <div className="admin-timeline-item" key={event.id}><strong>{event.eventType}</strong><small>{displayDate(event.createdAt)} · trace_id {event.traceId}</small></div>)}</div> : <p className="admin-empty">暂无订单事件。</p>}<div className="admin-section" style={{ marginTop: 18 }}><h3>工单记录</h3>{timeline.issuesV13.length ? timeline.issuesV13.map((issue) => <div className="admin-list-item" key={issue.id}><strong>{issue.type} · {issue.status}</strong><small>{issue.reason}</small></div>) : <p className="admin-muted">暂无工单。</p>}</div></section></div> : null}</>;
+}
+
+function DemoOrderStatusPanel({ id }: { id: string }) {
+  const [saved, setSaved] = useState<string>("ACTUAL");
+  const [selected, setSelected] = useState<string>("ACTUAL");
+  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef<{ status: string; key: string } | null>(null);
+  useEffect(() => {
+    void adminRequest<{ status: string; updatedAt: string | null }>(`/api/admin/orders/${encodeURIComponent(id)}/demo-status`)
+      .then((data) => { setSaved(data.status); setSelected(data.status); setUpdatedAt(data.updatedAt); })
+      .catch((cause) => setError(cause instanceof Error ? cause.message : "演示状态加载失败"));
+  }, [id]);
+  async function save() {
+    if (busy) return;
+    setBusy(true); setError("");
+    try {
+      if (pending.current?.status !== selected) pending.current = { status: selected, key: crypto.randomUUID() };
+      const data = await adminRequest<{ status: string; updatedAt: string }>(`/api/admin/orders/${encodeURIComponent(id)}/demo-status`,
+        writeRequest({ status: selected, idempotencyKey: pending.current.key }));
+      pending.current = null; setSaved(data.status); setUpdatedAt(data.updatedAt);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "演示状态保存失败"); }
+    finally { setBusy(false); }
+  }
+  return <section className="admin-panel"><h2>路演订单管理</h2>
+    <p className="admin-muted" style={{ marginTop: 10 }}>这里单独记录模拟进度。真实订单状态和双方确认不受影响。</p>
+    <p className="admin-alert" role="status" style={{ marginTop: 12 }}>当前演示状态：{saved === "ACTUAL" ? "跟随真实状态" : statusLabel(saved)}{updatedAt ? ` · ${displayDate(updatedAt)}` : ""}</p>
+    <label className="admin-field" style={{ marginTop: 12 }}>选择演示状态<select value={selected} disabled={busy} onChange={(event) => setSelected(event.target.value)}><option value="ACTUAL">跟随真实状态</option>{orderStatuses.map((status) => <option key={status} value={status}>{statusLabels[status]}</option>)}</select></label>
+    <div className="admin-actions" style={{ marginTop: 12 }}><button className="admin-button primary" type="button" disabled={busy} onClick={() => void save()}>{busy ? "正在记录" : "记录演示状态"}</button></div>
+    {error && <p className="admin-alert error" role="alert">{error}</p>}
+  </section>;
 }

@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Complaint, ComplaintStatus, Prisma } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { recordAdminAction } from "@/server/admin/audit";
+import { isDemoSuper } from "@/server/admin/demo";
 import type { AdminComplaintMessageInput, ComplaintMessageInput, ComplaintRequestInput, ComplaintResolveInput, CreateComplaintInput } from "@/lib/contracts/complaint";
 
 type Db = typeof prisma | Prisma.TransactionClient;
@@ -278,28 +279,32 @@ export async function readAdminComplaintForDisplay(id: string, admin: AdminActor
 }
 
 export async function acceptComplaint(id: string, admin: AdminActor, key: string, db: typeof prisma = prisma) {
+  const demoAdmin = await isDemoSuper(admin.id);
   return mutate({ id, key, actorId: admin.id, eventType: "COMPLAINT_ACCEPTED", payload: { action: "accept" }, authorize: () => {}, work: async (tx, row) => {
-    const updated = await updateState(tx, row, ["SUBMITTED"], { status: "IN_PROGRESS", assigneeAdminId: admin.id });
-    await recordAdminAction({ adminId: admin.id, action: "COMPLAINT_ACCEPT", targetType: "Complaint", targetId: id, detail: { status: updated.status } }, tx);
+    const updated = await updateState(tx, row, demoAdmin ? [row.status] : ["SUBMITTED"], { status: "IN_PROGRESS", assigneeAdminId: admin.id, ...(demoAdmin ? { verdict: null, resolutionType: null, refundCents: 0, refundState: "NONE", answeredAt: null, closedAt: null } : {}) });
+    await recordAdminAction({ adminId: admin.id, action: "COMPLAINT_ACCEPT", targetType: "Complaint", targetId: id, detail: { status: updated.status, demoOverride: demoAdmin } }, tx);
     await notice(tx, row, row.complainantUserId, "COMPLAINT_ACCEPTED", "客服已受理这件售后事项");
     return updated;
   } }, db);
 }
 export async function requestComplaintInfo(id: string, admin: AdminActor, input: ComplaintRequestInput, db: typeof prisma = prisma) {
+  const demoAdmin = await isDemoSuper(admin.id);
   return mutate({ id, key: input.idempotencyKey, actorId: admin.id, eventType: "COMPLAINT_INFO_REQUESTED", payload: { target: input.target, messageHash: requestHash(input.message) }, authorize: () => {}, work: async (tx, row) => {
     const status = input.target === "RESPONDENT" ? "WAITING_RESPONDENT" : "WAITING_COMPLAINANT";
-    const updated = await updateState(tx, row, ["IN_PROGRESS"], { status, respondDueAt: new Date(Date.now() + 48 * HOURS) });
+    const updated = await updateState(tx, row, demoAdmin ? [row.status] : ["IN_PROGRESS"], { status, respondDueAt: new Date(Date.now() + 48 * HOURS),
+      ...(demoAdmin ? { verdict: null, resolutionType: null, refundCents: 0, refundState: "NONE", answeredAt: null, closedAt: null } : {}) });
     await tx.complaintMessage.create({ data: { complaintId: id, senderType: "ADMIN", senderId: admin.id, body: input.message, mediaIds: [], internal: false, idempotencyKey: input.idempotencyKey } });
-    await recordAdminAction({ adminId: admin.id, action: "COMPLAINT_REQUEST_INFO", targetType: "Complaint", targetId: id, detail: { target: input.target } }, tx);
+    await recordAdminAction({ adminId: admin.id, action: "COMPLAINT_REQUEST_INFO", targetType: "Complaint", targetId: id, detail: { target: input.target, demoOverride: demoAdmin } }, tx);
     await notice(tx, row, input.target === "RESPONDENT" ? row.respondentUserId : row.complainantUserId, "COMPLAINT_INFO_REQUESTED", "客服请你补充这件售后事项的说明");
     return updated;
   } }, db);
 }
 export async function addAdminComplaintMessage(id: string, admin: AdminActor, input: AdminComplaintMessageInput, db: typeof prisma = prisma) {
+  const demoAdmin = await isDemoSuper(admin.id);
   return mutate({ id, key: input.idempotencyKey, actorId: admin.id, eventType: input.internal ? "COMPLAINT_INTERNAL_NOTE" : "COMPLAINT_ADMIN_MESSAGE", payload: { bodyHash: requestHash(input.body), internal: input.internal }, authorize: () => {}, work: async (tx, row) => {
-    assertState(row, ["SUBMITTED", "IN_PROGRESS", "WAITING_RESPONDENT", "WAITING_COMPLAINANT", "ANSWERED"]);
+    if (!demoAdmin) assertState(row, ["SUBMITTED", "IN_PROGRESS", "WAITING_RESPONDENT", "WAITING_COMPLAINANT", "ANSWERED"]);
     await tx.complaintMessage.create({ data: { complaintId: id, senderType: "ADMIN", senderId: admin.id, body: input.body, mediaIds: [], internal: input.internal, idempotencyKey: input.idempotencyKey } });
-    await recordAdminAction({ adminId: admin.id, action: input.internal ? "COMPLAINT_INTERNAL_NOTE" : "COMPLAINT_ADMIN_MESSAGE", targetType: "Complaint", targetId: id, detail: { internal: input.internal } }, tx);
+    await recordAdminAction({ adminId: admin.id, action: input.internal ? "COMPLAINT_INTERNAL_NOTE" : "COMPLAINT_ADMIN_MESSAGE", targetType: "Complaint", targetId: id, detail: { internal: input.internal, demoOverride: demoAdmin } }, tx);
     if (!input.internal) {
       await notice(tx, row, row.complainantUserId, "COMPLAINT_ADMIN_MESSAGE", "客服对售后事项有新回复");
       await notice(tx, row, row.respondentUserId, "COMPLAINT_ADMIN_MESSAGE", "客服对售后事项有新回复");
@@ -308,22 +313,24 @@ export async function addAdminComplaintMessage(id: string, admin: AdminActor, in
   } }, db);
 }
 export async function resolveComplaint(id: string, admin: AdminActor, input: ComplaintResolveInput, db: typeof prisma = prisma) {
+  const demoAdmin = await isDemoSuper(admin.id);
   return mutate({ id, key: input.idempotencyKey, actorId: admin.id, eventType: "COMPLAINT_ANSWERED", payload: { verdict: input.verdict, resolutionType: input.resolutionType, refundCents: input.refundCents, replyHash: requestHash(input.reply) }, authorize: () => {}, work: async (tx, row) => {
-    assertState(row, ["IN_PROGRESS", "WAITING_RESPONDENT", "WAITING_COMPLAINANT"]);
-    if (row.status !== "IN_PROGRESS" && row.respondDueAt && row.respondDueAt.getTime() > Date.now()) throw new ComplaintError("CONFLICT", "仍在等待当事人说明，时限届满后才能直接给出结论");
+    if (!demoAdmin) assertState(row, ["IN_PROGRESS", "WAITING_RESPONDENT", "WAITING_COMPLAINANT"]);
+    if (!demoAdmin && row.status !== "IN_PROGRESS" && row.respondDueAt && row.respondDueAt.getTime() > Date.now()) throw new ComplaintError("CONFLICT", "仍在等待当事人说明，时限届满后才能直接给出结论");
     const order = await tx.order.findUniqueOrThrow({ where: { id: row.orderId }, select: { paidPaymentId: true, providerId: true, sitterId: true } });
     const payment = order.paidPaymentId ? await tx.paymentOrder.findUnique({ where: { id: order.paidPaymentId }, select: { status: true, amountTotalCents: true, payerTotalCents: true } }) : null;
     const paidCents = payment?.status === "SUCCESS" ? payment.payerTotalCents ?? payment.amountTotalCents : 0;
     const refund = input.resolutionType === "REFUND_FULL" || input.resolutionType === "REFUND_PARTIAL";
-    if (refund && paidCents === 0) throw new ComplaintError("CONFLICT", "订单没有已确认支付，不能记录退款处理");
-    if (refund && (input.refundCents <= 0 || input.refundCents > paidCents)) throw new ComplaintError("INVALID_INPUT", "退款金额不能超过订单已付金额");
-    if (input.resolutionType === "REFUND_FULL" && input.refundCents !== paidCents) throw new ComplaintError("INVALID_INPUT", "全额退款金额必须等于订单已付金额");
+    if (!demoAdmin && refund && paidCents === 0) throw new ComplaintError("CONFLICT", "订单没有已确认支付，不能记录退款处理");
+    if (!demoAdmin && refund && (input.refundCents <= 0 || input.refundCents > paidCents)) throw new ComplaintError("INVALID_INPUT", "退款金额不能超过订单已付金额");
+    if (!demoAdmin && input.resolutionType === "REFUND_FULL" && input.refundCents !== paidCents) throw new ComplaintError("INVALID_INPUT", "全额退款金额必须等于订单已付金额");
     if (!refund && input.refundCents !== 0) throw new ComplaintError("INVALID_INPUT", "非退款处理的退款金额必须为 0");
-    if (input.verdict === "NOT_UPHELD" && (refund || input.resolutionType === "REDO")) throw new ComplaintError("INVALID_INPUT", "投诉不成立时不能选择退款或重新服务");
-    const updated = await updateState(tx, row, [row.status], { status: "ANSWERED", verdict: input.verdict, resolutionType: input.resolutionType, refundCents: input.refundCents, refundState: refund ? "PENDING" : "NONE", answeredAt: new Date(), respondDueAt: null });
+    if (!demoAdmin && input.verdict === "NOT_UPHELD" && (refund || input.resolutionType === "REDO")) throw new ComplaintError("INVALID_INPUT", "投诉不成立时不能选择退款或重新服务");
+    const updated = await updateState(tx, row, [row.status], { status: "ANSWERED", verdict: input.verdict, resolutionType: input.resolutionType, refundCents: input.refundCents, refundState: refund ? "PENDING" : "NONE", answeredAt: new Date(), respondDueAt: null,
+      ...(demoAdmin ? { closedAt: null } : {}) });
     await tx.complaintMessage.create({ data: { complaintId: id, senderType: "ADMIN", senderId: admin.id, body: input.reply, mediaIds: [], internal: false, idempotencyKey: input.idempotencyKey } });
-    await recordAdminAction({ adminId: admin.id, action: "COMPLAINT_RESOLVE", targetType: "Complaint", targetId: id, detail: { verdict: input.verdict, resolutionType: input.resolutionType, refundCents: input.refundCents, refundState: updated.refundState } }, tx);
-    if (input.verdict !== "NOT_UPHELD" && (refund || input.resolutionType === "REDO")) {
+    await recordAdminAction({ adminId: admin.id, action: "COMPLAINT_RESOLVE", targetType: "Complaint", targetId: id, detail: { verdict: input.verdict, resolutionType: input.resolutionType, refundCents: input.refundCents, refundState: updated.refundState, demoOverride: demoAdmin } }, tx);
+    if (!demoAdmin && input.verdict !== "NOT_UPHELD" && (refund || input.resolutionType === "REDO")) {
       const providerId = order.providerId ?? (order.sitterId ? (await tx.providerProfile.findFirst({ where: { userId: order.sitterId }, select: { id: true } }))?.id : null);
       if (providerId) {
         const countKey = eventKey(id, "provider-upheld-counted");
