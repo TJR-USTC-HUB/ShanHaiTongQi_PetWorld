@@ -19,7 +19,7 @@ export const contractConsentSchema = z.object({
 export type ContractConsent = z.infer<typeof contractConsentSchema>;
 
 export const productContractActionSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("draft") }).strict(),
+  z.object({ action: z.literal("draft"), ownerEdits: z.string().trim().max(1000).optional() }).strict(),
   z.object({ action: z.literal("update_details"), details: contractReviewDetailsSchema }).strict(),
   contractConsentSchema.extend({ action: z.literal("approve") }).strict(),
 ]);

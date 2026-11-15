@@ -118,7 +118,7 @@ test("主人和宠托师通过页面点击完成撮合单主线", async ({ brows
     await expect(owner.getByRole("heading", { name: /服务报告 v\d+/ })).toBeVisible({ timeout: 60_000 });
     await expect(owner.getByText("任务与证据")).toBeVisible();
     await owner.getByRole("button", { name: "确认验收" }).click();
-    await expect(owner.getByText("已验收")).toBeVisible({ timeout: 15_000 });
+    await expect(owner.getByTestId("order-report-details").locator(".section-heading .tag")).toHaveText("已验收", { timeout: 15_000 });
     await assertNoHorizontalOverflow(owner);
     await assertNoHorizontalOverflow(sitter);
   } finally {

@@ -253,11 +253,12 @@ test("确认完整需求后对话页显示真实照护方案卡", async ({ page 
   await page.getByLabel("验证码").fill("246810");
   await page.getByRole("button", { name: "进入山海同栖" }).click();
   await expect(page).toHaveURL(/\/assistant$/);
-  const petName = `规划展示猫${Date.now()}`;
+  // A long decimal suffix looks like a phone number to the privacy redactor.
+  const petName = `规划展示猫${Date.now().toString(36)}`;
   const petResponse = await page.request.post("/api/pets", { data: { name: petName, species: "猫" } });
   expect(petResponse.ok()).toBeTruthy();
   await page.goto("/assistant");
-  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill(`请明天9点在海淀区上门喂${petName}1小时，预算80元，猫粮在厨房柜子里`);
+  await page.locator("textarea[placeholder='说说宠物和这次照护需求']").fill(`请明天9点在海淀区上门喂${petName}，照护1小时，预算80元，猫粮在厨房柜子里`);
   await page.getByRole("button", { name: "发送" }).click();
   const requestCard = page.locator("section.ui-card").filter({ has: page.getByRole("heading", { name: "照护方案", exact: true }) });
   await expect(requestCard).toBeVisible();
@@ -268,7 +269,8 @@ test("确认完整需求后对话页显示真实照护方案卡", async ({ page 
   expect(conversationId).toBeTruthy();
   const address = await page.request.post("/api/addresses", { data: { label: "家", district: "海淀区", detail: "测试路一号楼 101 室", isDefault: true } });
   expect(address.ok(), await address.text()).toBeTruthy();
-  await addressLink.click();
+  // Address navigation is covered separately; a full navigation avoids dev Fast Refresh interrupting this setup step.
+  await page.goto(href!);
   await page.getByRole("button", { name: "使用此地址" }).click();
   await expect(page).toHaveURL(new RegExp(`/assistant\\?conversationId=${conversationId}`));
   const confirmRequest = page.locator("section.ui-card").filter({ has: page.getByRole("heading", { name: "照护方案", exact: true }) }).getByRole("button", { name: "确认需求并建单" });

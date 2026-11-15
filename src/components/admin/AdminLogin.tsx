@@ -1,11 +1,10 @@
 "use client";
 
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { adminRequest } from "./client";
+import { adminRequest, type AdminIdentity } from "./client";
 
 export function AdminLogin() {
-  const router = useRouter();
   const params = useSearchParams();
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -16,10 +15,10 @@ export function AdminLogin() {
     event.preventDefault(); if (!username.trim() || !password) return;
     setBusy(true); setError("");
     try {
-      await adminRequest("/api/admin/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: username.trim(), password }) });
+      const result = await adminRequest<{ admin: AdminIdentity }>("/api/admin/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ username: username.trim(), password }) });
       const next = params.get("next");
-      router.replace(next?.startsWith("/admin/") && !next.startsWith("/admin/login") ? next : "/admin");
-      router.refresh();
+      const destination = next?.startsWith("/admin/") && !next.startsWith("/admin/login") ? next : result.admin.role === "SUPPORT" ? "/admin/complaints" : "/admin/reviews";
+      window.location.assign(destination);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "登录失败，请重试"); }
     finally { setBusy(false); }
   }

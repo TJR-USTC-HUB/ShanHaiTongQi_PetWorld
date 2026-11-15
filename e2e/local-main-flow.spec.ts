@@ -28,6 +28,16 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
 
     await composer.fill("给小雪安排猫咪上门照护，2030-01-02 09:00到10:00，海淀区，预算80元。");
     await owner.getByRole("button", { name: "发送", exact: true }).click();
+    const proposal = owner.locator("section.ui-card").filter({ has: owner.getByRole("heading", { name: "照护方案", exact: true }) });
+    await expect(proposal).toContainText("待补充：服务地点");
+    await proposal.getByRole("link", { name: /选择或更换服务地址/ }).click();
+    await owner.getByRole("button", { name: "新增地址", exact: true }).click();
+    const addressDetail = `测试路 ${Date.now().toString(36)} 室`;
+    await owner.getByLabel("服务区域").selectOption("海淀区");
+    await owner.getByLabel("详细地址").fill(addressDetail);
+    await owner.getByRole("button", { name: "保存地址", exact: true }).click();
+    await owner.locator(".address-book .ui-card").filter({ hasText: addressDetail }).getByRole("button", { name: "使用此地址" }).click();
+    await expect(owner).toHaveURL(/\/assistant\?conversationId=/);
     await owner.getByRole("button", { name: "确认需求并建单", exact: true }).click();
     await expect(owner.getByRole("heading", { name: "补充本次照护资料" })).toBeVisible();
     await owner.getByLabel("疫苗情况", { exact: true }).fill("主人已提供疫苗记录，服务方接单时核对");
@@ -49,7 +59,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
     expect(selected.ok()).toBeTruthy();
     const orderId = (await selected.json()).data.order.id as string;
     const orderPath = `/orders/${encodeURIComponent(orderId)}`;
-    await expect(owner).toHaveURL(/\/assistant$/);
+    await expect(owner).toHaveURL(/\/assistant\?conversationId=/);
     await expect(owner.getByText("主人预算：¥80.00", { exact: true })).toBeVisible();
     await expect(owner.getByText("服务方报价：¥30.00", { exact: true })).toBeVisible();
     const ownerConfirm = owner.getByRole("button", { name: "确认报价与照护方案", exact: true });

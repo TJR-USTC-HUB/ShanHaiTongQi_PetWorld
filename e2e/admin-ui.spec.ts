@@ -26,6 +26,9 @@ test("用户会话不能进入独立人工后台；管理员可审核并查看�
   await expect(page).toHaveURL(/\/admin\/reviews$/);
   await expect(page.getByRole("heading", { name: "注册审核", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "售后投诉" })).toBeVisible();
+  await page.getByRole("link", { name: "岗位看板" }).click();
+  await expect(page.getByRole("heading", { name: "岗位看板", level: 2 })).toBeVisible();
+  await expect(page.getByText("工具调用", { exact: true })).toBeVisible();
 
   await page.goto(`/admin/reviews/${encodeURIComponent(applicationId)}`);
   await expect(page.getByRole("heading", { name: "注册审核详情" })).toBeVisible();

@@ -219,7 +219,7 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
     try {
       const missing = missingFields(card.data);
       if (missing.length > 0) {
-        throw new Error(`请先补充${missing.map((field) => missingFieldLabels[field] ?? field).join("、")}，再生成照护方案`);
+        throw new Error(`请先补充${missing.map((field) => labels[field] ?? field).join("、")}，再生成照护方案`);
       }
       const known = card.data.known && typeof card.data.known === "object" && !Array.isArray(card.data.known) ? card.data.known as Record<string, unknown> : {};
       const response = await fetch("/api/orders/from-conversation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId, ...(typeof known.petId === "string" ? { petId: known.petId } : {}) }) });

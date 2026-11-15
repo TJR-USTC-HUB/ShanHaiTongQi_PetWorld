@@ -11,7 +11,7 @@ export default async function AssistantPage({ searchParams }: { searchParams: Pr
   try {
     const adapter = createLlmAdapter();
     if (adapter.mode === "real") {
-      const names = { deepseek: "DeepSeek", openai: "OpenAI", qwen: "通义千问" } as const;
+      const names = { deepseek: "DeepSeek", openai: "OpenAI", qwen: "通义千问", opendev: "OpenDev" } as const;
       modelStatus = `当前：${names[adapter.provider]} 真实模型（已配置）`;
     }
   } catch { /* 配置不可用时，对话提取会安全回退到规则。 */ }
