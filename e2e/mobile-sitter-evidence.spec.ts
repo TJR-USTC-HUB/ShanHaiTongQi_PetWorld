@@ -47,8 +47,8 @@ test("手机端宠托师可提交图片，核验记录（含图片内容检查�
       await sitter.request.post(`/api/orders/${orderId}/provider-accept`, { data: consent }), "宠托师接单");
 
     // —— 宠托师手机端 ——
+    expect((await sitter.request.post("/api/auth/view-mode", { data: { mode: "sitter" } })).ok()).toBe(true);
     await sitter.goto("/pet-world.html");
-    await sitter.getByRole("button", { name: "切换身份" }).click();
     await expect(sitter.locator("#role-pill")).toHaveText("宠托师");
     await sitter.evaluate(() => (window as unknown as { navigateTo: (page: string) => void }).navigateTo("line"));
     const main = sitter.locator("#main-content");
@@ -65,23 +65,28 @@ test("手机端宠托师可提交图片，核验记录（含图片内容检查�
     let uploaded = 0;
     for (const task of accepted.tasks) {
       const roles = Array.isArray(task.requiredEvidence) ? task.requiredEvidence.filter((role): role is "BEFORE" | "AFTER" | "SINGLE" => role === "BEFORE" || role === "AFTER" || role === "SINGLE") : [];
+      if (!roles.length) continue;
+      await sitter.locator(`[data-task-open="${task.id}"]`).click();
+      const detail = sitter.locator("#sitter-task-dialog");
+      let taskUploaded = 0;
       for (const role of roles) {
         const input = sitter.locator(`input[type="file"][onchange*="uploadFile('${task.id}','${role}'"]`);
         await input.setInputFiles({ name: `${task.code}-${role}.png`, mimeType: "image/png", buffer: png });
         uploaded += 1;
-        await expect(main.locator('img[alt]:not([alt=""])')).toHaveCount(uploaded, { timeout: 60_000 });
+        taskUploaded += 1;
+        await expect(detail.locator('img[alt]:not([alt=""])')).toHaveCount(taskUploaded, { timeout: 60_000 });
       }
+      await expect(detail).toContainText("补充上传（非站内相机）");
+      await expect(detail).toContainText("图片内容未经模型核验");
+      await expect(detail).toContainText("图片内容核验未启用");
+      await expect(detail).toContainText(/核验：/);
+      await sitter.getByRole("button", { name: "关闭任务详情" }).click();
     }
     expect(uploaded).toBeGreaterThan(0);
 
-    // 核验记录：来源如实标为补充上传；图片内容未经模型核验（e2e 强制规则模式，视觉核验未启用）
-    await expect(main).toContainText("补充上传（非站内相机）");
-    await expect(main).toContainText("图片内容未经模型核验");
-    await expect(main).toContainText("图片内容核验未启用");
-    await expect(main).toContainText(/核验：/);
-
     // 提交每个任务的记录（核验题按宠物名回答）
     for (const task of accepted.tasks.filter((item) => item.code !== "CHECKIN" && item.code !== "CHECKOUT")) {
+      await sitter.locator(`[data-task-open="${task.id}"]`).click();
       const amount = sitter.locator(`#sitter-amount-${task.id}`);
       if (await amount.count()) await amount.fill("40");
       const observation = sitter.locator(`#sitter-observation-${task.id}`);
@@ -89,6 +94,7 @@ test("手机端宠托师可提交图片，核验记录（含图片内容检查�
       for (const question of await sitter.locator(`[data-sitter-question="${task.id}"]`).all()) await question.fill(pet.name);
       await sitter.locator(`button[onclick*="submitTask('${task.id}')"]`).click();
       await expect(sitter.locator(`button[onclick*="submitTask('${task.id}')"]`)).toHaveText("已提交", { timeout: 60_000 });
+      await sitter.getByRole("button", { name: "关闭任务详情" }).click();
     }
     await sitter.getByRole("button", { name: "演示定位：签退并生成报告草案" }).click();
     await expect(sitter.getByRole("button", { name: /查看服务报告草案/ })).toBeVisible({ timeout: 60_000 });
