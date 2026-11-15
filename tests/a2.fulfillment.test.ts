@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { prisma } from "@/server/db";
-import { checkInVisit, classifyLocation, draftFulfillmentReport, acceptFulfillmentReport, submitTaskData, submitTaskEvidence, verifyTask } from "@/server/orders/fulfillment";
+import { checkInVisit, classifyLocation, draftFulfillmentReport, acceptFulfillmentReport, issueCaptureToken, submitTaskData, submitTaskEvidence, verifyTask } from "@/server/orders/fulfillment";
 
 const suffix = `fulfillment-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let ownerId = "";
@@ -60,8 +60,10 @@ describe("V1.3 fulfillment verification loop", () => {
 
     const before = await image({ r: 240, g: 220, b: 180 });
     const after = await image({ r: 180, g: 220, b: 240 });
-    await submitTaskEvidence({ taskId, actorId: sitterId, buffer: before, mimeType: "image/png", evidenceRole: "BEFORE", idempotencyKey: `${suffix}-before` });
-    const finalEvidence = await submitTaskEvidence({ taskId, actorId: sitterId, buffer: after, mimeType: "image/png", evidenceRole: "AFTER", idempotencyKey: `${suffix}-after` });
+    const beforeToken = await issueCaptureToken({ taskId, actorId: sitterId });
+    await submitTaskEvidence({ taskId, actorId: sitterId, buffer: before, mimeType: "image/png", evidenceRole: "BEFORE", captureToken: beforeToken.token, idempotencyKey: `${suffix}-before` });
+    const afterToken = await issueCaptureToken({ taskId, actorId: sitterId });
+    const finalEvidence = await submitTaskEvidence({ taskId, actorId: sitterId, buffer: after, mimeType: "image/png", evidenceRole: "AFTER", captureToken: afterToken.token, idempotencyKey: `${suffix}-after` });
     expect(finalEvidence.verification.fulfillmentState).toBe("EVIDENCE_SUPPORTED");
     expect((await prisma.issueV13.findUniqueOrThrow({ where: { id: issue.id } })).status).toBe("RESOLVED");
     expect(await prisma.notificationV13.count({ where: { orderId, issueId: issue.id } })).toBe(1);

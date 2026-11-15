@@ -250,13 +250,17 @@ export async function rateProductOrder(input: { orderId: string; actorId: string
   return { id: event.id, kind: input.kind, score: input.score };
 }
 
-export async function draftProductContract(orderId: string, ownerId: string, db: Db = defaultPrisma) {
+export async function draftProductContract(orderId: string, ownerId: string, db: Db = defaultPrisma, ownerEdits?: string) {
   const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" }, take: 1 } } });
   if (!order || order.ownerId !== ownerId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", order ? "只有宠主可以生成协议草案" : "订单不存在");
   if (!["DRAFT", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) throw new OrderError("CONFLICT", "当前订单阶段不能生成协议草案");
-  const parsed = parsedRequestSchema.parse({ ...record(order.requestParsed), requestId: order.requestId ?? `order:${order.id}`, known: record(record(order.requestParsed).known), missingRequired: [], ownerQuestions: [], sourceSpans: Array.isArray(record(order.requestParsed).sourceSpans) ? record(order.requestParsed).sourceSpans : [] });
+  const existingKnown = record(record(order.requestParsed).known);
+  const existingRequirements = Array.isArray(existingKnown.specialRequirements) ? existingKnown.specialRequirements.filter((item): item is string => typeof item === "string") : [];
+  const known = ownerEdits?.trim() ? { ...existingKnown, specialRequirements: [...existingRequirements, ownerEdits.trim()] } : existingKnown;
+  const sourceSpans = Array.isArray(record(order.requestParsed).sourceSpans) ? record(order.requestParsed).sourceSpans as Array<{ field: string; text: string; source: "owner_message" | "pet_profile" | "provider_offer" | "USER_MESSAGE" }> : [];
+  const parsed = parsedRequestSchema.parse({ ...record(order.requestParsed), requestId: order.requestId ?? `order:${order.id}`, known, missingRequired: [], ownerQuestions: [], sourceSpans: [...sourceSpans, ...(ownerEdits?.trim() ? [{ field: "specialRequirements", text: ownerEdits.trim(), source: "owner_message" as const }] : [])] });
   const input = { order: { orderId: order.id, source: order.source, ownerId: order.ownerId, petId: order.petId, ...(order.providerId ? { providerId: order.providerId } : {}), status: order.status, ...(order.district ? { district: order.district } : {}), serviceType: "CAT_HOME_VISIT" as const, ...(order.contracts[0] ? { contractVersion: order.contracts[0].version } : {}) }, nextVersion: (order.contracts[0]?.version ?? 0) + 1, pet: petSnapshot(order.pet), request: parsed, taskPreferences: [], historyOmissions: [] };
-  const result = await generateCareContract(input);
+  const result = await generateCareContract(input, undefined, { previousDraft: order.contracts[0]?.content, ownerEdits });
   const saved = await createCareContractVersion({ orderId, actorId: ownerId, content: result.draft as unknown as Prisma.InputJsonValue, requiredEvidence: result.draft.tasks.map((task) => task.requiredEvidence), verificationQuestions: result.draft.tasks.flatMap((task) => task.verificationQuestions ?? []), contractHash: result.draft.contentHash }, db);
   return { contract: saved, draft: result.draft, mode: result.mode, fallbackReason: result.fallbackReason };
 }

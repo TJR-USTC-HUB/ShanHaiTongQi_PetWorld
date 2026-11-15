@@ -11,6 +11,7 @@ import {
   submitTaskEvidence,
   validateFulfillmentReportSnapshot,
   verifyTask,
+  reportLocationIssue,
 } from "@/server/orders/fulfillment";
 import { getEvidenceForActor, getLatestFulfillmentReport, getTaskVerification } from "@/server/orders/fulfillment";
 
@@ -61,7 +62,8 @@ describe("chain fulfillment rules and records", () => {
     expect(missing.fulfillmentState).toBe("INSUFFICIENT");
     expect((await prisma.verificationV13.findUnique({ where: { id: missing.id } }))?.ruleFindings).toContain("MISSING_EVIDENCE");
     const photo = await image({ r: 180, g: 220, b: 240 });
-    await submitTaskEvidence({ taskId: waterTaskId, actorId: sitterId, buffer: photo, mimeType: "image/png", evidenceRole: "BEFORE", idempotencyKey: `${suffix}-water-before` });
+    const beforeToken = await issueCaptureToken({ taskId: waterTaskId, actorId: sitterId });
+    await submitTaskEvidence({ taskId: waterTaskId, actorId: sitterId, buffer: photo, mimeType: "image/png", evidenceRole: "BEFORE", captureToken: beforeToken.token, idempotencyKey: `${suffix}-water-before` });
     const stillMissing = await verifyTask(waterTaskId, sitterId);
     expect(stillMissing.fulfillmentState).toBe("INSUFFICIENT");
     expect(stillMissing.id).not.toBe(missing.id);
@@ -79,19 +81,54 @@ describe("chain fulfillment rules and records", () => {
     const wrongAnswer = await prisma.verificationV13.findFirstOrThrow({ where: { taskId: questionTaskId }, orderBy: { createdAt: "desc" } });
     expect(wrongAnswer.fulfillmentState).toBe("INCONSISTENT");
     expect(wrongAnswer.ruleFindings).toContain("ANSWER_MISMATCH");
+    await submitTaskData({ taskId: questionTaskId, actorId: sitterId, answers: {}, idempotencyKey: `${suffix}-question-missing` });
+    const missingAnswer = await prisma.verificationV13.findFirstOrThrow({ where: { taskId: questionTaskId }, orderBy: { createdAt: "desc" } });
+    expect(missingAnswer.fulfillmentState).toBe("INSUFFICIENT");
+    expect(missingAnswer.ruleFindings).toContain("ANSWER_MISSING");
     await submitTaskData({ taskId: observeTaskId, actorId: sitterId, observation: "发现呕吐，需要人工确认", idempotencyKey: `${suffix}-observe-data` });
     const safety = await prisma.verificationV13.findFirstOrThrow({ where: { taskId: observeTaskId }, orderBy: { createdAt: "desc" } });
     expect(safety.fulfillmentState).toBe("HUMAN_REVIEW");
     const notification = await prisma.notificationV13.findFirstOrThrow({ where: { orderId, type: "PET_SAFETY_CONCERN" } });
     expect(notification.userId).toBe(ownerId);
     expect(await prisma.issueV13.count({ where: { orderId, type: "PET_SAFETY_CONCERN" } })).toBe(1);
+    const submissionKey = `${suffix}-observe-idempotent`;
+    const firstSubmission = await submitTaskData({ taskId: observeTaskId, actorId: sitterId, observation: "无异常", idempotencyKey: submissionKey });
+    const replaySubmission = await submitTaskData({ taskId: observeTaskId, actorId: sitterId, observation: "无异常", idempotencyKey: submissionKey });
+    expect(replaySubmission.task.id).toBe(firstSubmission.task.id);
+    expect(replaySubmission.verification?.id).toBe(firstSubmission.verification?.id);
+    expect(await prisma.orderEventV13.count({ where: { orderId, idempotencyKey: `task-submission:${observeTaskId}:${submissionKey}` } })).toBe(1);
+  });
+
+  it("marks evidence received outside the visit window as a time conflict", async () => {
+    const prior = await prisma.visitV13.findUniqueOrThrow({ where: { id: visitId }, select: { checkoutAt: true } });
+    await prisma.visitV13.update({ where: { id: visitId }, data: { checkoutAt: new Date(Date.now() - 1_000) } });
+    const token = await issueCaptureToken({ taskId: waterTaskId, actorId: sitterId });
+    await submitTaskEvidence({ taskId: waterTaskId, actorId: sitterId, buffer: await image(), mimeType: "image/png", evidenceRole: "AFTER", captureToken: token.token, idempotencyKey: `${suffix}-water-after-outside-window` });
+    const result = await verifyTask(waterTaskId, sitterId);
+    expect(result.fulfillmentState).toBe("INCONSISTENT");
+    expect(result.ruleFindings).toContain("EVIDENCE_TIME_CONFLICT");
+    await prisma.visitV13.update({ where: { id: visitId }, data: { checkoutAt: prior.checkoutAt } });
+  });
+
+  it("keeps a concurrent replay to one issue and one owner notification", async () => {
+    await Promise.all([
+      reportLocationIssue({ visitId, actorId: sitterId, phase: "depart", state: "LOCATION_FLAGGED" }),
+      reportLocationIssue({ visitId, actorId: sitterId, phase: "depart", state: "LOCATION_FLAGGED" }),
+    ]);
+    const events = await prisma.orderEventV13.findMany({ where: { orderId, idempotencyKey: `location-issue:depart:${visitId}:LOCATION_FLAGGED` } });
+    expect(events).toHaveLength(1);
+    const issues = await prisma.issueV13.findMany({ where: { orderId, type: "LOCATION_CONFLICT", reason: { contains: "偏离" } } });
+    expect(issues).toHaveLength(1);
+    expect(await prisma.notificationV13.count({ where: { issueId: issues[0]?.id } })).toBe(1);
   });
 
   it("marks the same image across tasks and keeps idempotent uploads", async () => {
     const photo = await image({ r: 240, g: 180, b: 160 });
-    const first = await submitTaskEvidence({ taskId: feedTaskId, actorId: sitterId, buffer: photo, mimeType: "image/png", evidenceRole: "SINGLE", idempotencyKey: `${suffix}-same-image-feed` });
+    const feedToken = await issueCaptureToken({ taskId: feedTaskId, actorId: sitterId });
+    const first = await submitTaskEvidence({ taskId: feedTaskId, actorId: sitterId, buffer: photo, mimeType: "image/png", evidenceRole: "SINGLE", captureToken: feedToken.token, idempotencyKey: `${suffix}-same-image-feed` });
     const retry = await submitTaskEvidence({ taskId: feedTaskId, actorId: sitterId, buffer: photo, mimeType: "image/png", evidenceRole: "SINGLE", idempotencyKey: `${suffix}-same-image-feed` });
-    const second = await submitTaskEvidence({ taskId: waterTaskId, actorId: sitterId, buffer: photo, mimeType: "image/png", evidenceRole: "AFTER", idempotencyKey: `${suffix}-same-image-water` });
+    const waterToken = await issueCaptureToken({ taskId: waterTaskId, actorId: sitterId });
+    const second = await submitTaskEvidence({ taskId: waterTaskId, actorId: sitterId, buffer: photo, mimeType: "image/png", evidenceRole: "AFTER", captureToken: waterToken.token, idempotencyKey: `${suffix}-same-image-water` });
     expect(retry.evidence.id).toBe(first.evidence.id);
     expect(second.evidence.id).not.toBe(first.evidence.id);
     expect(second.evidence.duplicateFlag).toBe(true);

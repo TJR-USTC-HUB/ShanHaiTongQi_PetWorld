@@ -20,7 +20,7 @@ export async function recordEvidence(input: EvidenceInput, db: Db = defaultPrism
   return db.$transaction(async (tx) => {
     const row = await tx.evidenceV13.create({ data: { ...input, duplicateFlag: Boolean(duplicate), duplicateOfId: duplicate?.id ?? null } });
     if (duplicate) {
-      await tx.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: "DUPLICATE_MEDIA", reason: "检测到相同原始文件哈希，已标记待核实", status: "OPEN" } });
+      await tx.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: "DUPLICATE_MEDIA", reason: "检测到相同原始文件哈希，已标记待核实", status: "RESOLVED", resolution: { markerOnly: true } } });
     }
     return row;
   }).catch((error) => {

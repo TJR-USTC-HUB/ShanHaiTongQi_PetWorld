@@ -289,7 +289,7 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
   }
   for (const [index, history] of input.historyOmissions.entries()) note(`history-${index}`, `重点复核${templates.find((task) => task.code === history.code)!.title}的记录完整性；既往缺项不代表主观造假。`, [source("service_history", history.code, history.quote, history.reportId)]);
 
-  const labels: Record<CareTaskCode, string> = { CHECKIN: "签到", FEED: "喂食|投喂|喂猫", WATER: "换水", LITTER: "清理猫砂|猫砂", OBSERVE: "观察", CHECKOUT: "签退" };
+  const labels: Record<CareTaskCode, string> = { CHECKIN: "签到", FEED: "喂食|投喂|喂猫", WATER: "换水", LITTER: "清理猫砂|猫砂", OBSERVE: "观察", VENTILATE: "通风", PICKUP: "收取物品|收快递", CHECKOUT: "签退" };
   const preferences = [...input.taskPreferences];
   for (const text of trusted("specialRequirements") ?? []) for (const code of Object.keys(labels) as CareTaskCode[]) {
     if (new RegExp(`^(?:本次)?(?:不用|无需|不需要|不要)(?:进行)?(?:${labels[code]})[。！!\\s]*$`).test(text)) preferences.push({ code, action: "omit", ownerQuote: text });
@@ -316,6 +316,14 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
     verificationQuestions: [] as PersonalizedCareContract["tasks"][number]["verificationQuestions"],
     checks: templateChecks(task.code, input, amountG, enabled),
   }));
+  const extraRequests = trusted("specialRequirements") ?? [];
+  const appendExtraTask = (code: CareTaskCode, title: string, instruction: string, match: RegExp) => {
+    const quote = extraRequests.find((text) => match.test(text));
+    if (!quote || tasks.some((task) => task.code === code)) return;
+    tasks.push({ code, title, instruction, required: true, requiredEvidence: [], evidenceRequirements: ["OBSERVATION_TEXT"], sources: [source("request", "specialRequirements", quote, request.requestId)], verificationQuestions: [], checks: [check(`${code}-NOTE`, "TEXT_NOTE", { label: title }, "能说明服务者是否提交了该新增事项的记录。")] });
+  };
+  appendExtraTask("VENTILATE", "离开前通风", "离开前开窗通风十分钟，再确认窗户已关好。", /开窗|通风/);
+  appendExtraTask("PICKUP", "离开前收取物品", "按主人本次要求收取指定物品并记录结果。", /收快递|收取物品|取件/);
   if (tasks.some((task) => task.code === "FEED") && amountG !== undefined && !foodBrand) problem("MISSING_FOOD_BRAND", ["feeding.foodBrand"], "已知投喂克数，请主人确认食物品牌；生成器不猜品牌。");
   const observePhoto = (trusted("specialRequirements") ?? []).find((text) => /观察.{0,8}(?:拍照|照片)/.test(text) && !/不用|无需|不需要|不要/.test(text));
   const observationTask = tasks.find((task) => task.code === "OBSERVE");
@@ -329,7 +337,7 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
   applyPhotoLimit(tasks, effectiveLimits(options).photos);
   if ((trusted("specialRequirements") ?? []).some((text) => /不要拍照|不拍照|禁止拍照/.test(text)) && tasks.some((task) => task.evidenceRequirements.some((kind) => /IMAGE/.test(kind)))) problem("EVIDENCE_PREFERENCE_CONFLICT", ["specialRequirements", "evidenceRequirements"], "禁止拍照与必需影像证据有冲突，请主人和服务方确认。");
   if (!provider || !provider.serviceTypes.includes("CAT_HOME_VISIT")) problem("PROVIDER_SERVICE_SCOPE", ["provider.serviceTypes"], "请确认服务方提供猫咪上门基础照护。");
-  for (const task of tasks) if (provider && !provider.taskCodes.includes(task.code)) problem("PROVIDER_TASK_SCOPE", [task.code, "provider.taskCodes"], `服务方未声明可执行${task.title}，请双方确认。`);
+  for (const task of tasks) if (provider && !provider.taskCodes.includes(task.code) && !["VENTILATE", "PICKUP"].includes(task.code)) problem("PROVIDER_TASK_SCOPE", [task.code, "provider.taskCodes"], `服务方未声明可执行${task.title}，请双方确认。`);
   const observe = tasks.find((task) => task.code === "OBSERVE");
   if (observe) for (const [field, prompt] of [["catCount", "档案中本次照护的猫有几只？"], ["color", "你看到的照护对象是什么毛色？"], ["breed", "档案中的照护对象是什么品种？"], ["name", "本次照护对象的名字是什么？"]] as const) {
     if (observe.verificationQuestions!.length >= 2) break;

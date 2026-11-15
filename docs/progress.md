@@ -470,3 +470,13 @@
 - 需要决定：是否在 OpenDev Key 验证成功后把 `LLM_PROVIDER` 切换为 `opendev`。
 - commit：`6b49722`。
 
+## 2026-11-15 04:55  chain  后半链校验与演示补强  [完成]
+- 做了什么：补齐任务提交的缺失核验题和服务时段冲突结论；任务数据、异常事件和通知均按幂等键收敛；并发异常重放只保留一张工单和一条通知；证据上传强制一次性站内采集凭据；新增通风/收取物品协议任务并保留个性化来源；扩展协议任务上限并保留旧版本。
+- 验收结果：专项 `tests/chain.fulfillment.test.ts` 8 项、`tests/chain.edge.test.ts` 4 项通过；`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 真实输出 37 个测试文件、225 个测试通过（33.30s）；`CI=1 pnpm e2e` 真实输出 18 passed、1 skipped（48.2s）；`pnpm build` 通过并生成 55 个页面/路由；`DEMO_MODE=true AI_MODE=fake APP_URL=http://127.0.0.1:3000 pnpm demo:run` 两轮通过，撮合单为 `PLATFORM_COMMISSION/SIMULATED`，商家自有单为 `TOOL_FEE/SIMULATED`。
+- 改动：`fulfillment.ts`、`evidence.ts`、任务证据接口、照护协议 schema/模板、订单草案版本、链路集成测试。
+- fake / 真实模型：本阶段自动化和演示使用 fake/规则路径；未在本阶段用真实模型或真机相机、定位、HTTPS。
+- 遗留问题：页面仍需在下一段补齐工单过程和报告逐项回查的可见细节；旧数据库表和兼容重定向按既定方案保留。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。
+- commit：待提交。
+
