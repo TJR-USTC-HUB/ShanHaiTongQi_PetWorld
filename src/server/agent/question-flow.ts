@@ -1,0 +1,73 @@
+import type { ConversationState, PetConversationDraft } from "@/lib/contracts";
+
+/**
+ * 对话里“下一个要问什么”和给用户的快捷选项（点选，不用打字）。
+ * 规则全在服务端：对话响应和重新打开对话时用同一个函数，选项不会因为刷新丢失。
+ */
+
+/** 对话里主动追问的宠物字段：种类（必须）、饮食禁忌、注意事项。毛色、年龄、性格、饮食、名字都是可选的，不追问。 */
+export const ASKED_PET_FIELDS = ["species", "taboos", "careNotes"] as const;
+export function askablePetFields(draft: PetConversationDraft): string[] {
+  return ASKED_PET_FIELDS.filter((key) => !draft.fields[key]);
+}
+
+export type QuickReplyItem = { label: string; value: string };
+export type QuickReplies = {
+  /** 正在追问的字段，如 taboos / preferredStart / serviceAddressRef */
+  target: string;
+  /** choice：点选项即发送；time：“其他”是日期时间选择；address：由前端列出已保存地址和当前位置；number：“其他”是数字输入 */
+  kind: "choice" | "address";
+  items: QuickReplyItem[];
+  other?: { label: string; input: "text" | "datetime" | "number"; placeholder?: string; prefix?: string; suffix?: string };
+};
+
+/** 下一个要追问的字段（与 respond 里选问题的顺序一致）。没有要问的返回 undefined。 */
+export function nextQuestionTarget(state: ConversationState): string | undefined {
+  const unconfirmed = state.petDrafts.filter((draft) => !draft.confirmedPetId);
+  const requestDraft = state.requestDraft;
+  const petFirst = requestDraft && !state.context.pets.length ? unconfirmed.find((draft) => askablePetFields(draft).length) : undefined;
+  if (petFirst) return askablePetFields(petFirst)[0];
+  if (requestDraft) return requestDraft.missingRequired[0];
+  const incomplete = unconfirmed.find((draft) => askablePetFields(draft).length);
+  return incomplete ? askablePetFields(incomplete)[0] : undefined;
+}
+
+const timeOptions = (day: string, walking: boolean): QuickReplyItem[] => (walking
+  ? [`${day}早上8点`, `${day}下午5点`, `${day}晚上7点`]
+  : [`${day}上午9点`, `${day}下午2点`, `${day}晚上7点`]).map((label) => ({ label, value: label }));
+
+export function quickRepliesFor(target: string | undefined, state: ConversationState): QuickReplies | undefined {
+  if (!target) return undefined;
+  const known = state.requestDraft?.known;
+  switch (target) {
+    case "species":
+      return { target, kind: "choice", items: ["猫", "狗", "兔子", "鸟", "仓鼠", "乌龟"].map((label) => ({ label, value: `是${label}` })), other: { label: "其他动物", input: "text", placeholder: "如：蛇、刺猬、雪貂" } };
+    case "taboos":
+      return { target, kind: "choice", items: [
+        { label: "没有禁忌", value: "没有饮食禁忌" }, { label: "不能喂零食", value: "不能喂零食" }, { label: "不能吃鸡肉", value: "不能吃鸡肉" }, { label: "对海鲜过敏", value: "对海鲜过敏" },
+      ], other: { label: "其他禁忌", input: "text", placeholder: "如：不能吃牛肉" } };
+    case "careNotes":
+      return { target, kind: "choice", items: [
+        { label: "没有特别注意", value: "没有" }, { label: "怕生，保持距离", value: "怕生，保持距离" }, { label: "进门要小声", value: "进门要小声" }, { label: "不要打扰休息", value: "不要打扰它休息" },
+      ], other: { label: "其他注意事项", input: "text", placeholder: "如：门要关好" } };
+    case "preferredStart": {
+      const day = state.requestDraft?.sourceSpans.find((span) => span.field === "preferredDateText")?.text ?? "明天";
+      return { target, kind: "choice", items: timeOptions(day, known?.serviceType === "DOG_WALKING"), other: { label: "其他时间", input: "datetime" } };
+    }
+    case "budgetCents":
+      return { target, kind: "choice", items: ["50", "80", "100", "150"].map((amount) => ({ label: `${amount}元`, value: `预算${amount}元` })), other: { label: "其他金额", input: "number", prefix: "预算", suffix: "元" } };
+    case "durationMinutes":
+      return { target, kind: "choice", items: [{ label: "30分钟", value: "服务30分钟" }, { label: "1小时", value: "服务1小时" }, { label: "2小时", value: "服务2小时" }], other: { label: "其他时长", input: "number", prefix: "服务", suffix: "分钟" } };
+    case "petId":
+      return state.context.pets.length ? { target, kind: "choice", items: state.context.pets.slice(0, 6).map((pet) => ({ label: pet.name, value: `给${pet.name}` })) } : undefined;
+    case "serviceType":
+      return { target, kind: "choice", items: [{ label: "上门喂养照护", value: "我想要上门喂养照护" }, { label: "洗护美容", value: "我想要洗护美容" }, { label: "遛狗", value: "我想要遛狗" }] };
+    case "serviceAddressRef":
+      // 已保存地址、当前位置、新增地址由前端列出（地址不进入对话和模型）
+      return { target, kind: "address", items: [] };
+    default:
+      return undefined;
+  }
+}
+
+export const quickRepliesForState = (state: ConversationState): QuickReplies | undefined => quickRepliesFor(nextQuestionTarget(state), state);

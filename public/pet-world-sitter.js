@@ -113,12 +113,61 @@
   }
   function rolesFor(task) { return Array.isArray(task.requiredEvidence) ? task.requiredEvidence.filter(role => ['BEFORE', 'AFTER', 'SINGLE'].includes(role)) : []; }
   function questionsFor(task) { return Array.isArray(task.verificationQuestions) ? task.verificationQuestions.filter(q => q && typeof q === 'object') : []; }
+
+  /* ---------- 遛狗：实时定位上报 ---------- */
+  const walk = { taskId: '', watching: false, watchId: null, timer: null, buffer: [], view: null, note: '' };
+  function walkText(view) {
+    if (!view) return '尚未开始';
+    const s = view.summary || {};
+    return `已遛 ${s.durationMinutes || 0} 分钟 · 累计 ${s.distanceM || 0} 米 · ${view.last ? `最近定位 ${view.last.ageSeconds} 秒前` : '还没有定位点'}`;
+  }
+  function walkPanel(task) {
+    if (String(task.code || '').toUpperCase() !== 'WALK' || task.status === 'SUBMITTED') return '';
+    const mine = walk.taskId === task.id;
+    const view = mine ? walk.view : null;
+    const verdict = view && view.verdict ? `<p class="text-[10px] ${view.verdict.state === 'EVIDENCE_SUPPORTED' ? 'text-[#3F6B37]' : 'text-[#B5442E]'}" data-testid="walk-verdict">${esc(view.verdict.reason)}</p>` : '';
+    const expect = view && view.expect ? `<p class="text-[10px] text-[#9A8578]">约定：至少 ${esc(view.expect.minMinutes)} 分钟、${esc(view.expect.minMeters)} 米</p>` : '';
+    return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2" data-testid="walk-panel"><p class="text-[10px] font-bold">遛狗轨迹 · <span data-testid="walk-summary">${esc(walkText(view))}</span></p>${expect}${verdict}${walk.note && mine ? `<p class="text-[10px] text-[#B5442E]">${esc(walk.note)}</p>` : ''}`
+      + `<div class="flex flex-wrap gap-2 mt-1">`
+      + (walk.watching && mine ? `<button onclick="PetWorldSitter.walkStop('${esc(task.id)}')" class="coral-sticker-btn px-3 py-1.5 rounded-xl text-xs">结束遛狗</button>` : `<button onclick="PetWorldSitter.walkStart('${esc(task.id)}')" ${state.busy ? 'disabled' : ''} class="coral-sticker-btn px-3 py-1.5 rounded-xl text-xs">开始遛狗（实时定位）</button>`)
+      + (demoOn() ? `<button onclick="PetWorldSitter.walkDemo('${esc(task.id)}')" ${state.busy ? 'disabled' : ''} class="text-[10px] text-[#5C87A8] underline" data-testid="walk-demo">模拟遛狗路线（演示）</button>` : '')
+      + `</div><p class="text-[9px] text-[#9A8578] mt-1">开始后请保持页面打开和定位开启；主人能看到你的实时位置，结束后再提交任务。</p></div>`;
+  }
+  async function walkFlush(taskId) {
+    if (!walk.buffer.length) return;
+    const points = walk.buffer.splice(0, 60);
+    try { walk.view = (await jsonPost(`/api/tasks/${encodeURIComponent(taskId)}/track`, { points })); walk.note = ''; }
+    catch (error) { walk.buffer.unshift(...points); walk.note = error.message || '定位上报失败，稍后自动重试'; }
+    rerender();
+  }
+  function walkStart(taskId) {
+    if (!navigator.geolocation || !window.isSecureContext) { walk.taskId = taskId; walk.note = '当前网页不是 HTTPS，手机不允许持续定位；演示请用“模拟遛狗路线”，真机请用 HTTPS 地址。'; rerender(); return; }
+    walk.taskId = taskId; walk.buffer = []; walk.note = ''; walk.watching = true;
+    walk.watchId = navigator.geolocation.watchPosition(
+      position => { walk.buffer.push({ latitude: Number(position.coords.latitude.toFixed(6)), longitude: Number(position.coords.longitude.toFixed(6)), accuracyM: Math.round(position.coords.accuracy), recordedAt: new Date(position.timestamp).toISOString() }); },
+      error => { walk.note = error.code === 1 ? '没有获得定位权限，请在浏览器里允许定位后重新开始。' : '暂时没有取得定位，请保持定位开启。'; rerender(); },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+    walk.timer = setInterval(() => { void walkFlush(taskId); }, 10000);
+    rerender();
+  }
+  async function walkStop(taskId) {
+    if (walk.watchId !== null) navigator.geolocation.clearWatch(walk.watchId);
+    clearInterval(walk.timer); walk.watching = false; walk.watchId = null;
+    await walkFlush(taskId);
+    toast('已结束遛狗，可以提交任务了');
+  }
+  async function walkDemo(taskId) {
+    walk.taskId = taskId; state.busy = true; rerender();
+    try { walk.view = await jsonPost(`/api/tasks/${encodeURIComponent(taskId)}/track`, { demo: { minutes: 60, meters: 3000 } }); walk.note = ''; toast('已生成模拟遛狗路线（演示）'); }
+    catch (error) { walk.note = error.message || '模拟路线生成失败'; }
+    finally { state.busy = false; rerender(); }
+  }
   function taskForm(task) {
     const code = String(task.code || '').toUpperCase();
     const amount = code.includes('FEED') || /\d+\s*(?:克|g)/i.test(task.instruction || '');
     const observation = code.includes('OBSERVE');
     const questions = questionsFor(task);
-    return `<div class="mt-2 space-y-2">${rolesFor(task).map(role => { const evidence = (task.evidences || []).filter(item => item.evidenceRole === role); return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2"><p class="text-[10px] font-bold">${esc(role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')} · 已接收 ${evidence.length} 张</p><button onclick="PetWorldSitter.openCamera('${esc(task.id)}','${role}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[10px] text-[#5C87A8] underline">${window.petWorldIcon('sitter', 'sitter-photo-upload', 16)} 打开站内相机</button>${task.status !== 'SUBMITTED' ? `<label class="ml-3 text-[10px] text-[#5C87A8] underline cursor-pointer" data-testid="system-camera">拍照（系统相机/水印相机）<input type="file" accept="image/*" capture="environment" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.cameraFile('${esc(task.id)}','${role}',this)"></label>` : ''}${demoOn() && task.status !== 'SUBMITTED' ? `<label class="ml-3 text-[10px] text-[#5C87A8] underline cursor-pointer">从相册选图（演示）<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.uploadFile('${esc(task.id)}','${role}',this)"></label>` : ''}<div class="flex flex-wrap">${evidence.map(item => V().thumb(item, esc, role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')).join('')}</div></div>`; }).join('')}${amount ? `<label class="block text-[10px]">本次喂食量（克）<input id="sitter-amount-${esc(task.id)}" type="number" min="0.1" step="0.1" class="field mt-1" value="${esc(task.submission && task.submission.amountG || '')}"></label>` : ''}${questions.map(q => `<label class="block text-[10px]">${esc(q.prompt || '核验问题')}<input data-sitter-question="${esc(task.id)}" data-question-id="${esc(q.id || '')}" class="field mt-1" placeholder="按现场实际填写"></label>`).join('')}${observation ? `<label class="block text-[10px]">现场观察记录<textarea id="sitter-observation-${esc(task.id)}" class="field mt-1" rows="2">${esc(task.submission && task.submission.observation || '')}</textarea></label>` : ''}<button onclick="PetWorldSitter.submitTask('${esc(task.id)}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-[#5C87A8] text-white">${task.status === 'SUBMITTED' ? '已提交' : '提交任务记录'}</button>${(task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status)).map(issue => `<div class="text-[10px] text-[#8A5A17]">待处理：${esc(issue.reason)}<button onclick="PetWorldSitter.recheck('${esc(issue.id)}')" class="ml-2 underline">补证后重新核验</button></div>`).join('')}</div>`;
+    return `<div class="mt-2 space-y-2">${rolesFor(task).map(role => { const evidence = (task.evidences || []).filter(item => item.evidenceRole === role); return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2"><p class="text-[10px] font-bold">${esc(role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')} · 已接收 ${evidence.length} 张</p><button onclick="PetWorldSitter.openCamera('${esc(task.id)}','${role}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[10px] text-[#5C87A8] underline">${window.petWorldIcon('sitter', 'sitter-photo-upload', 16)} 打开站内相机</button>${task.status !== 'SUBMITTED' ? `<label class="ml-3 text-[10px] text-[#5C87A8] underline cursor-pointer" data-testid="system-camera">拍照（系统相机/水印相机）<input type="file" accept="image/*" capture="environment" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.cameraFile('${esc(task.id)}','${role}',this)"></label>` : ''}${demoOn() && task.status !== 'SUBMITTED' ? `<label class="ml-3 text-[10px] text-[#5C87A8] underline cursor-pointer">从相册选图（演示）<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.uploadFile('${esc(task.id)}','${role}',this)"></label>` : ''}<div class="flex flex-wrap">${evidence.map(item => V().thumb(item, esc, role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')).join('')}</div></div>`; }).join('')}${amount ? `<label class="block text-[10px]">本次喂食量（克）<input id="sitter-amount-${esc(task.id)}" type="number" min="0.1" step="0.1" class="field mt-1" value="${esc(task.submission && task.submission.amountG || '')}"></label>` : ''}${walkPanel(task)}${questions.map(q => `<label class="block text-[10px]">${esc(q.prompt || '核验问题')}<input data-sitter-question="${esc(task.id)}" data-question-id="${esc(q.id || '')}" class="field mt-1" placeholder="按现场实际填写"></label>`).join('')}${observation ? `<label class="block text-[10px]">现场观察记录<textarea id="sitter-observation-${esc(task.id)}" class="field mt-1" rows="2">${esc(task.submission && task.submission.observation || '')}</textarea></label>` : ''}<button onclick="PetWorldSitter.submitTask('${esc(task.id)}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[11px] font-bold px-3 py-1.5 rounded-lg bg-[#5C87A8] text-white">${task.status === 'SUBMITTED' ? '已提交' : '提交任务记录'}</button>${(task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status)).map(issue => `<div class="text-[10px] text-[#8A5A17]">待处理：${esc(issue.reason)}<button onclick="PetWorldSitter.recheck('${esc(issue.id)}')" class="ml-2 underline">补证后重新核验</button></div>`).join('')}</div>`;
   }
   function cameraView() {
     if (!state.camera) return '';
@@ -367,6 +416,6 @@
     cameraFile(taskId, role, input) { void cameraFile(taskId, role, input); },
     openLine() { appState.currentPage = 'line'; rerender(); },
     submitApplication, uploadReport, getOrigin, updateAcceptButton, acceptOrder, locationAction,
-    openCamera, closeCamera, snapCamera, submitTask, recheck, showReport,
+    openCamera, closeCamera, snapCamera, submitTask, recheck, showReport, walkStart, walkStop, walkDemo,
   };
 })();

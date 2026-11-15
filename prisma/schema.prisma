@@ -379,23 +379,23 @@ model AgentMessage {
 /// Reusable owner-only service locations. The detail never enters AgentSession
 /// JSON or a model request; an order keeps its own immutable selection snapshot.
 model ServiceAddress {
-  id         String    @id @default(cuid())
-  ownerId    String
-  label      String
-  country    String    @default("中国")
-  province   String?
-  city       String    @default("北京市")
-  district   String
-  detail     String
+  id             String    @id @default(cuid())
+  ownerId        String
+  label          String
+  country        String    @default("中国")
+  province       String?
+  city           String    @default("北京市")
+  district       String
+  detail         String
   /// 手机定位的坐标，或按所选地区中心点估算的坐标（locationSource 区分）
-  latitude   Float?
-  longitude  Float?
+  latitude       Float?
+  longitude      Float?
   locationSource String?
-  isDefault  Boolean   @default(false)
-  lastUsedAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  isDefault      Boolean   @default(false)
+  lastUsedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  owner          User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
 
   @@index([ownerId, updatedAt])
   @@schema("public")
@@ -1126,28 +1126,29 @@ model VisitV13 {
 }
 
 model TaskV13 {
-  id                    String              @id @default(cuid())
+  id                    String               @id @default(cuid())
   orderId               String
   visitId               String
   contractVersion       Int
   code                  String
   /// 多只宠物的订单里这条任务针对的宠物 id；单只宠物为空串
-  subjectKey            String              @default("")
+  subjectKey            String               @default("")
   subjectName           String?
-  sequenceNo            Int                 @default(0)
+  sequenceNo            Int                  @default(0)
   title                 String
   instruction           String
   requiredEvidence      Json
   verificationQuestions Json
-  status                TaskStatusV13       @default(PENDING)
-  fulfillmentState      FulfillmentStateV13 @default(SELF_REPORTED)
+  status                TaskStatusV13        @default(PENDING)
+  fulfillmentState      FulfillmentStateV13  @default(SELF_REPORTED)
   submission            Json?
   submittedAt           DateTime?
-  createdAt             DateTime            @default(now())
-  updatedAt             DateTime            @updatedAt
-  order                 Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
-  visit                 VisitV13            @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  order                 Order                @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  visit                 VisitV13             @relation(fields: [visitId], references: [id], onDelete: Cascade)
   evidences             EvidenceV13[]
+  trackPoints           VisitTrackPointV13[]
   issues                IssueV13[]
   verifications         VerificationV13[]
 
@@ -1200,6 +1201,26 @@ model EvidenceV13 {
 
   @@unique([taskId, idempotencyKey])
   @@index([taskId, sha256])
+  @@index([orderId, visitId])
+  @@schema("public")
+}
+
+/// 遛狗任务的实时定位点：宠托师手机每隔几秒上报一次，用来核对遛狗时长、累计移动距离和速度是否异常。
+/// recordedAt 是手机上的定位时间，receivedAt 是服务器接收时间；演示模式的模拟路线 demo = true。
+model VisitTrackPointV13 {
+  id         String   @id @default(cuid())
+  orderId    String
+  visitId    String
+  taskId     String
+  latitude   Float
+  longitude  Float
+  accuracyM  Float?
+  recordedAt DateTime
+  receivedAt DateTime @default(now())
+  demo       Boolean  @default(false)
+  task       TaskV13  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, recordedAt])
   @@index([orderId, visitId])
   @@schema("public")
 }

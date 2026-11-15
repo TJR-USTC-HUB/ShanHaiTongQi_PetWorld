@@ -6,6 +6,7 @@ import {
   type ConversationStreamEvent, type PetConversationDraft, type RequestConversationDraft,
 } from "@/lib/contracts";
 import { isHomeVisitService, speciesKind } from "@/lib/contracts/service-type";
+import { askablePetFields, quickRepliesForState } from "./question-flow";
 import { detectSpeciesMention, extractConversation } from "@/server/ai/conversation-extractor";
 import { generateConversationReply } from "@/server/ai/conversation-reply";
 import type { LlmAdapter } from "@/server/ai/llm";
@@ -65,11 +66,6 @@ function petQuestionFor(draft: PetConversationDraft, field: string): string {
   if (field !== "color") return base;
   const kind = speciesKind(draft.fields.species);
   return kind === "bird" ? "它的羽毛是什么颜色？" : kind === "fish" ? "它是什么颜色或品种？" : kind === "other" && draft.fields.species ? "它的外观是什么颜色？" : base;
-}
-/** 对话里主动追问的字段：种类（必须）、饮食禁忌、注意事项。毛色、年龄、性格、饮食、名字都是可选的，不追问（主人想补随时说）。 */
-const ASKED_PET_FIELDS = ["species", "taboos", "careNotes"] as const;
-function askablePetFields(draft: PetConversationDraft): string[] {
-  return ASKED_PET_FIELDS.filter((key) => !draft.fields[key]);
 }
 function missingPetFields(draft: PetConversationDraft): string[] {
   // 名字不是必填项：没取名也能保存档案和发布任务，确认时会按毛色/种类自动称呼
@@ -255,6 +251,7 @@ export function createConversationService(options: {
         replyMode: reply.mode, ...(reply.fallbackReason ? { replyFallbackReason: reply.fallbackReason } : {}),
         text: redactAgentText(reply.text), cards, ...(reply.question ? { question: reply.question } : {}), unsupportedService: result.unsupportedService,
         ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
+        ...(!result.unsupportedService && quickRepliesForState(next) ? { quickReplies: quickRepliesForState(next) } : {}),
       });
     }));
   }

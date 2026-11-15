@@ -32,6 +32,7 @@ type OrderView = {
 type Source = { field?: string; text?: string; source?: string; kind?: string; displayLabel?: string };
 type ConversationState = { conversationId: string; orderId?: string; petDrafts: Array<{ draftId: string; confirmedPetId?: string } & Record<string, unknown>>; requestDraft?: { draftId: string } & Record<string, unknown> };
 type PendingInteraction = { id: string; toolName: string; stage: string; input: Record<string, unknown>; expiresAt: string };
+type QuickRepliesView = { target: string; kind: "choice" | "address"; items: Array<{ label: string; value: string }>; other?: { label: string; input: "text" | "datetime" | "number"; placeholder?: string; prefix?: string; suffix?: string } };
 const labels: Record<string, string> = { name: "名字", species: "种类", color: "毛色", birthApprox: "年龄", personality: "性格", diet: "饮食", taboos: "禁忌", healthNotes: "健康备注", careNotes: "照护备注", serviceType: "服务类型", petId: "服务宠物", preferredStart: "开始时间", preferredEnd: "结束时间", district: "服务区域", serviceAddressRef: "服务地点", durationMinutes: "时长（分钟）", budgetCents: "预算", feedingAmountG: "喂食量（克）", specialRequirements: "特殊要求", LOCATION_EVENT: "位置记录", IN_APP_IMAGE: "现场照片", FEED_AMOUNT_TEXT: "喂食量文字", BEFORE_IMAGE: "服务前照片", AFTER_IMAGE: "服务后照片", OBSERVATION_TEXT: "观察记录", CHECKOUT_EVENT: "签退记录", FINAL_CHECKLIST: "终检清单", CAT_HOME_VISIT: "猫咪上门基础照护", PET_HOME_VISIT: "宠物上门基础照护", owner_message: "主人原话", USER_MESSAGE: "主人原话", pet_profile: "宠物档案", provider_offer: "服务方报价", request: "照护需求", service_history: "服务历史", general_guidance: "通用指引" };
 function missingFields(data: Record<string, unknown>): string[] {
   return Array.isArray(data.missingRequired) ? data.missingRequired.filter((value): value is string => typeof value === "string") : [];
@@ -82,6 +83,9 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
   const [busy, setBusy] = useState(false);
   const [progressSteps, setProgressSteps] = useState<string[]>([]);
   const [progressActive, setProgressActive] = useState(false);
+  const [quick, setQuick] = useState<QuickRepliesView | null>(null);
+  const [quickOther, setQuickOther] = useState(false);
+  const [quickOtherText, setQuickOtherText] = useState("");
   const messageEndRef = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState<{ id: string; message: string }>();
   const textRef = useRef(text);
@@ -89,7 +93,7 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
   const [error, setError] = useState("");
   const [orderError, setOrderError] = useState("");
-  const openingRef = useRef<Promise<{ conversation: ConversationState; history: Message[] }> | null>(null);
+  const openingRef = useRef<Promise<{ conversation: ConversationState; history: Message[]; quickReplies: QuickRepliesView | null }> | null>(null);
   const loadOrder = async (id: string) => {
     const response = await fetch(`/api/orders/${encodeURIComponent(id)}`, { cache: "no-store" });
     const body = await response.json();
@@ -114,10 +118,11 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
           : await fetch("/api/conversations", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ fresh: true, ...(orderIdFromQuery ? { orderId: orderIdFromQuery } : {}) }) });
         const body = await response.json();
         if (!response.ok) throw new Error(body.error?.message ?? "对话暂时打不开");
-        return { conversation: body.data.conversation as ConversationState, history: (body.data.messages ?? []) as Message[] };
+        return { conversation: body.data.conversation as ConversationState, history: (body.data.messages ?? []) as Message[], quickReplies: (body.data.quickReplies ?? null) as QuickRepliesView | null };
       })());
-      const { conversation, history } = await opened;
+      const { conversation, history, quickReplies } = await opened;
       if (cancelled) return;
+      setQuick(quickReplies);
       const normalizedHistory: Message[] = history.map((message: { id: string; role: string; text: string; card?: unknown | null; createdAt: string | Date }) => ({ ...message, createdAt: String(message.createdAt) }));
       setConversationId(conversation.conversationId);
       if (conversation.orderId) {
@@ -136,7 +141,7 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
     const message = retry?.message ?? text.trim();
     if (!message) return;
     const attempt = retry ?? (pending?.message === message ? pending : { id: crypto.randomUUID(), message });
-    setBusy(true); setError(""); setProgressSteps([]); setProgressActive(true);
+    setBusy(true); setError(""); setProgressSteps([]); setProgressActive(true); setQuick(null); setQuickOther(false);
     setMessages((current) => current.some((item) => item.id === attempt.id) ? current : [...current, { id: attempt.id, role: "user", text: message, createdAt: new Date().toISOString() }]);
     try {
       const response = await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/messages/stream`, {
@@ -151,7 +156,7 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
-      let finalResponse: { text: string; cards: CardData[]; mode?: "fake" | "real"; replyMode?: "fake" | "real" } | undefined;
+      let finalResponse: { text: string; cards: CardData[]; mode?: "fake" | "real"; replyMode?: "fake" | "real"; quickReplies?: QuickRepliesView } | undefined;
       const consume = (chunk: string) => {
         buffer += chunk;
         const parsed = streamEvents(buffer);
@@ -170,6 +175,7 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
       consume(decoder.decode() + "\n\n");
       if (!finalResponse) throw new Error("对话没有返回最终结果");
       const result = finalResponse;
+      setQuick(result.quickReplies ?? null);
       setMessages((current) => [...current.filter((item) => item.id !== `assistant:${attempt.id}`), { id: `assistant:${attempt.id}`, role: "assistant", text: result.text, card: result.cards, mode: result.mode, replyMode: result.replyMode, createdAt: new Date().toISOString() }]);
       setCards((current) => [...current.filter((item) => !result.cards.some((card) => card.id === item.id || (card.kind === "REQUEST_CONFIRM" && item.kind === "REQUEST_CONFIRM"))), ...result.cards]);
       if (textRef.current.trim() === message) setText("");
@@ -329,6 +335,19 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
       {rendered.length ? rendered.map((message) => <div className={`conversation-message ${message.role}`} key={message.id}><span>{message.text}{(message.replyMode || message.mode) && <small className="conversation-mode">{message.replyMode === "real" ? `本次：模型生成回复${message.mode === "fake" ? "；资料提取：规则回退" : ""}` : message.replyMode === "fake" && message.mode === "real" ? "本次：规则回复，模型参与解析" : message.mode === "real" ? "本次：模型参与解析" : "本次：fake/规则"}</small>}</span></div>) : <p className="muted">例如：我有两只猫，小雪怕生，需要下周一上门喂食。</p>}{progressSteps.length > 0 && <div className={`conversation-progress${progressActive ? " is-active" : ""}`} role="status" aria-live="polite"><strong>{progressActive ? "小栖正在处理" : "本次处理进度"}</strong><ol>{progressSteps.map((step, index) => <li key={`${step}-${index}`}><span>{progressActive && index === progressSteps.length - 1 ? "…" : "✓"}</span>{step}</li>)}</ol></div>}<div ref={messageEndRef} />
       {error && <StatusCard type="error" title="这一步没有完成" description={error} />}{pending && <p className="muted">请先重试未送达的消息；你新输入的文字会保留。</p>}{pending && <Button variant="secondary" disabled={busy} onClick={() => void send(pending)}>重试未送达的消息</Button>}{orderError && <><StatusCard type="error" title="订单状态暂时打不开" description={orderError} />{orderId && <Button variant="secondary" onClick={() => void refreshOrder(orderId)}>重新加载订单</Button>}</>}{interactionCards}{cards.filter((card) => card.kind !== "REQUEST_CONFIRM" || !orderId || order?.status === "NEEDS_INFO").map((card) => <Card key={card.id}><div className="section-heading"><h2>{card.kind === "PET_PROFILE_CONFIRM" ? "宠物档案草稿" : card.kind === "REQUEST_CONFIRM" ? "照护方案" : card.kind}</h2><span className="tag tag-soft">{card.kind === "REQUEST_CONFIRM" ? (Array.isArray(card.data.missingRequired) && card.data.missingRequired.length ? "待补充" : "待确认") : card.mode === "fake" ? "规则草稿" : card.mode === "real" ? "模型草稿" : "草稿"}</span></div><div className="stack" style={{ marginTop: 12 }}>{draftDetails(card)}</div>{card.kind === "PET_PROFILE_CONFIRM" && <Button variant="secondary" onClick={() => void confirmPet(card)} disabled={busy}>确认这只宠物</Button>}{card.kind === "REQUEST_CONFIRM" && <><p className="muted">信息整理：{card.mode === "real" ? "模型" : "规则"}；价格与协议仍需双方确认。</p>{conversationId && <Link className="ui-button ui-button-secondary" href={`/addresses?conversationId=${encodeURIComponent(conversationId)}`}>选择或更换服务地址 →</Link>}{missingFields(card.data).length > 0 ? <div className="conversation-clarification"><strong>还需要确认</strong><p className="muted">{Array.isArray(card.data.ownerQuestions) && card.data.ownerQuestions.length ? String(card.data.ownerQuestions[0]) : "请在对话中补充缺少的信息。"}</p><small>缺少：{missingFields(card.data).map((field) => labels[field] ?? field).join("、")}</small></div> : <Button onClick={() => void confirmRequest(card)} disabled={busy}>确认需求并建单</Button>}</>}</Card>)}{order?.status === "NEEDS_INFO" && <Card><StatusCard type="loading" title="还需要补充需求" description="请回到对话补充服务时间、地点、宠物和预算，确认后才能生成方案。" /></Card>}{order?.status === "PLAN_REVIEW" && !activeContract && <Card><p>照护方案尚未生成。</p><Button disabled={busy} onClick={() => void orderAction(`/api/orders/${encodeURIComponent(order.id)}/contract`, { action: "draft" })}>重试生成方案</Button></Card>}{planCard}{order?.contractReview && ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status) && <div id="contract-review">{order.status === "PLAN_REVIEW" && conversationId && !order.contractReview.ownerConfirmed && <Card><h2>本次服务地址</h2><p className="muted">{order.serviceAddress ? `${order.serviceAddress.label} · ${order.serviceAddress.city}${order.serviceAddress.district}${order.serviceAddress.detail}` : "尚未选择保存的详细地址；候选距离目前按区中心估算。"}</p><Link className="text-link" href={`/addresses?conversationId=${encodeURIComponent(conversationId)}`}>选择或更换服务地址 →</Link></Card>}<ContractReview key={order.id} id={order.id} status={order.status} role="owner" review={order.contractReview} refresh={() => refreshOrder(order.id)} /></div>}{progressCard}{summaryCard}
     </div>
+    {quick && quick.kind === "choice" && !busy && !pending && <div className="quick-replies" data-testid="quick-replies" style={{ display: "flex", flexWrap: "wrap", gap: 8, padding: "6px 0" }}>
+      {quick.items.map((item) => <button key={item.value} type="button" className="ui-button secondary" onClick={() => void send({ id: crypto.randomUUID(), message: item.value })}>{item.label}</button>)}
+      {quick.other && <button type="button" className="ui-button secondary" onClick={() => setQuickOther(true)}>✎ {quick.other.label}</button>}
+      {quick.other && quickOther && <span style={{ display: "flex", gap: 6, width: "100%" }}>
+        <input className="ui-input" aria-label={quick.other.label} type={quick.other.input === "datetime" ? "datetime-local" : quick.other.input === "number" ? "number" : "text"} placeholder={quick.other.placeholder} value={quickOtherText} onChange={(event) => setQuickOtherText(event.target.value)} />
+        <button type="button" className="ui-button" disabled={!quickOtherText.trim()} onClick={() => {
+          const other = quick.other!; const raw = quickOtherText.trim(); let message = raw;
+          if (other.input === "datetime") { const at = new Date(raw); if (Number.isNaN(at.getTime())) return; message = `${at.getFullYear()}年${at.getMonth() + 1}月${at.getDate()}日${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}开始`; }
+          else if (other.input === "number") message = `${other.prefix ?? ""}${raw}${other.suffix ?? ""}`;
+          setQuickOtherText(""); setQuickOther(false); void send({ id: crypto.randomUUID(), message });
+        }}>确定</button>
+      </span>}
+    </div>}
     <div className="conversation-composer"><textarea className="ui-input" rows={2} value={text} onChange={(event) => setText(event.target.value)} placeholder="说说宠物和这次照护需求" onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} /><Button onClick={() => void send()} disabled={busy || !text.trim() || Boolean(pending && pending.message !== text.trim())}>{busy ? "正在整理" : "发送"}</Button></div>
   </section>;
 }

@@ -10,7 +10,8 @@ import { recordEvidence } from "@/server/orders/evidence";
 import { recordPetEvent } from "@/server/pets/events";
 import { chooseExceptionAction, generateReportSummary, interpretObservation } from "@/server/ai/model-ops";
 import { evaluateCaptureTimes, normalizeCapturedAt, type CapturedAtSource } from "./capture-time";
-import { inspectEvidenceImage, isFeedingCheck, photoChecksFromContract, readEvidencePreview, visionUnavailable, type EvidenceVisionResult } from "@/server/ai/vision";
+import { demoRoute, evaluateWalk, summarizeTrack, type TrackPoint } from "./walk-track";
+import { compareBeforeAfterImages, inspectEvidenceImage, isFeedingCheck, photoChecksFromContract, photoCompareChecksFromContract, readEvidencePreview, visionUnavailable, type EvidenceVisionResult, type PhotoCompareResult } from "@/server/ai/vision";
 
 type Db = typeof defaultPrisma;
 type Location = { latitude?: number; longitude?: number; accuracyM?: number; capturedAt?: string; denied?: boolean; /** 演示坐标（服务区中心点），仅 DEMO_MODE 允许，并随定位记录保存，审计可见。 */ demo?: boolean };
@@ -248,6 +249,99 @@ async function inspectTaskPhotos(task: { id: string; orderId: string; code: stri
   return results;
 }
 
+/** 洗护美容：协议里有“服务前后对比”核验项的任务，取前图和后图最新一张，交视觉模型对比。 */
+async function compareTaskPhotos(task: { id: string; orderId: string; code: string; subjectKey: string; contractVersion: number; evidences: Array<{ id: string; evidenceRole: string; previewObjectKey: string }> }, actorId: string, db: Db): Promise<PhotoCompareResult[]> {
+  const contract = await db.careContractV13.findFirst({ where: { orderId: task.orderId, version: task.contractVersion }, select: { content: true } });
+  const checks = photoCompareChecksFromContract(contract?.content, task.code, task.subjectKey);
+  if (!checks.length) return [];
+  const before = [...task.evidences].reverse().find((item) => item.evidenceRole === "BEFORE");
+  const after = [...task.evidences].reverse().find((item) => item.evidenceRole === "AFTER");
+  if (!before || !after) return [];   // 缺前后图由规则层处理
+  let beforeImage: Buffer; let afterImage: Buffer;
+  try { [beforeImage, afterImage] = await Promise.all([readEvidencePreview(before.previewObjectKey), readEvidencePreview(after.previewObjectKey)]); }
+  catch { return checks.map((check) => ({ checkId: check.checkId, expectation: check.expectation, sameSubject: "UNSURE" as const, change: "UNCLEAR" as const, reason: "前后照片文件读取失败", mode: "unavailable" as const, fallbackReason: "EVIDENCE_FILE_UNREADABLE" })); }
+  const results: PhotoCompareResult[] = [];
+  for (const check of checks.slice(0, 1)) results.push(await compareBeforeAfterImages({ ...check, before: beforeImage, after: afterImage, usage: { orderId: task.orderId, userId: actorId } }));
+  return results;
+}
+
+
+/** 协议里遛狗核验项的最低时长和距离；缺省 10 分钟 / 300 米。 */
+function walkExpectFromContract(content: unknown, taskCode: string, subjectKey = ""): { minMinutes: number; minMeters: number } {
+  const tasks = content && typeof content === "object" && !Array.isArray(content) ? (content as { tasks?: unknown }).tasks : undefined;
+  const task = Array.isArray(tasks) ? tasks.find((item) => item && typeof item === "object" && (item as { code?: unknown }).code === taskCode && ((item as { subject?: { petId?: unknown } }).subject?.petId ?? "") === subjectKey) as { checks?: unknown } | undefined : undefined;
+  const check = Array.isArray(task?.checks) ? (task!.checks as Array<{ capability?: unknown; params?: { minMinutes?: unknown; minMeters?: unknown } }>).find((item) => item?.capability === "WALK_TRACK") : undefined;
+  const minMinutes = typeof check?.params?.minMinutes === "number" ? check.params.minMinutes : 10;
+  const minMeters = typeof check?.params?.minMeters === "number" ? check.params.minMeters : 300;
+  return { minMinutes, minMeters };
+}
+
+export type TrackPointInput = { latitude: number; longitude: number; accuracyM?: number; recordedAt: string };
+/**
+ * 宠托师遛狗期间上报定位点（每次最多 60 个）。
+ * 真实定位点的时间必须在“现在前 15 分钟到后 2 分钟”之内；演示模式（DEMO_MODE）可以让服务器按约定时长和距离生成一条模拟路线。
+ */
+export async function recordTrackPoints(input: { taskId: string; actorId: string; points?: TrackPointInput[]; demo?: { minutes: number; meters: number } }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { visit: { include: { order: true } } } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  if (task.code !== "WALK") throw new OrderError("CONFLICT", "只有遛狗任务需要上报轨迹");
+  await providerVisit(task.visitId, input.actorId, db, { requireInProgress: true });
+  if (task.status === "SUBMITTED") throw new OrderError("CONFLICT", "任务已提交，不能再上报轨迹");
+  const now = new Date();
+  let rows: TrackPoint[] = [];
+  let demo = false;
+  if (input.demo) {
+    assertDemoLocationAllowed(true);
+    const target = serviceLocation(task.visit.order);
+    if (!target) throw new OrderError("CONFLICT", "订单没有服务地点坐标，不能生成模拟路线");
+    rows = demoRoute(target, Math.min(Math.max(input.demo.minutes, 5), 180), Math.min(Math.max(input.demo.meters, 100), 20_000), now);
+    demo = true;
+    await db.visitTrackPointV13.deleteMany({ where: { taskId: task.id, demo: true } });
+  } else {
+    const list = input.points ?? [];
+    if (!list.length || list.length > 60) throw new OrderError("CONFLICT", "每次上报 1 到 60 个定位点");
+    for (const point of list) {
+      const at = new Date(point.recordedAt);
+      if (!Number.isFinite(at.getTime()) || !(point.latitude >= -90 && point.latitude <= 90) || !(point.longitude >= -180 && point.longitude <= 180) || (point.accuracyM !== undefined && !(point.accuracyM >= 0 && point.accuracyM <= 1000))) throw new OrderError("CONFLICT", "定位点不合法");
+      if (at.getTime() < now.getTime() - 15 * 60_000 || at.getTime() > now.getTime() + 2 * 60_000) throw new OrderError("CONFLICT", "定位点的时间和服务器时间相差太大，请检查手机时间");
+      rows.push({ latitude: point.latitude, longitude: point.longitude, accuracyM: point.accuracyM ?? null, recordedAt: at });
+    }
+  }
+  await db.visitTrackPointV13.createMany({ data: rows.map((point) => ({ orderId: task.orderId, visitId: task.visitId, taskId: task.id, latitude: point.latitude, longitude: point.longitude, accuracyM: point.accuracyM ?? null, recordedAt: point.recordedAt, demo })) });
+  return walkTrackView(task.id, db);
+}
+
+/** 遛狗轨迹的实时视图：累计时长/距离/最近定位，以及用于画线的定位点（最多 120 个）。 */
+async function walkTrackView(taskId: string, db: Db) {
+  const task = await db.taskV13.findUniqueOrThrow({ where: { id: taskId }, select: { id: true, status: true, orderId: true, code: true, subjectKey: true, contractVersion: true } });
+  const [points, contract] = await Promise.all([
+    db.visitTrackPointV13.findMany({ where: { taskId }, orderBy: { recordedAt: "asc" }, select: { latitude: true, longitude: true, accuracyM: true, recordedAt: true, demo: true } }),
+    db.careContractV13.findFirst({ where: { orderId: task.orderId, version: task.contractVersion }, select: { content: true } }),
+  ]);
+  const expect = walkExpectFromContract(contract?.content, task.code, task.subjectKey);
+  const summary = summarizeTrack(points);
+  const verdict = evaluateWalk(summary, expect);
+  const stride = Math.max(1, Math.ceil(points.length / 120));
+  const last = points.at(-1);
+  return {
+    taskId: task.id, status: task.status, expect,
+    summary: { pointCount: summary.pointCount, durationMinutes: Math.round(summary.durationMs / 60_000), distanceM: summary.distanceM, maxSpeedKmh: summary.maxSpeedKmh, fastSegments: summary.fastSegments, gaps: summary.gaps, lastAt: summary.lastAt },
+    verdict: { state: verdict.state, reason: verdict.reason },
+    demo: points.some((point) => point.demo),
+    last: last ? { latitude: last.latitude, longitude: last.longitude, recordedAt: last.recordedAt, ageSeconds: Math.max(0, Math.round((Date.now() - last.recordedAt.getTime()) / 1000)) } : null,
+    points: points.filter((_, index) => index % stride === 0 || index === points.length - 1).map((point) => ({ latitude: point.latitude, longitude: point.longitude })),
+  };
+}
+
+/** 主人或服务方查看这单的遛狗轨迹。没有遛狗任务返回 null。 */
+export async function getWalkTrack(input: { orderId: string; actorId: string }, db: Db = defaultPrisma) {
+  const order = await db.order.findUnique({ where: { id: input.orderId }, select: { ownerId: true, provider: { select: { userId: true } } } });
+  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+  if (order.ownerId !== input.actorId && order.provider?.userId !== input.actorId) throw new OrderError("FORBIDDEN", "无权查看该订单");
+  const task = await db.taskV13.findFirst({ where: { orderId: input.orderId, code: "WALK" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  return task ? walkTrackView(task.id, db) : null;
+}
+
 export async function verifyTask(taskId: string, actorId: string, db: Db = defaultPrisma, existingIssueId?: string) {
   const task = await db.taskV13.findUnique({ where: { id: taskId }, include: { visit: true, evidences: { orderBy: { createdAt: "asc" } } } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
@@ -285,7 +379,17 @@ export async function verifyTask(taskId: string, actorId: string, db: Db = defau
   }
   const evidenceOutOfWindow = task.evidences.some((item) => Boolean((task.visit.checkinAt && item.receivedAt < task.visit.checkinAt) || (task.visit.checkoutAt && item.receivedAt > task.visit.checkoutAt)));
   if (evidenceOutOfWindow) { state = "INCONSISTENT"; reason = "证据接收时间不在服务时段内，需要确认"; findings.push("EVIDENCE_TIME_CONFLICT"); }
-  const key = `verification:${task.id}:${createHash("sha256").update(JSON.stringify({ evidenceIds: task.evidences.map((item) => item.id), submission })).digest("hex")}`;
+  // 遛狗：按实时定位轨迹核对时长、累计距离和速度（规则，不依赖模型）
+  let walkPointCount = 0;
+  if (task.code === "WALK") {
+    const contract = await db.careContractV13.findFirst({ where: { orderId: task.orderId, version: task.contractVersion }, select: { content: true } });
+    const points = await db.visitTrackPointV13.findMany({ where: { taskId: task.id }, orderBy: { recordedAt: "asc" }, select: { latitude: true, longitude: true, accuracyM: true, recordedAt: true } });
+    walkPointCount = points.length;
+    const verdict = evaluateWalk(summarizeTrack(points), walkExpectFromContract(contract?.content, task.code, task.subjectKey));
+    findings.push(...verdict.findings);
+    if (state === "EVIDENCE_SUPPORTED") { state = verdict.state; reason = verdict.reason; }
+  }
+  const key = `verification:${task.id}:${createHash("sha256").update(JSON.stringify({ evidenceIds: task.evidences.map((item) => item.id), submission, walkPointCount })).digest("hex")}`;
   const prior = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: task.orderId, idempotencyKey: key } } });
   if (prior && typeof prior.payload === "object" && prior.payload && "verificationId" in prior.payload && typeof prior.payload.verificationId === "string") return db.verificationV13.findUniqueOrThrow({ where: { id: prior.payload.verificationId } });
   // 拍摄时间规则（确定性）：前后图必须是不同时间拍的；相机类照片的拍摄时间要与服务器接收时间基本一致。
@@ -305,6 +409,14 @@ export async function verifyTask(taskId: string, actorId: string, db: Db = defau
     }
     findings.push(`VISION_${item.relevance}:${item.subject}（${item.modelVersion ?? "视觉模型"}；${item.reason}）`);
     if (item.relevance === "IRRELEVANT" && state === "EVIDENCE_SUPPORTED") { state = "INSUFFICIENT"; reason = `照片中没有明显看到“${item.subject}”，请按要求补拍`; }
+  }
+  // 洗护美容：服务前后对比（规则已经保证前后图齐全且拍摄时间不同；这里只增补“是不是同一只、有没有可见变化”）
+  for (const compare of await compareTaskPhotos(task, actorId, db)) {
+    if (compare.mode === "unavailable") { findings.push(`PHOTO_COMPARE_UNAVAILABLE:${compare.fallbackReason ?? "UNKNOWN"}（前后对比未经模型核验，只核对了照片是否齐全和拍摄时间）`); continue; }
+    findings.push(`PHOTO_COMPARE:${compare.change}:${compare.sameSubject}（${compare.modelVersion ?? "视觉模型"}；${compare.reason}）`);
+    if (state !== "EVIDENCE_SUPPORTED") continue;
+    if (compare.sameSubject === "NO") { state = "HUMAN_REVIEW"; reason = "服务前后的照片看起来不是同一只宠物，需要人工确认"; }
+    else if (compare.change === "NO_VISIBLE_CHANGE") { state = "INCONSISTENT"; reason = "服务前后的照片看不出明显变化，请确认是否已完成服务，或补拍服务后的照片"; }
   }
   const latest = await db.verificationV13.aggregate({ where: { taskId: task.id }, _max: { version: true } });
   const version = (latest._max.version ?? 0) + 1;

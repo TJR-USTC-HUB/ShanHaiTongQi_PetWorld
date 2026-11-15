@@ -107,3 +107,16 @@ describe("中文说法的时间、更多宠物种类", () => {
     expect(extractWithRules({ message: "每次喂鸡肉粮50克", context: ctx }).pets).toEqual([]);
   });
 });
+
+describe("快捷选项的值都能被提取规则识别", () => {
+  const wed = { referenceTime: "2026-11-18T04:00:00Z", pets: [{ petId: "p1", name: "奶糖", species: "猫" }], known: {}, sourceSpans: [] };
+  it("时间选项、其他时间（日期时间输入）、预算、时长、宠物", () => {
+    expect(extractWithRules({ message: "明天下午2点", context: wed }).request.known.preferredStart).toBe("2026-11-19T14:00:00+08:00");
+    expect(extractWithRules({ message: "明天晚上7点", context: wed }).request.known.preferredStart).toBe("2026-11-19T19:00:00+08:00");
+    expect(extractWithRules({ message: "2026年11月25日15:30开始", context: wed }).request.known.preferredStart).toBe("2026-11-25T15:30:00+08:00");
+    expect(extractWithRules({ message: "预算100元", context: wed }).request.known.budgetCents).toBe(10000);
+    expect(extractWithRules({ message: "服务1小时", context: wed }).request.known.durationMinutes).toBe(60);
+    expect(extractWithRules({ message: "服务45分钟", context: wed }).request.known.durationMinutes).toBe(45);
+    expect(extractWithRules({ message: "给奶糖", context: wed }).request.known.petId).toBe("p1");
+  });
+});

@@ -120,7 +120,7 @@ export function contractReview(order: ReviewOrder) {
   const ownerConfirmed = Boolean(ownerEvent);
   const providerConfirmed = Boolean(providerEvent);
   const plan = draft ? {
-    tasks: draft.tasks.map((task) => ({ code: task.code, title: task.title, instruction: task.instruction, requiredEvidence: task.requiredEvidence, evidenceRequirements: task.evidenceRequirements, sources: task.sources, ...(task.subject ? { subject: task.subject } : {}), verificationQuestions: (task.verificationQuestions ?? []).map(({ id, prompt, kind, options }) => ({ id, prompt, kind, ...(options ? { options } : {}) })) })),
+    tasks: draft.tasks.map((task) => ({ code: task.code, title: task.title, instruction: task.instruction, requiredEvidence: task.requiredEvidence, evidenceRequirements: task.evidenceRequirements, sources: task.sources, ...(task.subject ? { subject: task.subject } : {}), ...(task.checks ? { checks: task.checks.map(({ id, capability, params, explanation }) => ({ id, capability, params, explanation })) } : {}), verificationQuestions: (task.verificationQuestions ?? []).map(({ id, prompt, kind, options }) => ({ id, prompt, kind, ...(options ? { options } : {}) })) })),
     specialRequirements: draft.specialInstructions.map(({ id, text, sources }) => ({ id, text, sources })),
     prohibitions: (draft.prohibitions ?? []).map(({ id, text, sources }) => ({ id, text, sources })),
     ...(draft.pets?.length ? { pets: draft.pets } : {}),

@@ -1,6 +1,6 @@
 /* Mobile owner adapter for the hand-drawn wireframe. All business facts come from APIs. */
 (() => {
-  const owner = { progress: [],
+  const owner = { progress: [], track: null,
     loading: true, busy: false, error: "", user: null, pets: [], addresses: [],
     conversation: null, messages: [], cards: [], order: null, orders: [],
     candidates: [], reportDetails: null, selectedPetId: "", selectedOrderId: "",
@@ -184,6 +184,7 @@
       if (!owner.pets.some((pet) => pet.id === owner.selectedPetId)) owner.selectedPetId = owner.pets[0]?.id || "";
       owner.conversation = conversation.value.conversation;
       owner.messages = conversation.value.messages || [];
+      owner.quickReplies = conversation.value.quickReplies || null; owner.quickOther = false;
       // 看较早的草稿会话只是临时的：一旦它建了订单或已归档，就回到“最近一次进行中的会话”
       if (owner.pinnedConversationId && (owner.conversation?.orderId || owner.conversation?.phase === "ARCHIVED")) owner.pinnedConversationId = "";
       owner.cards = cardsFromConversation(owner.conversation, owner.messages);
@@ -241,11 +242,52 @@
       // 服务器保存了这条用户消息，并且它后面已经有助手回复，就说明处理完成
       const at = messages.map((item) => item.role === "user" && item.text === messageText).lastIndexOf(true);
       if (at < 0 || !messages.slice(at + 1).some((item) => item.role === "assistant")) return false;
-      owner.messages = messages; owner.conversation = data.conversation;
+      owner.messages = messages; owner.conversation = data.conversation; owner.quickReplies = data.quickReplies || null;
       owner.cards = cardsFromConversation(owner.conversation, messages);
       return true;
     } catch { return false; }
   }
+  /** 追问的快捷选项：点选即可回答（饮食禁忌、注意事项、时间、预算、时长、宠物、服务地点）；“其他”给输入框。 */
+  function quickReplyBlock() {
+    const quick = owner.quickReplies;
+    if (!quick || owner.busy || owner.pendingMessage) return "";
+    const chip = (label, onclick, extra = "") => `<button onclick="${onclick}" class="quick-chip shrink-0 px-3 py-1.5 rounded-full border border-[#E8674A]/50 bg-[#FFF4EC] text-xs text-[#5A4638] ${extra}">${h(label)}</button>`;
+    let chips = "";
+    if (quick.kind === "address") {
+      chips = owner.addresses.map((address) => chip(`${address.label || "地址"} · ${address.city || ""}${address.district || ""}`, `ownerPickAddress('${h(address.id)}')`)).join("")
+        + chip("📍 使用当前位置", "ownerUseCurrentLocation()") + chip("＋ 新增地址", "ownerFocusAddressForm()");
+    } else {
+      chips = (quick.items || []).map((item, index) => chip(item.label, `ownerQuickReply(${index})`)).join("");
+      if (quick.other) chips += chip(`✎ ${quick.other.label}`, "ownerQuickOther()");
+    }
+    const input = quick.other && owner.quickOther ? otherInput(quick.other) : "";
+    return `<div class="px-1 pt-1" data-testid="quick-replies"><div class="flex flex-wrap gap-1.5">${chips}</div>${input}</div>`;
+  }
+  function otherInput(other) {
+    const type = other.input === "datetime" ? "datetime-local" : other.input === "number" ? "number" : "text";
+    return `<div class="flex gap-2 mt-2 items-center"><input id="quick-other" type="${type}" ${other.input === "number" ? 'min="1" inputmode="numeric"' : ""} placeholder="${h(other.placeholder || "")}" class="flex-1 rounded-lg border p-2 text-xs"><button onclick="ownerQuickOtherSend()" class="coral-sticker-btn px-3 py-2 rounded-xl text-xs">确定</button></div>`;
+  }
+  window.ownerQuickReply = (index) => { const item = owner.quickReplies?.items?.[index]; if (item) void submitChat(item.value); };
+  window.ownerQuickOther = () => { owner.quickOther = true; renderCurrentPage(); setTimeout(() => document.getElementById("quick-other")?.focus(), 30); };
+  window.ownerQuickOtherSend = () => {
+    const other = owner.quickReplies?.other, input = document.getElementById("quick-other");
+    const raw = input?.value?.trim();
+    if (!other || !raw) return;
+    let text = raw;
+    if (other.input === "datetime") {
+      const at = new Date(raw);
+      if (Number.isNaN(at.getTime())) return;
+      text = `${at.getFullYear()}年${at.getMonth() + 1}月${at.getDate()}日${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}开始`;
+    } else if (other.input === "number") text = `${other.prefix || ""}${raw}${other.suffix || ""}`;
+    owner.quickOther = false;
+    void submitChat(text);
+  };
+  window.ownerPickAddress = (addressId) => {
+    const conversationId = owner.conversation?.conversationId;
+    if (!conversationId) return;
+    void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/location`, { addressId }); });
+  };
+  window.ownerFocusAddressForm = () => { const form = document.getElementById("owner-address-form"); const details = form?.closest("details"); if (details) details.open = true; form?.scrollIntoView({ block: "center" }); };
   /** 等待时实时显示“正在做什么”（只显示步骤，不显示模型的思考内容）；完成后清空，只留结果。 */
   function progressCard() {
     const steps = owner.progress || [];
@@ -257,7 +299,7 @@
     if (!message || owner.busy) return;
     const messageId = owner.pendingMessage?.message === message ? owner.pendingMessage.id : crypto.randomUUID();
     owner.pendingMessage = { id: messageId, message };
-    owner.busy = true; owner.error = ""; owner.progress = [];
+    owner.busy = true; owner.error = ""; owner.progress = []; owner.quickOther = false;
     if (!owner.messages.some((item) => item.id === messageId)) owner.messages.push({ id: messageId, role: "user", text: message });
     renderCurrentPage(); scrollChatToBottom();
     try {
@@ -293,6 +335,7 @@
       const data = await api(`/api/conversations/${pathId(conversationId)}`);
       owner.conversation = data.conversation;
       owner.cards = cardsFromConversation(owner.conversation, data.messages || owner.messages);
+      owner.quickReplies = done.quickReplies || data.quickReplies || null; owner.quickOther = false;
     } catch (cause) {
       // 服务器通常已经处理完并保存了结果，只是手机没收全：先去读一次，读到了就当作成功
       const recovered = await recoverChatResult(message);
@@ -372,7 +415,7 @@
     const order = activeOrder();
     // 服务地址一旦确认（选好地址或已建单）就从会话里退出，内容并入“照护规划”里的基础信息
     const addressDone = Boolean(order || owner.conversation?.context?.serviceAddressRef);
-    return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#9A8578]">对话生成草稿，确认由你决定</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">先返回</button></header>${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-xs">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="text-[#E8674A] underline" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}<div id="chat-thread" class="space-y-2.5 pt-1">${renderChatMessages()}</div>${owner.busy ? progressCard() : ""}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}</div>`;
+    return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#9A8578]">对话生成草稿，确认由你决定</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">先返回</button></header>${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-xs">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="text-[#E8674A] underline" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}<div id="chat-thread" class="space-y-2.5 pt-1">${renderChatMessages()}</div>${owner.busy ? progressCard() : ""}${quickReplyBlock()}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}</div>`;
   };
   window.ownerConfirmPet = (draftId, revision) => { const conversationId = owner.conversation?.conversationId; if (!conversationId) return; void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/confirm-pet`, { draftId, draftRevision: revision }); }); };
   window.ownerChooseAddress = () => {
@@ -591,6 +634,36 @@
     }
     return "";
   }
+  /** 遛狗：主人在进度页实时看到宠托师的位置轨迹、累计时长和距离（每 8 秒刷新一次）。 */
+  const walkWatch = { orderId: "", timer: null };
+  async function loadTrack(orderId) {
+    try { const data = await api(`/api/orders/${pathId(orderId)}/track`); owner.track = data.track || null; } catch { /* 读不到就不显示 */ }
+    if (appState.currentPage === "progress") renderCurrentPage();
+  }
+  function walkCard(order) {
+    if (!order || order.serviceType !== "DOG_WALKING") { if (walkWatch.timer) { clearInterval(walkWatch.timer); walkWatch.timer = null; walkWatch.orderId = ""; } return ""; }
+    if (walkWatch.orderId !== order.id) {
+      walkWatch.orderId = order.id; owner.track = null; void loadTrack(order.id);
+      if (walkWatch.timer) clearInterval(walkWatch.timer);
+      walkWatch.timer = setInterval(() => { if (appState.currentPage === "progress" && walkWatch.orderId) void loadTrack(walkWatch.orderId); }, 8000);
+    }
+    const track = owner.track;
+    if (!track) return `<section class="scrap-card p-3.5" data-testid="walk-card"><h3 class="font-hand text-base">遛狗轨迹</h3><p class="text-xs text-[#9A8578] mt-1">宠托师开始遛狗后，这里会实时显示位置和距离。</p></section>`;
+    const pts = track.points || [];
+    let svg = "";
+    if (pts.length >= 2) {
+      const lats = pts.map((p) => p.latitude), lons = pts.map((p) => p.longitude);
+      const minLat = Math.min(...lats), maxLat = Math.max(...lats), minLon = Math.min(...lons), maxLon = Math.max(...lons);
+      const span = Math.max(maxLat - minLat, maxLon - minLon, 1e-5);
+      const xy = (p) => [8 + ((p.longitude - minLon) / span) * 84, 92 - ((p.latitude - minLat) / span) * 84];
+      const path = pts.map((p, i) => `${i ? "L" : "M"}${xy(p).map((v) => v.toFixed(1)).join(" ")}`).join(" ");
+      const [lx, ly] = xy(pts[pts.length - 1]);
+      svg = `<svg viewBox="0 0 100 100" class="w-full h-32 mt-2 rounded-xl bg-[#F4EFE6]" data-testid="walk-map"><path d="${path}" fill="none" stroke="#E8674A" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="2.6" fill="#5C87A8"/></svg>`;
+    }
+    const s = track.summary || {};
+    const ok = track.verdict?.state === "EVIDENCE_SUPPORTED";
+    return `<section class="scrap-card p-3.5" data-testid="walk-card"><h3 class="font-hand text-base">遛狗轨迹${track.demo ? "（演示路线）" : ""}</h3><p class="text-xs text-[#5A4638] mt-1" data-testid="walk-owner-summary">已遛 ${h(s.durationMinutes || 0)} 分钟 · 累计 ${h(s.distanceM || 0)} 米${track.last ? ` · 最近定位 ${h(track.last.ageSeconds)} 秒前` : ""}</p><p class="text-[10px] text-[#9A8578]">约定：至少 ${h(track.expect?.minMinutes)} 分钟、${h(track.expect?.minMeters)} 米</p>${svg}<p class="text-[11px] mt-1 ${ok ? "text-[#3F6B37]" : "text-[#B5442E]"}">${h(track.verdict?.reason || "")}</p></section>`;
+  }
   renderProgressPage = function () {
     if (owner.loading) return loadingCard("正在加载订单");
     const order = activeOrder();
@@ -599,7 +672,7 @@
     const line = window.PetWorldSitter?.renderReadonlyLine ? window.PetWorldSitter.renderReadonlyLine(order) : "";
     const timeline = events.length ? `<details class="scrap-card p-3.5"><summary class="font-hand text-sm cursor-pointer">时间线（${events.length}）</summary><div class="mt-2 space-y-1.5">${events.map((event) => `<div class="flex items-center justify-between text-[11px]"><span>${h(eventLabels[event.eventType] || event.eventType)}</span><span class="font-note text-[#9A8578]">${date(event.createdAt)}</span></div>`).join("")}</div></details>` : "";
     const transcript = owner.viewSessionId && owner.viewMessages.length ? `<details class="scrap-card p-3.5" data-transcript><summary class="font-hand text-sm cursor-pointer">对话记录（${owner.viewMessages.length}）</summary><div class="mt-2 space-y-2.5">${chatMessagesHtml(owner.viewMessages)}</div></details>` : "";
-    return `<div class="space-y-3 pt-1"><div class="flex items-center justify-between px-1"><span class="text-[10px] text-[#9A8578]">订单 ${h(order.id)} · ${h(orderStatus[order.status] || order.status)} · ${money(order.priceCents)}</span><button onclick="navigateTo('report')" class="text-xs font-bold bg-[#A8C6A1]/60 px-3 py-1.5 rounded-full">${window.petWorldIcon("owner", "owner-report-doc", 16)} 本单存档</button></div>${errorCard()}${selectOrderButtons()}${line}${ownerOrderActions(order)}${timeline}${transcript}<button onclick="ownerReload()" class="w-full text-xs py-2 rounded-xl border">刷新订单进度</button></div>`;
+    return `<div class="space-y-3 pt-1"><div class="flex items-center justify-between px-1"><span class="text-[10px] text-[#9A8578]">订单 ${h(order.id)} · ${h(orderStatus[order.status] || order.status)} · ${money(order.priceCents)}</span><button onclick="navigateTo('report')" class="text-xs font-bold bg-[#A8C6A1]/60 px-3 py-1.5 rounded-full">${window.petWorldIcon("owner", "owner-report-doc", 16)} 本单存档</button></div>${errorCard()}${selectOrderButtons()}${walkCard(order)}${line}${ownerOrderActions(order)}${timeline}${transcript}<button onclick="ownerReload()" class="w-full text-xs py-2 rounded-xl border">刷新订单进度</button></div>`;
   };
   window.ownerPay = () => {
     const order = activeOrder();
