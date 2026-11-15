@@ -273,4 +273,12 @@ describe("带标签的宠物特征与“叫X的Y猫”名字", () => {
     // 宠物特征不再重复进“特殊要求”
     expect(result.request.known.specialRequirements).toBeUndefined();
   });
+  it("两只猫各写各的：前一只自己的特征不被后一只的标签特征覆盖，也不互相共用", () => {
+    const result = extractWithRules({ message: "帮我喂猫，我有两只小猫一只叫奶牛的奶牛猫，活泼爱玩，不要喂零食，一只叫年糕的中华田园猫性格 怕生、慢热 饮食 定时喂食、多喝水 偏好 熟悉环境后更放松 注意 肠胃敏感，明天中午12点喂食", context: ctx });
+    const [milk, cake] = result.pets.map((pet) => pet.fields);
+    expect(milk).toMatchObject({ name: "奶牛", personality: "活泼爱玩", taboos: "不要喂零食" });
+    expect(milk.diet).toBeUndefined(); expect(milk.healthNotes).toBeUndefined();
+    expect(cake).toMatchObject({ name: "年糕", personality: "怕生、慢热", diet: "定时喂食、多喝水", careNotes: "熟悉环境后更放松", healthNotes: "肠胃敏感" });
+    expect(result.request.known.preferredStart).toMatch(/T12:00:00\+08:00$/);
+  });
 });

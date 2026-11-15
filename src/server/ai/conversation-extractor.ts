@@ -112,8 +112,8 @@ function profileFields(segment: string, commonCatQuote?: string): Pet {
   }
   const age = segment.match(/(?:年龄[是为：:\s]*)?([\d一二三四五六七八九十两]+(?:岁|个月|月龄)|年龄不详|年龄未知)/);
   if (age) put("birthApprox", age[1], age[0]);
-  const character = segment.match(/性格[是为：:\s]*([^，,。；;\n]+)/) ?? segment.match(/不亲人|怕生|亲人|温顺|胆小|活泼|粘人/);
-  if (character) put("personality", character[1] ?? character[0], character[0]);
+  const character = segment.match(/性格[是为：:\s]*([^，,。；;\n]+)/) ?? segment.match(/(?:(?:不亲人|怕生|亲人|温顺|胆小|活泼|粘人|爱玩|淘气|好动|慢热|安静)[、，,]?)+/);
+  if (character) { const text = (character[1] ?? character[0]).replace(/[、，,\s]+$/, ""); put("personality", text, text.length ? text : character[0]); }
   const diet = segment.match(/(?:每次|每天|一天|早晚)[^，,。；;\n]*(?:猫粮|粮|喂食|吃|克|g)[^，,。；;\n]*|(?:吃|饮食(?:是|为|：|:)?)[^，,。；;\n]+/i);
   if (diet && !/不能吃|禁忌|药|剂量/.test(diet[0])) put("diet", diet[0]);
   const taboo = segment.match(/禁忌[是为：:\s]*([^，,。；;\n]+)|不能吃[^，,。；;\n]+|不要[^，,。；;\n]+/);
@@ -194,7 +194,10 @@ function extractPets(message: string, context: ConversationContext): Pet[] {
     });
     // 标签特征只在末尾写了一遍（“…一只叫年糕的猫 性格 怕生 饮食 …”）：视为几只宠物共同的，补给前面没写这些特征的宠物
     const shared = ["personality", "diet", "careNotes", "healthNotes", "taboos"] as const;
-    if (built.length >= 2 && (message.match(/性格/g) ?? []).length <= 1) {
+    // 前面的宠物自己已经写了特征（如“奶牛活泼爱玩、不要喂零食”）就不共用——末尾的标签特征只属于最后那只
+    const sharedKeys = ["personality", "diet", "careNotes", "healthNotes", "taboos"] as const;
+    const earlierDescribed = built.slice(0, -1).some((pet) => sharedKeys.some((key) => Boolean(pet.fields[key])));
+    if (built.length >= 2 && !earlierDescribed && (message.match(/性格/g) ?? []).length <= 1) {
       const donor = built[built.length - 1];
       for (const pet of built.slice(0, -1)) for (const key of shared) {
         const span = donor.sourceSpans.find((item) => item.field === key);
@@ -375,7 +378,7 @@ export function extractWithRules(input: { message: string; context: Conversation
     const profileAmount = selected.diet.match(/(\d+(?:\.\d+)?)\s*(?:克|g\b)/i);
     if (profileAmount) assign(known, sourceSpans, "feedingAmountG", Number(profileAmount[1]), selected.diet, "pet_profile");
   }
-  const requirements = intent ? message.split(punctuation).map((part) => part.trim()).filter((part) => /不能|不要|禁忌|怕生|过敏|注意/.test(part) && !privateMarker.test(part) && !/(?:性格|偏好|饮食)[\s：:]|注意[\s：:]/.test(part)) : [];
+  const requirements = intent ? message.split(punctuation).map((part) => part.trim()).filter((part) => /不能|不要|禁忌|怕生|过敏|注意/.test(part) && !privateMarker.test(part) && !/(?:性格|偏好|饮食|禁忌)[\s：:]|注意[\s：:]/.test(part)) : [];
   if (requirements.length) {
     const first = message.indexOf(requirements[0]); const last = message.lastIndexOf(requirements.at(-1)!);
     assign(known, sourceSpans, "specialRequirements", requirements, message.slice(first, last + requirements.at(-1)!.length));

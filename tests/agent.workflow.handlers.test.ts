@@ -36,6 +36,20 @@ afterAll(async () => {
 });
 
 describe("agent verification and report handlers", () => {
+  it("get_submission 返回每张照片的前后角色和缺失角色，模型不用反复查询", async () => {
+    const handlers = createWorkflowToolHandlers(prisma);
+    const context = { orderId, actorId: sitterId, stage: "verification" as const, audience: "SITTER" as const, traceId: `${suffix}-sub`, db: prisma, modelMode: "model" as const };
+    const task = await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } });
+    const water = await prisma.taskV13.create({ data: { orderId, visitId: task.visitId, contractVersion: 1, code: "WATER", title: "换水", instruction: "换水", requiredEvidence: ["BEFORE", "AFTER"], verificationQuestions: [] } });
+    await prisma.evidenceV13.create({ data: { orderId, visitId: task.visitId, taskId: water.id, uploaderId: sitterId, sourceState: "CAPTURE_FLOW_BOUND", evidenceRole: "BEFORE", originalObjectKey: `${suffix}.o`, previewObjectKey: `${suffix}.p`, sha256: `${suffix}-sha`, byteLength: 10 } });
+    const result = await handlers.get_submission({ orderId, taskId: water.id }, context) as { evidences: Array<{ role: string }>; requiredRoles: string[]; missingRoles: string[]; objectiveFindings: string[] };
+    expect(result.evidences.map((item) => item.role)).toEqual(["BEFORE"]);
+    expect(result.requiredRoles).toEqual(["BEFORE", "AFTER"]);
+    expect(result.missingRoles).toEqual(["AFTER"]);
+    expect(result.objectiveFindings).toEqual(["前图已上传", "缺少后图"]);
+    await prisma.taskV13.delete({ where: { id: water.id } }); // 不影响同一订单里其他用例的事实表
+  });
+
   it("writes a real versioned verification without changing task state", async () => {
     const handlers = createWorkflowToolHandlers(prisma);
     const context = { orderId, actorId: sitterId, stage: "verification" as const, audience: "SITTER" as const, traceId: `${suffix}-trace`, db: prisma, modelMode: "model" as const };

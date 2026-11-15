@@ -10,7 +10,7 @@ export const ASKED_PET_FIELDS = ["species", "taboos", "careNotes"] as const;
 export function askablePetFields(draft: PetConversationDraft): string[] {
   const has = (...keys: string[]) => keys.some((key) => Boolean((draft.fields as Record<string, unknown>)[key]));
   // 主人已经介绍过饮食、健康或注意事项时，不再追问禁忌/注意事项（没说的就留空，协议里不写）
-  const skip = (key: string) => key === "taboos" ? has("diet", "healthNotes", "careNotes") : key === "careNotes" ? has("healthNotes", "diet") && has("careNotes", "healthNotes") : false;
+  const skip = (key: string) => key === "taboos" ? has("diet", "healthNotes", "careNotes") : key === "careNotes" ? has("healthNotes") || (has("personality") && Boolean(draft.fields.taboos && draft.fields.taboos !== "没有")) : false;
   return ASKED_PET_FIELDS.filter((key) => !draft.fields[key] && !skip(key));
 }
 

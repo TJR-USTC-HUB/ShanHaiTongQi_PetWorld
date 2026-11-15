@@ -53,7 +53,8 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
     const f = fixture(); const response = await f.service.respond(turn(twoCats), "owner-1");
     const pets = response.cards.filter((card) => card.kind === "PET_PROFILE_CONFIRM");
     expect(pets).toHaveLength(2); expect(pets.map((card) => card.data.fields.name)).toEqual(["小雪", "小墨"]);
-    expect(response.text).toBe(response.question);   // 回复就是那一个追问，没有套话
+    // 两只猫已写明性格和禁忌：不再追问注意事项，只提示核对卡片
+    expect(response.question).toBeUndefined(); expect(response.text).toContain("请核对卡片");
     expect(f.services.createdPets.size).toBe(0);
     const input = { conversationId: "conversation-1", draftId: pets[0].data.draftId, draftRevision: pets[0].data.revision };
     await f.service.confirmPet(input, "owner-1");

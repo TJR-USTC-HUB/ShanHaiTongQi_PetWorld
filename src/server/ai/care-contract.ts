@@ -471,7 +471,9 @@ export function buildCareContractTemplate(raw: unknown, options: CareContractGen
   // 每只宠物按“单只宠物”的输入各生成一遍：订单、请求里的宠物与来源都换成这只宠物自己的
   // 疫苗、饮水等订单级细节的来源如果指向宠物档案，换成当前这只宠物（订单级内容对每只宠物都适用）
   const careDetailsFor = (pet: { petId: string }) => input.careDetails ? Object.fromEntries(Object.entries(input.careDetails).map(([key, detail]) => [key, detail && detail.source.kind === "pet_profile" ? { ...detail, source: { ...detail.source, recordId: pet.petId } } : detail])) : undefined;
-  const drafts = pets.map((pet) => buildSingleTemplate({ ...input, pet, order: { ...input.order, petId: pet.petId }, extraPets: undefined, feedingOverride: undefined, careDetails: careDetailsFor(pet),
+  const drafts = pets.map((pet) => buildSingleTemplate({ ...input, pet, order: { ...input.order, petId: pet.petId }, extraPets: undefined,
+    // 订单级的克数不适用于多只宠物（各用各的档案）；但主人在资料表里填的食物品牌，补给档案里没写品牌的宠物，否则这些宠物的“确认食物品牌”永远清不掉
+    feedingOverride: input.feedingOverride?.foodBrand && !pet.feeding?.foodBrand ? { foodBrand: input.feedingOverride.foodBrand } : undefined, careDetails: careDetailsFor(pet),
     request: { ...request, known: { ...known, petId: pet.petId }, sourceSpans: request.sourceSpans.map((span) => span.field === "petId" ? { ...span, text: pet.name } : span) } }, options));
   const base = drafts[0];
   const boundary = (code: string) => base.tasks.find((task) => task.code === code)!;

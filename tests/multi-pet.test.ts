@@ -65,3 +65,14 @@ describe("多只宠物：一份协议，每只宠物一组任务", () => {
     expect(() => personalizedCareContractSchema.parse(broken)).toThrow();
   });
 });
+
+describe("多只宠物：主人在资料里填的食物品牌补给没有品牌的宠物", () => {
+  const withAmount = (overrides: Record<string, unknown> = {}) => twoDogs({
+    extraPets: [{ petId: "pet-black", name: "黑色", species: "狗", color: "黑色", personality: "怕生", diet: "每次30克猫粮" }], ...overrides });
+  it("已知克数但没品牌 → 待确认品牌；填了订单级品牌后不再卡住", () => {
+    const missing = buildCareContractTemplate(withAmount());
+    expect(missing.conflicts.map((item) => item.code).some((code) => code.startsWith("MISSING_FOOD_BRAND"))).toBe(true);
+    const filled = buildCareContractTemplate(withAmount({ feedingOverride: { foodBrand: { value: "家里现有的主粮", source: { kind: "request", field: "foodBrand", text: "家里现有的主粮", recordId: careInput().request.requestId } } } }));
+    expect(filled.conflicts.map((item) => item.code).some((code) => code.startsWith("MISSING_FOOD_BRAND"))).toBe(false);
+  });
+});
