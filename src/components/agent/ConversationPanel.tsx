@@ -223,20 +223,43 @@ export function ConversationPanel({ modelStatus }: { modelStatus: string }) {
         throw new Error(`请先补充${missing.map((field) => labels[field] ?? field).join("、")}，再生成照护方案`);
       }
       const known = card.data.known && typeof card.data.known === "object" && !Array.isArray(card.data.known) ? card.data.known as Record<string, unknown> : {};
-      const response = await fetch("/api/orders/from-conversation", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ conversationId, ...(typeof known.petId === "string" ? { petId: known.petId } : {}) }) });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body.error?.message ?? "需求还不能建单");
+      // 建单 + AI 规划要等几秒到十几秒：实时显示正在做什么（只显示步骤，不显示模型思考），完成后只留结果
+      setProgressSteps([]); setProgressActive(true);
+      const push = (message: string) => setProgressSteps((current) => current.includes(message) ? current : [...current, message]);
+      const response = await fetch("/api/orders/from-conversation/stream", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify({ conversationId, ...(typeof known.petId === "string" ? { petId: known.petId } : {}) }) });
+      if (!response.ok || !response.body) {
+        const failure = await response.json().catch(() => null) as { error?: { message?: string } } | null;
+        throw new Error(failure?.error?.message ?? "需求还不能建单");
+      }
+      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = "";
+      let body: { data: { order: { id: string; status: string } } } | undefined;
+      const consume = (chunk: string) => {
+        buffer += chunk;
+        const parts = buffer.split("\n\n"); buffer = parts.pop() ?? "";
+        for (const part of parts) {
+          const line = part.split("\n").find((item) => item.startsWith("data: ")); if (!line) continue;
+          const event = JSON.parse(line.slice(6)) as { type: string; message?: string; data?: { order: { id: string; status: string } } };
+          if (event.type === "status" && event.message) push(event.message);
+          else if (event.type === "done" && event.data) body = { data: event.data };
+          else if (event.type === "error") throw new Error(event.message ?? "需求还不能建单");
+        }
+      };
+      while (true) { const next = await reader.read(); if (next.done) break; consume(decoder.decode(next.value, { stream: true })); }
+      consume(decoder.decode() + "\n\n");
+      if (!body) throw new Error("需求还不能建单");
       const created = body.data.order as { id: string; status: string };
       setOrderId(created.id);
       await refreshOrder(created.id);
       if (created.status !== "PLAN_REVIEW") throw new Error("需求信息还不完整，请继续在对话中补充后再生成方案");
+      push("正在整理照护协议和任务清单");
       const draftResponse = await fetch(`/api/orders/${encodeURIComponent(created.id)}/contract`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "draft" }) });
       const draftBody = await draftResponse.json();
       if (!draftResponse.ok) throw new Error(draftBody.error?.message ?? "照护方案生成失败");
       setCards((current) => current.filter((item) => item.id !== card.id));
       await refreshOrder(created.id);
+      setProgressSteps([]);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "需求还不能建单"); }
-    finally { setBusy(false); }
+    finally { setProgressActive(false); setBusy(false); }
   };
   const orderAction = async (path: string, body: unknown) => {
     if (busy) return;

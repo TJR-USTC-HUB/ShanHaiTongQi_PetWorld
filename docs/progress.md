@@ -1,3 +1,13 @@
+## 2026-11-15  规划等待实时显示步骤；先发需求后确认宠物自动绑定；需求完成后会话自动进历史  [完成]
+- 做了什么：（1）**排查用户截图**：DeepSeek 密钥可用（对话每轮 2.8–4.1 秒，回复 `replyMode: real`；资料提取偶尔 `MODEL_UNGROUNDED_OUTPUT` 回退到规则，不影响结果）。截图里“没有规划结果”有两个原因：只发了宠物描述、没有照护需求；以及先发需求、后确认宠物时需求没绑定宠物，建单会报“请先确认本次服务对应的宠物”。（2）**先发需求后确认宠物自动绑定**：全部宠物草稿确认完后，需求按物种词（喂狗→狗）自动绑定到对应宠物，两只以上写入 `petIds`，不用再发一次需求。（3）**建单 + AI 规划的等待（实测单宠约 7 秒、双宠约 10 秒，含 3–4 轮模型）实时显示步骤**：新增 `POST /api/orders/from-conversation/stream`（SSE），`runStage` 增加 `onProgress`，只推“正在读取宠物档案/正在核对服务区域/正在起草协议”等步骤，不推模型思考；React 对话页和手机静态页都显示，完成后清空只留结果。普通聊天原本就有步骤显示并在完成后清掉，静态页补上。（4）**需求完成后会话自动进入历史**：订单变为 COMPLETED（主人验收）时，该订单的会话自动 ARCHIVED，下一个需求开新会话；此前只有“模拟付款”才归档。
+- 验收结果：`npx tsc --noEmit` 无输出；`pnpm lint` 0 个错误（2 个警告在 `public/pet-world-photo.js`）；`pnpm test` 58 文件/377 测试通过；`CI=1 pnpm e2e` 全量 53 通过 / 1 跳过（新增 `e2e/order-stream.spec.ts`）。
+- 改动：`src/server/agent/workflow-runner.ts`、`src/app/api/orders/from-conversation/stream/route.ts`（新）、`src/server/conversation/prisma.ts`、`src/server/orders/state-machine.ts`、`src/components/agent/ConversationPanel.tsx`、`public/pet-world-owner.js`、`e2e/order-stream.spec.ts`。无迁移。
+- 契约变更：新增流式建单接口（事件 `status` / `done` / `error`，done 的数据与原 `POST /api/orders/from-conversation` 一致，原接口保留）；订单完成会把会话置为 ARCHIVED。
+- fake / 真实模型：e2e 强制 fake；手工用真实 DeepSeek 验证了对话和流式建单，耗时见上。
+- 遗留问题：（1）AI 规划仍是 3–4 轮串行模型调用，7–10 秒；想更快需减少轮数或对多宠物/简单需求走规则；（2）步骤文案是阶段/工具级，不是模型内部思考；（3）远端前端（B7）与我们对话模块的取舍：已合并，对话相关页面以我们的为准，其余外围沿用远端。
+- 需要决定：是否把规划轮数压到 2 轮以内（会减少模型自检）。
+- commit：见 git log。
+
 ## 2026-11-15  宠托师/主人任务线按宠物分组  [完成]
 - 做了什么：多只宠物订单的任务线（宠托师端、主人端只读进度）按狗分组，组头“第 n 只 · 名字”；单只宠物不出现组头。`demo-p8-multi-pet` 增加断言：点开会话里的进度卡，任务线有两个分组。
 - 验收结果：`e2e/demo-p8-multi-pet.spec.ts` 1 通过（18.3s）；tsc、单测、全量 e2e 此前已通过（见上一条）；本次改动后未整套重跑。

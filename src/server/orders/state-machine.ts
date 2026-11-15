@@ -252,6 +252,8 @@ export async function transitionOrder(input: { orderId: string; actorId: string;
     const updated = await tx.order.updateMany({ where: { id: input.orderId, status: order.status }, data: { status: input.nextStatus, ...(input.nextStatus === "CONFIRMED" ? { providerConfirmedAt: new Date() } : {}) } });
     if (updated.count !== 1) throw new OrderError("CONFLICT", "订单状态已变化，请刷新后重试");
     await tx.orderEventV13.create({ data: { orderId: input.orderId, eventType: `ORDER_STATUS_${input.nextStatus}`, actorId: input.actorId, payload: { from: order.status, to: input.nextStatus }, traceId, idempotencyKey: input.idempotencyKey } });
+    // 需求完成（主人验收）后，这次会话自动进入历史会话；下一个需求会开启新的对话。付款只是记账，不再决定会话去向。
+    if (input.nextStatus === "COMPLETED") await tx.agentSession.updateMany({ where: { orderId: input.orderId, ownerId: order.ownerId, phase: { not: "ARCHIVED" } }, data: { phase: "ARCHIVED" } });
     return tx.order.findUniqueOrThrow({ where: { id: input.orderId } });
   });
 }

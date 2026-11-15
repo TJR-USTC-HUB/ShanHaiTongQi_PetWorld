@@ -1,6 +1,6 @@
 /* Mobile owner adapter for the hand-drawn wireframe. All business facts come from APIs. */
 (() => {
-  const owner = {
+  const owner = { progress: [],
     loading: true, busy: false, error: "", user: null, pets: [], addresses: [],
     conversation: null, messages: [], cards: [], order: null, orders: [],
     candidates: [], reportDetails: null, selectedPetId: "", selectedOrderId: "",
@@ -178,12 +178,18 @@
     owner.conversation = data.conversation;
     return data.conversation.conversationId;
   }
+  /** 等待时实时显示“正在做什么”（只显示步骤，不显示模型的思考内容）；完成后清空，只留结果。 */
+  function progressCard() {
+    const steps = owner.progress || [];
+    if (!steps.length) return loadingCard("小栖正在整理");
+    return `<div class="scrap-card p-3.5 text-xs text-[#5A4638]" data-testid="chat-progress" role="status"><p class="font-bold">小栖正在处理</p>${steps.map((message, index) => `<p>${index < steps.length - 1 ? "✓" : "…"} ${h(message)}</p>`).join("")}</div>`;
+  }
   submitChat = async function (rawText) {
     const message = String(rawText || "").trim();
     if (!message || owner.busy) return;
     const messageId = owner.pendingMessage?.message === message ? owner.pendingMessage.id : crypto.randomUUID();
     owner.pendingMessage = { id: messageId, message };
-    owner.busy = true; owner.error = "";
+    owner.busy = true; owner.error = ""; owner.progress = [];
     if (!owner.messages.some((item) => item.id === messageId)) owner.messages.push({ id: messageId, role: "user", text: message });
     renderCurrentPage(); scrollChatToBottom();
     try {
@@ -201,6 +207,7 @@
           if (!line) continue;
           const event = JSON.parse(line.slice(6));
           if (event.type === "error") throw new Error("对话处理没有完成，请重试");
+          if (event.type === "status" && event.message && !owner.progress.includes(event.message)) { owner.progress.push(event.message); renderCurrentPage(); scrollChatToBottom(); }
           if (event.type === "done") done = event.response;
         }
       };
@@ -214,7 +221,7 @@
       owner.conversation = data.conversation;
       owner.cards = cardsFromConversation(owner.conversation, data.messages || owner.messages);
     } catch (cause) { owner.error = cause instanceof Error ? cause.message : "消息没有送达"; }
-    finally { owner.busy = false; renderCurrentPage(); scrollChatToBottom(); }
+    finally { owner.busy = false; owner.progress = []; renderCurrentPage(); scrollChatToBottom(); }
   };
   sendChatMessage = function () { const input = document.getElementById("chat-input"); if (!input) return; const text = input.value; if (!text.trim()) return; input.value = ""; void submitChat(text); };
   sendQuickPhrase = function (text) { void submitChat(text); };
@@ -287,7 +294,7 @@
     const order = activeOrder();
     // 服务地址一旦确认（选好地址或已建单）就从会话里退出，内容并入“照护规划”里的基础信息
     const addressDone = Boolean(order || owner.conversation?.context?.serviceAddressRef);
-    return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#9A8578]">对话生成草稿，确认由你决定</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">先返回</button></header>${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-xs">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="text-[#E8674A] underline" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}<div id="chat-thread" class="space-y-2.5 pt-1">${renderChatMessages()}</div>${owner.busy ? loadingCard("小栖正在整理") : ""}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}</div>`;
+    return `<div class="space-y-3.5 pt-1"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#9A8578]">对话生成草稿，确认由你决定</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">先返回</button></header>${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-xs">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="text-[#E8674A] underline" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}<div id="chat-thread" class="space-y-2.5 pt-1">${renderChatMessages()}</div>${owner.busy ? progressCard() : ""}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}</div>`;
   };
   window.ownerConfirmPet = (draftId, revision) => { const conversationId = owner.conversation?.conversationId; if (!conversationId) return; void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/confirm-pet`, { draftId, draftRevision: revision }); }); };
   window.ownerChooseAddress = () => {
@@ -373,9 +380,28 @@
     if (!conversationId) { owner.error = "请先与小栖对话，形成需求草稿"; renderCurrentPage(); return; }
     void act(async () => {
       const known = record(owner.conversation?.requestDraft?.known);
-      const result = await post("/api/orders/from-conversation", { conversationId, ...(typeof known.petId === "string" ? { petId: known.petId } : {}) });
+      owner.progress = [];
+      // 建单 + AI 规划要几秒到十几秒：实时显示进行到哪一步
+      const response = await fetch("/api/orders/from-conversation/stream", { method: "POST", headers: { "content-type": "application/json", accept: "text/event-stream" }, body: JSON.stringify({ conversationId, ...(typeof known.petId === "string" ? { petId: known.petId } : {}) }) });
+      if (!response.ok || !response.body) { const data = await response.json().catch(() => null); throw new Error(data?.error?.message || "需求还不能建单"); }
+      let buffer = "", result = null;
+      const reader = response.body.getReader(), decoder = new TextDecoder();
+      const consume = (chunk) => {
+        buffer += chunk; const parts = buffer.split("\n\n"); buffer = parts.pop() || "";
+        for (const part of parts) {
+          const line = part.split("\n").find((value) => value.startsWith("data: ")); if (!line) continue;
+          const event = JSON.parse(line.slice(6));
+          if (event.type === "error") throw new Error(event.message || "需求还不能建单");
+          if (event.type === "status" && event.message && !owner.progress.includes(event.message)) { owner.progress.push(event.message); renderCurrentPage(); }
+          if (event.type === "done") result = event.data;
+        }
+      };
+      while (true) { const chunk = await reader.read(); if (chunk.done) break; consume(decoder.decode(chunk.value, { stream: true })); }
+      consume(decoder.decode() + "\n\n");
+      if (!result) throw new Error("需求还不能建单");
       owner.selectedOrderId = result.order.id;
-      if (result.order.status === "PLAN_REVIEW") await post(`/api/orders/${pathId(result.order.id)}/contract`, { action: "draft" });
+      if (result.order.status === "PLAN_REVIEW") { owner.progress.push("正在整理照护协议和任务清单"); renderCurrentPage(); await post(`/api/orders/${pathId(result.order.id)}/contract`, { action: "draft" }); }
+      owner.progress = [];
       appState.currentPage = "agreement";
     });
   };

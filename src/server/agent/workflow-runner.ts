@@ -431,7 +431,15 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
   };
 }
 
-export async function runStage(orderId: string, stage: AgentStage, trigger: string, options: { actorId?: string; db?: Db; adapter?: LlmAdapter; planner?: { plan(input: StageInput): Promise<StageAction[]> }; maxSteps?: number } = {}): Promise<StageRunResult> {
+/** 规划过程里每个工具调用对应的进度文案（只说在做什么，不含模型思考内容）。 */
+const TOOL_PROGRESS: Record<string, string> = {
+  get_requirement_slots: "正在核对需求信息", save_requirement_slots: "正在记录已确认的需求", get_pet_profile: "正在读取宠物档案",
+  list_capabilities: "正在查看可安排的照护项目", check_service_range: "正在核对服务区域", list_saved_addresses: "正在读取已保存地址",
+  select_address: "正在确认服务地址", confirm_requirements: "正在确认需求", propose_contract_draft: "正在起草照护协议和任务清单",
+  get_plan_checks: "正在核对任务的核验要求", get_fact_table: "正在整理订单事实", ask_user: "有一项信息需要向你确认", notify: "正在生成提醒",
+};
+
+export async function runStage(orderId: string, stage: AgentStage, trigger: string, options: { actorId?: string; db?: Db; adapter?: LlmAdapter; planner?: { plan(input: StageInput): Promise<StageAction[]> }; maxSteps?: number; onProgress?: (message: string) => void } = {}): Promise<StageRunResult> {
   const db = options.db ?? defaultPrisma;
   const input = await buildStageInput(orderId, stage, trigger, db);
   const order = await db.order.findUniqueOrThrow({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
@@ -455,6 +463,8 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
   const adapter = options.adapter ?? createProductLlmAdapter();
   const planner = options.planner ?? createStagePlanner(adapter);
   const traceId = randomUUID();
+  // 只汇报“正在做什么”，不透出模型的思考内容；回调失败不能影响业务
+  const progress = (message: string) => { try { options.onProgress?.(message); } catch { /* ignore */ } };
   const run = await createAgentRun({ orderId, stage, trigger, skillVersionHash: input.skill.versionHash, memoryVersion: input.memory.version, modelMode: adapter.mode === "real" ? "model" : "rule", traceId }, db);
   const handlers = createWorkflowToolHandlers(db);
   const outcomes: StageOutcome[] = [];
@@ -500,6 +510,7 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
       steps++;
       let actions: StageAction[];
       let plannerFailed = false;
+      progress(steps === 1 ? "AI 正在阅读需求、宠物档案并规划任务" : `AI 正在复核并整理（第 ${steps} 轮）`);
       try { actions = await planner.plan(await nextInput()); } catch {
         // Keep the retry signal deliberately generic: provider errors may
         // contain request bodies, headers or credentials. The next model turn
@@ -539,6 +550,7 @@ export async function runStage(orderId: string, stage: AgentStage, trigger: stri
           continue;
         }
         invalid = 0;
+        progress(TOOL_PROGRESS[action.name] ?? "正在执行规划步骤");
         try {
           const output = await handlers[action.name as AgentToolName](parsed.data as Record<string, unknown>, { orderId, actorId, stage, audience: requestedAudience, traceId, db, modelMode: adapter.mode === "real" ? "model" : "rule" });
           const validOutput = definition.output.parse(output);
@@ -584,11 +596,13 @@ export async function triggerWorkflowStage(input: {
   trigger: string;
   actorId?: string;
   db?: Db;
+  onProgress?: (message: string) => void;
 }): Promise<StageRunResult | { error: "AGENT_STAGE_FAILED" }> {
   try {
     return await runStage(input.orderId, input.stage, input.trigger, {
       actorId: input.actorId,
       db: input.db,
+      onProgress: input.onProgress,
     });
   } catch {
     return { error: "AGENT_STAGE_FAILED" };

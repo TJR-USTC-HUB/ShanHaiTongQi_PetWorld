@@ -56,6 +56,24 @@ function petContext(pet: { id: string; name: string; species: string; profile: P
   };
 }
 
+/** 需求草稿还缺宠物、且没有待确认的宠物草稿时：按需求里的物种词（喂狗→狗）从已确认宠物里选出照护对象。 */
+function bindRequestToConfirmedPets(state: ConversationState): ConversationState["requestDraft"] | undefined {
+  const draft = state.requestDraft;
+  if (!draft || !draft.missingRequired.includes("petId") || state.petDrafts.some((item) => !item.confirmedPetId)) return undefined;
+  const text = draft.sourceSpans.map((span) => span.text).join(" ");
+  const word = text.match(/猫|狗|鸟|鱼|兔|仓鼠|龟/)?.[0];
+  const species = word ? normalizeSpecies(word) : undefined;
+  const same = species ? state.context.pets.filter((pet) => normalizeSpecies(pet.species) === species) : [];
+  const targets = (same.length ? same : state.context.pets).slice(0, 6);
+  if (!targets.length) return undefined;
+  const names = targets.map((pet) => pet.name).join("、");
+  const known = { ...draft.known, petId: targets[0].petId, ...(targets.length >= 2 ? { petIds: targets.map((pet) => pet.petId) } : {}) };
+  const spans = draft.sourceSpans.filter((span) => span.field !== "petId" && span.field !== "petIds");
+  spans.push({ field: "petId", text: names, source: "pet_profile" });
+  if (targets.length >= 2) spans.push({ field: "petIds", text: names, source: "pet_profile" });
+  return { ...draft, known, sourceSpans: spans, missingRequired: draft.missingRequired.filter((field) => field !== "petId") };
+}
+
 function asState(row: { id: string; ownerId: string; revision: number; context: Prisma.JsonValue; petDrafts: Prisma.JsonValue; requestDraft: Prisma.JsonValue | null; orderId: string | null }): ConversationState {
   return conversationStateSchema.parse({
     conversationId: row.id,
@@ -397,7 +415,10 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       // Keep the contract's bounded context while ensuring the newly confirmed
       // pet is available to the next request turn.
       state.context.pets = [...state.context.pets, { petId: pet.id, name: pet.name, species: pet.species, color: draft.fields.color, personality: draft.fields.personality, diet: draft.fields.diet, careNotes: draft.fields.careNotes }].slice(-20);
-      await tx.agentSession.update({ where: { id: row.id }, data: { revision: row.revision + 1, context: state.context as unknown as Prisma.InputJsonValue, petDrafts: state.petDrafts as unknown as Prisma.InputJsonValue } });
+      // 先发了需求、后确认宠物：宠物都确认完后，把需求自动绑定到对应宠物（只说“喂狗”就是全部的狗），不用主人再发一次需求
+      const bound = bindRequestToConfirmedPets(state);
+      await tx.agentSession.update({ where: { id: row.id }, data: { revision: row.revision + 1, context: state.context as unknown as Prisma.InputJsonValue, petDrafts: state.petDrafts as unknown as Prisma.InputJsonValue,
+        ...(bound ? { requestDraft: bound as unknown as Prisma.InputJsonValue } : {}) } });
       return { petId: pet.id };
     });
   }
