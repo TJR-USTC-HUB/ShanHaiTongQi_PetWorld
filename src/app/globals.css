@@ -201,6 +201,7 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
 .conversation-progress { display: flex; margin: 4px 0 8px; padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
 .conversation-progress span { padding: 0; border: 0; border-radius: 0; background: transparent !important; box-shadow: none !important; color: var(--text-muted); font-size: 13px; }
 .conversation-error span { border-color: rgba(201, 79, 53, .28); background: var(--brand-soft); color: var(--text); }
+.contract-highlight { border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
 
 @keyframes bubble-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 

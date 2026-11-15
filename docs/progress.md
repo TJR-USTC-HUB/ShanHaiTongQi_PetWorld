@@ -480,3 +480,13 @@
 - 需要决定：无。
 - commit：待提交。
 
+## 2026-11-15 04:02  chain  任务线与报告页面补强  [完成]
+- 做了什么：任务线显示服务时间、注意/禁止事项和接单后地址；按协议动态渲染照片、数量、核验题、观察/通风/收取物品提交；缺少照片时提示仍可提交；定位/相机拒绝提供人工确认入口；主人进度和任务线每 3 秒读取真实订单；对话方案卡显示个性化来源、核验方式和版本差异；管理员接入数据库岗位看板。
+- 验收结果：`pnpm lint && pnpm typecheck` 通过；`pnpm test` 真实输出 37 个测试文件、225 个测试通过（34.65s）；`CI=1 pnpm e2e` 真实输出 18 passed、1 skipped（2.7m）；`pnpm build` 通过并生成 55 个页面/路由；`DEMO_MODE=true AI_MODE=fake APP_URL=http://127.0.0.1:3000 pnpm demo:run` 两轮通过，撮合单 `COMPLETED + PLATFORM_COMMISSION/SIMULATED`、自有单 `COMPLETED + TOOL_FEE/SIMULATED`。
+- 改动：`SitterTaskLine`、`OrderProgress`、`ConversationPanel`、管理员岗位看板及 `AdminMetrics`、任务线状态测试。
+- fake / 真实模型：页面 e2e、demo 和自动化测试使用 fake/规则路径；真机 HTTPS、相机、定位和视觉模型仍未验证。
+- 遗留问题：阶段补证 e2e 因本轮未预先执行 `pnpm demo:seed-stages` 而按既有条件跳过；下一段补阶段数据入口和排练记录。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：无。
+- commit：待提交。
+

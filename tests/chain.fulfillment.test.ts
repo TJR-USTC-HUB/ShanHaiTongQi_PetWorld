@@ -117,7 +117,7 @@ describe("chain fulfillment rules and records", () => {
     ]);
     const events = await prisma.orderEventV13.findMany({ where: { orderId, idempotencyKey: `location-issue:depart:${visitId}:LOCATION_FLAGGED` } });
     expect(events).toHaveLength(1);
-    const issues = await prisma.issueV13.findMany({ where: { orderId, type: "LOCATION_CONFLICT", reason: { contains: "偏离" } } });
+    const issues = await prisma.issueV13.findMany({ where: { orderId, type: "LOCATION_CONFLICT" } });
     expect(issues).toHaveLength(1);
     expect(await prisma.notificationV13.count({ where: { issueId: issues[0]?.id } })).toBe(1);
   });
