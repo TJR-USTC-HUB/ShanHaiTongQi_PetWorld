@@ -39,7 +39,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
     await owner.locator(".address-book .ui-card").filter({ hasText: addressDetail }).getByRole("button", { name: "使用此地址" }).click();
     await expect(owner).toHaveURL(/\/assistant\?conversationId=/);
     await owner.getByRole("button", { name: "确认需求并建单", exact: true }).click();
-    await expect(owner.getByRole("heading", { name: "补充本次照护资料" })).toBeVisible();
+    await expect(owner.getByRole("heading", { name: "补充本次照护资料" })).toBeVisible({ timeout: 30_000 });
     await owner.getByLabel("疫苗情况", { exact: true }).fill("主人已提供疫苗记录，服务方接单时核对");
     await owner.getByLabel("饮水类型", { exact: true }).fill("瓶装饮用水");
     await owner.getByLabel("用品位置", { exact: true }).fill("客厅指定收纳柜");

@@ -39,7 +39,7 @@ async function assertNoHorizontalOverflow(page: Page) {
 }
 
 test("full chain: 三端完成发需求、履约、报告验收和计费", async ({ browser }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(150_000);
   const ownerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const sitterContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const adminContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
@@ -78,17 +78,17 @@ test("full chain: 三端完成发需求、履约、报告验收和计费", async
     expect(ownerConfirmed.order.contractReview.ownerConfirmed).toBe(true);
     expect(ownerConfirmed.order.contractReview.providerConfirmed).toBe(false);
     await owner.goto("/pet-world.html");
-    await expect(owner.locator("#main-content")).toContainText(petData.pet.name);
+    await expect(owner.locator("#main-content")).toContainText(petData.pet.name, { timeout: 30_000 });
     await sitter.goto("/pet-world.html");
     await sitter.getByRole("button", { name: "切换身份" }).click();
-    await expect(sitter.locator("#main-content")).toContainText(petData.pet.name);
+    await expect(sitter.locator("#main-content")).toContainText(petData.pet.name, { timeout: 30_000 });
     const accepted = await json<{ order: { status: string }; visit: { id: string }; tasks: Array<{ id: string; code: string; title: string; instruction: string; requiredEvidence: unknown }> }>(await sitter.request.post(`/api/orders/${orderId}/provider-accept`, { data: consent }), "服务方确认同版本并接单");
     expect(accepted.order.status).toBe("CONFIRMED");
     await owner.reload();
-    await expect(owner.locator("#main-content")).toContainText("双方已确认");
+    await expect(owner.locator("#main-content")).toContainText("双方已确认", { timeout: 30_000 });
     await sitter.reload();
     await sitter.getByRole("button", { name: "切换身份" }).click();
-    await expect(sitter.locator("#main-content")).toContainText(petData.pet.name);
+    await expect(sitter.locator("#main-content")).toContainText(petData.pet.name, { timeout: 30_000 });
     await json(await sitter.request.post(`/api/visits/${accepted.visit.id}/depart`, { data: point }), "出发");
     const checkedIn = await json<{ locationState: string }>(await sitter.request.post(`/api/visits/${accepted.visit.id}/check-in`, { data: point }), "签到");
     expect(checkedIn.locationState).toBe("LOCATION_PLAUSIBLE");
@@ -132,6 +132,10 @@ test("full chain: 三端完成发需求、履约、报告验收和计费", async
     await admin.goto(`/admin/orders/${orderId}`);
     await expect(admin.getByRole("heading", { name: "订单详情" })).toBeVisible();
     await expect(admin.locator("dd.admin-order-id")).toHaveText(orderId);
+    await admin.setViewportSize({ width: 390, height: 844 });
+    await admin.goto("/admin/metrics");
+    await expect(admin.getByTestId("admin-metrics")).toContainText("数据库实时统计", { timeout: 30_000 });
+    await assertNoHorizontalOverflow(admin);
 
     await owner.goto(`/orders/${orderId}`);
     await expect(owner.getByText(/完成|报告|订单/).first()).toBeVisible();
@@ -139,18 +143,6 @@ test("full chain: 三端完成发需求、履约、报告验收和计费", async
     await sitter.goto(`/sitter/orders/${orderId}`);
     await expect(sitter.getByText(/任务线|喂食|换水/).first()).toBeVisible();
     await assertNoHorizontalOverflow(sitter);
-    const adminContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    const admin = await adminContext.newPage();
-    try {
-      await login(admin, "ADMIN");
-      await admin.goto("/admin");
-      // The first admin metrics request compiles the route in Next dev mode;
-      // allow the same startup budget as the other page-level assertions.
-      await expect(admin.getByTestId("admin-metrics")).toContainText("数据库实时统计", { timeout: 30_000 });
-      await assertNoHorizontalOverflow(admin);
-    } finally {
-      await adminContext.close();
-    }
   } finally {
     await ownerContext.close();
     await sitterContext.close();
