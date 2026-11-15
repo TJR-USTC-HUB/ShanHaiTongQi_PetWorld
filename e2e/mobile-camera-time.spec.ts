@@ -27,9 +27,9 @@ test("手机端系统相机拍照：显示拍摄时间，前后图太接近要�
 
     // 前图 2 分钟前，后图只隔 10 秒：太接近
     await shoot("BEFORE", 120, { r: 200, g: 120, b: 60 });
-    await expect(main.locator("img[alt]")).toHaveCount(1, { timeout: 60_000 });
+    await expect(main.locator('img[alt]:not([alt=""])')).toHaveCount(1, { timeout: 60_000 });
     await shoot("AFTER", 110, { r: 60, g: 120, b: 200 });
-    await expect(main.locator("img[alt]")).toHaveCount(2, { timeout: 60_000 });
+    await expect(main.locator('img[alt]:not([alt=""])')).toHaveCount(2, { timeout: 60_000 });
     await expect(main).toContainText("前后图相隔 10 秒（过于接近）");
     await expect(main).toContainText("拍摄时间过于接近");
     await expect(main).toContainText("证据不足");
@@ -39,7 +39,7 @@ test("手机端系统相机拍照：显示拍摄时间，前后图太接近要�
 
     // 重新拍摄后图（刚拍）：前后图相隔足够，通过
     await shoot("AFTER", 2, { r: 30, g: 200, b: 90 });
-    await expect(main.locator("img[alt]")).toHaveCount(3, { timeout: 60_000 });
+    await expect(main.locator('img[alt]:not([alt=""])')).toHaveCount(3, { timeout: 60_000 });
     await expect(main).toContainText(/前后图是不同时间拍摄的：相隔 1 分 \d+ 秒/);
     await expect(main.getByTestId("photo-gap").first()).toContainText(/前后图相隔 1 分/);
   } finally {

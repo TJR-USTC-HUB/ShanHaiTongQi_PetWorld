@@ -69,7 +69,7 @@ test("手机端宠托师可提交图片，核验记录（含图片内容检查�
         const input = sitter.locator(`input[type="file"][onchange*="uploadFile('${task.id}','${role}'"]`);
         await input.setInputFiles({ name: `${task.code}-${role}.png`, mimeType: "image/png", buffer: png });
         uploaded += 1;
-        await expect(main.locator("img[alt]")).toHaveCount(uploaded, { timeout: 60_000 });
+        await expect(main.locator('img[alt]:not([alt=""])')).toHaveCount(uploaded, { timeout: 60_000 });
       }
     }
     expect(uploaded).toBeGreaterThan(0);
@@ -101,7 +101,7 @@ test("手机端宠托师可提交图片，核验记录（含图片内容检查�
     await expect(owner.locator("#main-content [data-readonly-line]")).toBeVisible({ timeout: 30_000 });
     await expect(owner.locator("#main-content")).toContainText("任务线");
     await expect(owner.locator("#main-content")).toContainText("图片内容未经模型核验");
-    await expect(owner.locator("#main-content img[alt]").first()).toBeVisible();
+    await expect(owner.locator('#main-content img[alt]:not([alt=""])').first()).toBeVisible();
   } finally {
     await ownerContext.close();
     await sitterContext.close();
