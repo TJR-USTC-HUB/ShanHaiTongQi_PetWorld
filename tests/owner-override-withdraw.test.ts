@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "@/server/db";
 import { checkInVisit, draftFulfillmentReport, issueCaptureToken, ownerConfirmTask, submitTaskData, submitTaskEvidence, withdrawEvidence } from "@/server/orders/fulfillment";
@@ -27,7 +29,12 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     const { evidence } = await submitTaskEvidence({ taskId, actorId: sitterId, buffer: await png(), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: token.token, idempotencyKey: `${suffix}-photo-1` });
     expect(await prisma.evidenceV13.count({ where: { taskId } })).toBe(1);
     await expect(withdrawEvidence({ evidenceId: evidence.id, actorId: ownerId })).rejects.toThrow();
+    const root = path.resolve(process.env.STORAGE_LOCAL_DIR ?? "./uploads");
+    expect(existsSync(path.resolve(root, evidence.originalObjectKey))).toBe(true);
     await withdrawEvidence({ evidenceId: evidence.id, actorId: sitterId });
+    // 记录和文件（原图、预览图）都被物理删除
+    expect(existsSync(path.resolve(root, evidence.originalObjectKey))).toBe(false);
+    expect(existsSync(path.resolve(root, evidence.previewObjectKey))).toBe(false);
     expect(await prisma.evidenceV13.count({ where: { taskId } })).toBe(0);
     const task = await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } });
     expect(task.status).toBe("PENDING"); expect(task.fulfillmentState).toBe("SELF_REPORTED");
@@ -42,7 +49,9 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     await submitTaskData({ taskId, actorId: sitterId, amountG: 99, idempotencyKey: `${suffix}-data` });
     expect((await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } })).fulfillmentState).toBe("INCONSISTENT");
     expect(await prisma.issueV13.count({ where: { taskId, status: { not: "RESOLVED" } } })).toBeGreaterThan(0);
-    await expect(ownerConfirmTask({ taskId, ownerId: sitterId })).rejects.toThrow(); // 只有订单主人
+    await expect(ownerConfirmTask({ taskId, ownerId: sitterId, note: "我看了" })).rejects.toThrow(); // 只有订单主人
+    await expect(ownerConfirmTask({ taskId, ownerId })).rejects.toThrow("理由"); // 理由必填
+    await expect(ownerConfirmTask({ taskId, ownerId, note: " " })).rejects.toThrow("理由");
     await ownerConfirmTask({ taskId, ownerId, note: "我看了照片，没问题" });
     expect((await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } })).fulfillmentState).toBe("HUMAN_CONFIRMED");
     expect(await prisma.issueV13.count({ where: { taskId, status: { not: "RESOLVED" } } })).toBe(0);
@@ -52,8 +61,9 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     const item = (report.snapshot as { items: Array<{ taskId: string; fulfillmentState: string }> }).items.find((entry) => entry.taskId === taskId);
     expect(item?.fulfillmentState).toBe("HUMAN_CONFIRMED");
     // 重复确认不报错也不重复留痕
-    await ownerConfirmTask({ taskId, ownerId });
+    await ownerConfirmTask({ taskId, ownerId, note: "再点一次" });
     expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "OWNER_CONFIRMED_TASK" } })).toBe(1);
+    expect(await prisma.issueV13.findFirst({ where: { taskId }, select: { resolution: true } })).toMatchObject({ resolution: { ownerOverride: true, note: "我看了照片，没问题" } });
   });
 
   afterAll(async () => { await prisma.order.deleteMany({ where: { id: orderId } }); await prisma.pet.deleteMany({ where: { ownerId } }); await prisma.providerProfile.deleteMany({ where: { userId: sitterId } }); await prisma.user.deleteMany({ where: { id: { in: [ownerId, sitterId] } } }); });

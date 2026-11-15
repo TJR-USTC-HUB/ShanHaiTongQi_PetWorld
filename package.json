@@ -12,6 +12,8 @@
     "test": "tsx scripts/run-tests.ts",
     "test:watch": "vitest",
     "e2e": "tsx scripts/run-e2e.ts",
+    "check:changed": "tsx scripts/check-changed.ts",
+    "verify:full": "pnpm lint && pnpm typecheck && pnpm test && pnpm e2e",
     "eval": "tsx evals/run.ts",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",

@@ -32,4 +32,5 @@ if (migration !== 0) process.exit(migration);
 // adapter still reports its explicit rule fallback rather than pretending a
 // model ran. Individual unit tests may inject a local adapter when testing
 // validation and failure handling.
-process.exit(run("vitest/vitest.mjs", ["run", "--testTimeout=30000"], { ...env, AI_MODE: process.env.AI_MODE?.trim() || "real", VITEST: "true", VISION_VERIFY: "off" }));
+// 可传文件名或 vitest 参数，只跑需要的：pnpm test tests/x.test.ts；pnpm test --changed origin/main（只跑受改动影响的）
+process.exit(run("vitest/vitest.mjs", ["run", "--testTimeout=30000", ...process.argv.slice(2)], { ...env, AI_MODE: process.env.AI_MODE?.trim() || "real", VITEST: "true", VISION_VERIFY: "off" }));

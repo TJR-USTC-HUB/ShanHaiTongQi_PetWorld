@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { Prisma, type FulfillmentStateV13 } from "@prisma/client";
@@ -446,6 +446,8 @@ export async function ownerConfirmTask(input: { taskId: string; ownerId: string;
   const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } } } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
   if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以确认任务");
+  const note = input.note?.trim().slice(0, 200);
+  if (!note || note.length < 2) throw new OrderError("CONFLICT", "请写明确认通过的理由（至少 2 个字），理由会留在报告里");
   if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
   if (task.fulfillmentState === "HUMAN_CONFIRMED") return task;
   if (!task.submittedAt && task.status !== "SUBMITTED") throw new OrderError("CONFLICT", "服务方还没有提交这项任务，暂时不能确认");
@@ -453,20 +455,19 @@ export async function ownerConfirmTask(input: { taskId: string; ownerId: string;
     const open = await db.issueV13.count({ where: { taskId: task.id, status: { not: "RESOLVED" } } });
     if (!open) throw new OrderError("CONFLICT", "这项任务核验已通过，无需再确认");
   }
-  const note = input.note?.trim().slice(0, 200);
   return db.$transaction(async (tx) => {
     const updated = await tx.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED" } });
-    await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), ...(note ? { note } : {}) } } });
+    await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), note } } });
     // 旧的报告草案引用了未通过的核验，作废后会按最新状态重新生成
     await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
-    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, ...(note ? { note } : {}) }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
+    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, note }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
     return updated;
   });
 }
 
 /**
  * 服务方撤销一张已上传的照片（拍错了、传错了）：只能在上门服务进行中、由本单服务方操作。
- * 删除这张证据（文件记录一并移除）并写事件留痕；任务回到“待提交”，补传后会重新核验。
+ * 删除这张证据记录和原图、预览图文件，并写事件留痕；任务回到“待提交”，补传后会重新核验。
  */
 export async function withdrawEvidence(input: { evidenceId: string; actorId: string }, db: Db = defaultPrisma) {
   const evidence = await db.evidenceV13.findUnique({ where: { id: input.evidenceId }, include: { task: true } });
@@ -479,6 +480,15 @@ export async function withdrawEvidence(input: { evidenceId: string; actorId: str
     await tx.reportV13.deleteMany({ where: { orderId: evidence.orderId, status: "DRAFT" } });
     await appendOrderEvent({ orderId: evidence.orderId, actorId: input.actorId, eventType: "EVIDENCE_WITHDRAWN", payload: { taskId: evidence.taskId, evidenceId: evidence.id, role: evidence.evidenceRole, sha256: evidence.sha256 }, idempotencyKey: `evidence-withdrawn:${evidence.id}` }, tx);
     return { evidenceId: evidence.id, taskId: evidence.taskId };
+  }).then(async (result) => {
+    // 记录已删除后再物理删除原图和预览图；文件缺失不算错误，路径必须落在存储目录内
+    const root = storageRoot();
+    await Promise.all([evidence.originalObjectKey, evidence.previewObjectKey].map(async (key) => {
+      const target = path.resolve(root, key);
+      if (!target.startsWith(root + path.sep)) return;
+      await unlink(target).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+    }));
+    return result;
   });
 }
 

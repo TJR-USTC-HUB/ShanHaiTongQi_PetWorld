@@ -65,7 +65,7 @@
 ## 完成的定义
 
 1. 任务卡的验收逐条通过，且你实际运行过。
-2. `pnpm lint && pnpm typecheck && pnpm test && pnpm e2e` 通过。
+2. 验证按“只测新的”进行：日常和每次提交前跑 `pnpm check:changed`（类型检查 + 改动文件 lint + 受改动影响的单测 + 改动/新增的 e2e；界面或接口改动用 `--e2e=关键字` 补上相关用例）。**全量** `pnpm verify:full`（lint + typecheck + 全部单测 + 全部 e2e）只在两种情况跑一次：合入 `main` 前最后一次、或改了公共契约/数据库迁移/共享前端壳（`public/pet-world.html`）；同一份代码不重复跑全量，失败后先定向复现和修复，再只重跑失败的用例。
 3. 权限、状态机、幂等有自动化测试。
 4. 涉及界面的改动在 390px 下实际打开过。
 5. `docs/progress.md` 顶部追加记录；commit（`A<编号>:` 或 `B<编号>:` 开头）；合入 `main` 并 push。

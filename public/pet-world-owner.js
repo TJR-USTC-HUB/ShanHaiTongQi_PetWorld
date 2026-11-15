@@ -793,9 +793,14 @@
     if (task.fulfillmentState === "HUMAN_CONFIRMED") return `<p class="text-[10px] text-[#4F7F4A] mt-1" data-testid="owner-confirmed">✓ 你已确认这项服务（以你的判断为准）</p>`;
     const failing = ["INSUFFICIENT", "INCONSISTENT", "HUMAN_REVIEW"].includes(task.fulfillmentState) || task.issues?.some((issue) => issue.status !== "RESOLVED");
     if (!failing || report?.status === "ACCEPTED") return "";
-    return `<div class="mt-1.5 rounded-lg bg-[#FFF4EC] border border-dashed border-[#E8674A]/50 p-2"><p class="text-[10px] text-[#5A4638]">AI 核验没有完全通过。你看过照片和记录觉得没问题，可以直接确认；也可以等宠托师补拍。</p><button onclick="ownerConfirmTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary mt-1.5" data-testid="owner-confirm-task">我确认这项没问题（以我为准）</button></div>`;
+    return `<div class="mt-1.5 rounded-lg bg-[#FFF4EC] border border-dashed border-[#E8674A]/50 p-2"><p class="text-[10px] text-[#5A4638]">AI 核验没有完全通过。你看过照片和记录觉得没问题，可以直接确认；也可以等宠托师补拍。</p><label class="block text-[10px] mt-1.5">确认理由（必填，会写进报告）<input id="owner-confirm-reason-${h(task.id)}" maxlength="200" placeholder="如：已看过照片，狗狗吃完了" class="w-full rounded-lg border p-2 mt-1 text-xs"></label><div class="flex flex-wrap gap-1.5 mt-1.5">${["已看过照片，确认完成", "宠托师现场已沟通清楚", "照片不清晰但服务属实"].map((text) => `<button type="button" onclick="ownerReasonFill('${h(task.id)}', '${text}')" class="px-2 py-0.5 rounded-full border border-[#E8674A]/50 bg-[#FFF4EC] text-[10px]">${text}</button>`).join("")}</div><button onclick="ownerConfirmTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary mt-1.5" data-testid="owner-confirm-task">我确认这项没问题（以我为准）</button></div>`;
   }
-  window.ownerConfirmTask = (taskId) => { void act(async () => { await post(`/api/tasks/${pathId(taskId)}/owner-confirm`, {}); }); };
+  window.ownerReasonFill = (taskId, text) => { const field = document.getElementById(`owner-confirm-reason-${taskId}`); if (field) { field.value = text; field.focus(); } };
+  window.ownerConfirmTask = (taskId) => {
+    const note = (document.getElementById(`owner-confirm-reason-${taskId}`)?.value || "").trim();
+    if (note.length < 2) { owner.error = "请先写明确认通过的理由（可点下面的常用理由），理由会留在报告里"; renderCurrentPage(); return; }
+    void act(async () => { await post(`/api/tasks/${pathId(taskId)}/owner-confirm`, { note }); });
+  };
 
   renderReportPage = function () {
     if (owner.loading) return loadingCard("正在加载报告");
