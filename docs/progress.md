@@ -1,3 +1,14 @@
+## 2026-11-15 16:12  B6 手机端档案与订单交互收口  [完成]
+- 做了什么：正式手机入口 `/mobile` 直接提供已接 API 的手账页面，保留旧静态地址兼容；移除穿过底部小栖与导航的分隔线。档案改为可搜索的一宠一档选择器，服务历史按宠物过滤；支持手动编辑。小栖只提出已有宠物的档案修改草稿，主人点击确认后才保存。我的订单展示真实订单卡片，点击直达同单详情，`orderId` 保留刷新后的选择。
+- 验收结果：本机 `/api/health` 返回 HTTP 200 且数据库 `ok`；浏览器实测 `/mobile` 不跳旧地址、51 只宠物可搜索切换、编辑表单可打开，390px 下导航无顶部分隔线且小栖与导航间留有间距。真实模型用非敏感示例“性格改为怕生”生成标为“模型整理”的待确认草稿；刷新后仍显示，确认前档案原值不变。`pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 49 文件、302 测试通过；`pnpm e2e` 为 38 passed、1 skipped（7.1m）。定向手机测试为 6 passed（1.6m），档案端到端测试为 1 passed（28.4s）。
+- 改动：`src/app/mobile/route.ts` 替代重定向页；`public/pet-world.html`、`public/pet-world-owner.js`、新 `public/pet-world-archive.js`；档案修改相关服务、API、契约与单测，以及手机端 e2e。无数据库迁移。
+- 契约变更：新增 `petProfileUpdateChangesSchema`、`petProfileUpdateDraftSchema`、`petProfileUpdateCardSchema`；新增 `POST /api/conversations/:id/pet-profile-drafts`（返回待确认草稿或 `null`）和 `POST /api/conversations/:id/confirm-pet-update`（只接收草稿 ID 与版本）。后者从服务端草稿读取修改、复核主人归属与宠物版本，重复确认幂等；订单领域契约未变。
+- fake / 真实模型：全量 e2e 强制 fake/确定性规则，包含确认前后数据库断言；本机浏览器另做一次真实 DeepSeek 草稿生成，未将真实模型当作全链路验收，未输出密钥。
+- 遗留问题：全量 e2e 的阶段补证用例按原有条件跳过，需先运行 `pnpm demo:seed-stages`；真机相机与定位本轮未复测。开发环境演示用户已有 51 只宠物，保留其现有数据。
+- 需要甲处理 / 需要乙处理：请甲复核其拥有的 `src/app/mobile`、`src/server/conversation/prisma.ts` 和新增 API 路由，以及共享契约；乙无未完成接线。
+- 需要决定：无。
+- commit：`5eef5cf`（代码与测试）；本条进度记录随下一提交合入。
+
 ## 2026-11-15 14:54  B6 手机端线稿接入与双端发布  [完成]
 - 做了什么：将正式入口 `/`、`/mobile` 指向已接真实 API 的原始手账线稿 `/pet-world.html`，不再使用另做的简化手机页。清空原型初始业务样本，适配器缺失时显示加载失败；身份切换写入并读取服务端视图，宠托师提交资料后同步视图。主人页读完整订单分页、只显示当前会话草稿、方案版本或报价变化时清除旧同意；档案只列已完成服务，多宠标签可横向滚动，缺项显示中文。照片标题通过事件代理作为文字进入预览，避免被解释为内联脚本。
 - 验收结果：本地 `/api/health` 返回 HTTP 200、`status=ok`、`database=ok`；浏览器打开 `/mobile`，实际转入原线稿，主人档案及宠托师任务读取当前账号数据，切换身份后刷新仍保持；用非敏感合成问题发起对话并见到“模型回复”。最终 `pnpm lint` 退出 0；`pnpm typecheck` 退出 0；`pnpm test` 为 48 文件/298 测试通过；`pnpm e2e` 为 36 passed/1 skipped（5.8m），包含照片标题不执行脚本的回归用例。首轮全量 e2e 为 34 passed/1 skipped/1 failed：旧用例刷新后再次切换身份，误回主人页；改为断言身份持久化后，完整主链单独为 1 passed/1 skipped，最终全量通过。跳过项仍需预先运行阶段种子。
