@@ -1,6 +1,6 @@
 # 计划
 
-最后更新：2026-11-14（Claude，转向 V1.3）
+最后更新：2026-11-15（Claude，新增 F1 对话页布局）
 
 ## 总目标
 
@@ -10,10 +10,29 @@
 
 ## 当前步骤
 
-| 开发者 | 现在做 | 任务卡 |
-|---|---|---|
-| 甲（A） | **A1 数据模型与契约**。第一小时内先推送 `src/lib/contracts/`，乙在等 | `docs/tasks/A-产品系统.md` |
-| 乙（B） | 先排查本机测试失败（15 分钟内），然后 **B1 模型配置与工具契约** | `docs/tasks/B-AI与核验.md` |
+**F1 对话页布局：输入框贴底、实心背景**（2026-11-15 新增，功能冻结前完成）
+
+问题与方案详见 `docs/research/2026-11-15-对话页布局与逻辑审查.md`。
+
+做什么（只改前端，不动后端和契约）：
+
+1. `PageShell` 支持 `layout="chat"`：`.page-content` 改为纵向 flex、不整体滚动、底部无内边距。
+2. `ConversationPanel` 拆成三段：`.conversation-scroll`（消息 + 所有卡片按时间顺序，唯一滚动区）、`.conversation-notice`（`error`/`orderError`，贴在输入框上方）、`.conversation-composer`（普通文档流，紧贴 `.bottom-nav`）。
+3. `.conversation-composer` 去掉 `position: fixed`、`right/left/bottom` 计算和 `backdrop-filter`，背景改为实心 `var(--surface)`；删除 `.conversation-page`/`.conversation-shell` 的 `padding-bottom: 96px/80px` 和 `min-height: 520px`；合并重复的 `.conversation-progress` 定义。
+4. 消息、卡片、进度变化后自动滚到底部；`textarea` 去掉 44px 上限，最多约 4 行后内部滚动。
+5. 同文件顺手修：Enter 发送要判断输入法组词（`event.nativeEvent.isComposing` 为真时不发送）；发送失败时还原输入框文字。
+
+验收标准：
+
+- 桌面（≥700px，视口高 700/900/1100 三种）和手机（375×812）下，输入框下边缘与底部导航上边缘之间没有缝隙，也不超出 `.app-frame`；对话内容再多也不被输入框盖住。
+- 输入框背景不透明：`getComputedStyle(composer).backgroundColor` 的 alpha 为 1，且无 `backdrop-filter`。
+- 需求确认卡、方案卡、验收卡在消息之后按顺序出现，自动滚入可见区；错误提示在输入框正上方可见。
+- 中文输入法组词时按 Enter 不发送；发送失败后输入框文字还在。
+- `placeholder='说说宠物和这次照护需求'`、发送按钮文案、`data-testid="conversation-location-picker"` 保持不变；`pnpm lint`、`pnpm typecheck`、`pnpm test`、`CI=1 pnpm e2e` 通过。
+
+输出位置：改动文件见上；在 `docs/progress.md` 顶部记一条，附三张截图（桌面 900 高、桌面 700 高、手机 375×812）放到 `experiments/` 下并在记录里引用路径。
+
+不在本步范围：G3–G7（见研究文档），等"待确认事项"中的决定后再排。
 
 ## 任务与依赖
 
@@ -47,6 +66,7 @@
 - [ ] 图片模型用不用通义千问的视觉模型；没有密钥就走人工复核。
 - [ ] 模拟支付页排在 G5 之后，是否接受。
 - [ ] 比赛对赛前已有成果的披露要求（F0–F4 属赛前成果，已打 `pre-contest` 标签）。
+- [x] 对话页每次打开都新建空对话（`fresh:true`）：**用户 2026-11-15 决定保持现状，不续接**。历史对话仍从顶栏"历史会话"抽屉进入。G3 不再排期。
 
 ## 已放弃
 

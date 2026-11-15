@@ -1,3 +1,38 @@
+## 2026-11-15 05:22  P8/P9/P10 演示专项收口  [完成]
+- 做了什么：复核并收口三场景共用主链；补上阶段种子订单的相对服务时间窗口，使补拍证据能在当前时间内自动复核；修复并发工单竞争事务回滚后的重读；让 `Card` 透传 HTML 属性，管理员岗位看板的真实统计可被页面验收；全链路 e2e 增加管理员看板断言。新增 `pnpm demo:rehearse`，五轮分别跑 P8、P9、P10 并只保存汇总数字。
+- 演示基础设施：`pnpm demo:seed-stages` 真实通过，生成待确认协议、待接单、服务中待补证、待验收、已完成、P8/P9/P10 起点和商家自有单入口；`pnpm demo:reset` 真实通过。
+- 验收结果：`pnpm lint` 通过；`pnpm typecheck` 通过；`pnpm test` 真实输出 37 个测试文件、225 个测试通过；`CI=1 pnpm e2e` 真实输出 19 个通过；阶段补证 e2e 单独通过；`pnpm build` 通过并生成 55 个路由；`DEMO_MODE=true AI_MODE=fake APP_URL=http://127.0.0.1:3000 pnpm demo:run` 真实通过，撮合单完成并生成 `PLATFORM_COMMISSION/SIMULATED`，商家自有单完成并生成 `TOOL_FEE/SIMULATED`。
+- 排练：`AI_MODE=fake DEMO_MODE=true APP_URL=http://127.0.0.1:3000 pnpm demo:rehearse` 输出 5/5 轮通过、P8/P9/P10 共 15/15 场景通过；耗时中位数 2732ms、最大 3308ms；看图层 15 次 skipped。汇总见 `experiments/EXP-20261115-demo-rehearsal/README.md`。
+- 页面与业务边界：协议、工单、证据、定位、任务线、报告和运营官时间线继续读取真实订单记录；AI 不确认协议、接单、验收或定价。看图模型未启用时按规则层处理并标记跳过。
+- fake / 真实模型：本轮演示、e2e 和排练显式使用 `AI_MODE=fake`/规则路径；没有读取、打印或提交任何密钥。此前仓库已有真实 DeepSeek 探针和业务评测记录，本轮未重新发起真实模型排练。
+- 遗留问题：真机 HTTPS、真实定位、`getUserMedia` 相机和视觉模型仍未验证；历史兼容页面和数据库表仍保留。
+- 需要甲合并 / 需要乙合并：无。
+- 需要决定：是否在部署 HTTPS 和可用视觉模型后再进行真实模型/真机排练。
+- commit：待提交。
+
+## 2026-11-15  Claude：主线八步核对（只读）  [完成]
+- 做了什么：按用户给的八步表核对页面入口、能否纯点击、测试覆盖，并区分平台撮合与商家自有两种来源；读了 `fulfillment.ts`、`ConversationPanel`、`PageShell`、`e2e/*.spec.ts`、`tests/*` 的用例标题；未改业务代码，未读 `.env`。
+- 结论要点：第 8 步（沉淀）未实现，仅 `src/lib/contracts/agent.ts` 里有 `suggest_pet_update` 的 schema，无处理器、页面和测试；商家自有单没有录入页面，e2e 全部直调接口；第 1 步宠物档案无前端修改入口；第 5 步 `verifyTask` 没有逐条遍历协议 `checks[]`；付款页缺失；补证 e2e 现在失败。完整表格见对话汇报。
+- 验收结果：本条只做核对，没有新增命令；数字沿用上一条记录。
+- 改动：仅 `docs/progress.md`。
+- 契约变更：无。
+- fake / 真实模型：未运行。
+- 遗留问题：同上一条；真机 HTTPS、相机、定位均未验证。
+- 需要甲处理 / 需要乙处理：无。
+- 需要决定：第 8 步是否在功能冻结前做；商家自有单是否需要录入页面；付款页是否做。
+- commit：未提交。
+
+## 2026-11-15  Claude 接手：基线检查与主线核对  [部分完成]
+- 做了什么：读 `AGENTS.md`、`docs/plan.md`、`docs/progress.md` 顶部、`docs/spec/开发说明文档.md`、`docs/reviews/2026-11-15-前端审计.md`；新建 `CLAUDE.md`（覆盖了原先"Claude 不写业务代码"的版本，可 `git checkout HEAD -- CLAUDE.md` 恢复）；按顺序运行 lint、typecheck、test、e2e、demo:run、build。未改任何业务代码，未读取或打印 `.env`。
+- 验收结果：`pnpm lint` 退出码 0；`pnpm typecheck` 退出码 0；`pnpm test` 37 个测试文件、225 个测试通过（31.09s）；`CI=1 pnpm e2e` **失败**：19 个用例，17 通过、2 失败（1.3m），失败的都是 `e2e/full-chain.spec.ts`——第一条报 Playwright 的 `ENOENT ... test-results/.playwright-artifacts-0/traces/...trace`（发生在 `ownerContext.close()`，疑似测试产物目录被清理，未复跑确认），第二条"阶段订单补交后工单解决"在 `full-chain.spec.ts:130` 期望 `EVIDENCE_SUPPORTED`，实际 `INCONSISTENT`（以往因没有阶段数据被跳过，这次开发库里有阶段订单，所以真正执行了）；`APP_URL=http://localhost:3000 pnpm demo:run` 输出 `[demo] PASS: PLATFORM_MATCHED + MERCHANT_OWNED`（撮合单 `PLATFORM_COMMISSION` 450 分、商家自有单 `TOOL_FEE` 200 分，均 SIMULATED）；`pnpm build` 退出码 0，生成 55 个页面/路由。
+- 改动：`CLAUDE.md`（新建/覆盖）。
+- 契约变更：无。
+- fake / 真实模型：未改 `.env` 中的模式；两条 e2e 失败是否与真实模型回退有关未确认。
+- 遗留问题：`pnpm build` 覆盖了正在运行的 dev 服务的 `.next`，之后 `/login` 返回 500，需要重启 `pnpm dev`；e2e 的两条失败没有复跑；本轮 e2e 和 demo 往开发库里写了新订单。
+- 需要甲处理 / 需要乙处理：无。
+- 需要决定：见汇报中的主线核对（付款页、收藏与指定派单、重新规划的 `window.prompt`）。
+- commit：未提交。
+
 ## 2026-11-14 21:36  AI 可信服务运营官：阶段上下文与交互协议收紧  [完成]
 - 现状盘点：订单工作记忆已由 `OrderAgentContext` 持久化四段 JSON，并由 `AgentRun`/`AgentToolCall` 记录阶段执行；能力注册表在 `src/lib/contracts/capabilities.ts`；协议审核点在 `CareContractV13.content.tasks[].checks`，确定性核验落在 `VerificationV13`；独立地址表仍不存在，当前只安全暴露订单的 opaque `addressRef` 和区级 `district`；入口为对话服务、订单事件触发器和 `runStage`；配置中的 DeepSeek 支持工具调用但不支持图片/视觉输入。
 - 做了什么：模型每次工具调用后重新读取已提交的订单工作记忆；`OrderAgentContext` 初始化和更新使用并发安全的唯一行锁，避免阶段版本回退或覆盖；核验记录、`AGENT_CHECK_FINDING_RECORDED` 事件和 verification 工作记忆在同一事务提交；`list_saved_addresses` 返回订单作用域的脱敏地点引用；五个交互工具的 PENDING 结果增加 MCP `input_required`/`elicitation/create` 表单形状，仍由站内交互响应接口接受、拒绝、取消并恢复阶段。

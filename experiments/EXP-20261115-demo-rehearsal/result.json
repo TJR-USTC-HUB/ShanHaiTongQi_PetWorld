@@ -1,0 +1,36 @@
+{
+  "generatedAt": "2026-11-15T04:16:59.774Z",
+  "mode": "fake",
+  "scenarios": {
+    "P8": {
+      "runs": 5,
+      "passed": 5,
+      "medianMs": 2732,
+      "maxMs": 3308,
+      "fallbackCount": 0,
+      "visionConclusions": {
+        "skipped": 5
+      }
+    },
+    "P9": {
+      "runs": 5,
+      "passed": 5,
+      "medianMs": 2732,
+      "maxMs": 3308,
+      "fallbackCount": 0,
+      "visionConclusions": {
+        "skipped": 5
+      }
+    },
+    "P10": {
+      "runs": 5,
+      "passed": 5,
+      "medianMs": 2732,
+      "maxMs": 3308,
+      "fallbackCount": 0,
+      "visionConclusions": {
+        "skipped": 5
+      }
+    }
+  }
+}

@@ -10,7 +10,7 @@ async function json<T>(response: APIResponse, label: string): Promise<T> {
   return body.data;
 }
 
-async function login(page: Page, key: "A" | "C") {
+async function login(page: Page, key: "A" | "C" | "ADMIN") {
   await page.goto("/login");
   await json(await page.request.post("/api/auth/demo", { data: { demoKey: key } }), `登录 ${key}`);
 }
@@ -88,6 +88,18 @@ test("full chain: 两个上下文完成发需求、履约、报告验收和计�
     await sitter.goto(`/sitter/orders/${orderId}`);
     await expect(sitter.getByText(/任务线|喂食|换水/).first()).toBeVisible();
     await assertNoHorizontalOverflow(sitter);
+    const adminContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const admin = await adminContext.newPage();
+    try {
+      await login(admin, "ADMIN");
+      await admin.goto("/admin");
+      // The first admin metrics request compiles the route in Next dev mode;
+      // allow the same startup budget as the other page-level assertions.
+      await expect(admin.getByTestId("admin-metrics")).toContainText("数据库实时统计", { timeout: 30_000 });
+      await assertNoHorizontalOverflow(admin);
+    } finally {
+      await adminContext.close();
+    }
   } finally {
     await ownerContext.close();
     await sitterContext.close();

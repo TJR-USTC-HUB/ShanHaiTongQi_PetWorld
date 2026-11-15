@@ -151,30 +151,25 @@ async function openIssue(input: { orderId: string; taskId?: string; actorId?: st
   // A denied location has no coordinate to re-submit against.  It must go to
   // manual confirmation instead of being presented as a normal evidence fix.
   const humanReview = decision.action === "HUMAN_REVIEW" || (input.type === "LOCATION_CONFLICT" && /未验证|拒绝|人工确认/.test(input.reason));
-  return db.$transaction(async (tx) => {
-    const existing = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
-    if (existing && typeof existing.payload === "object" && existing.payload && "issueId" in existing.payload && typeof existing.payload.issueId === "string") return tx.issueV13.findUniqueOrThrow({ where: { id: existing.payload.issueId } });
-    const issue = await tx.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, severity: humanReview ? "HIGH" : input.severity ?? "MEDIUM", reason: decision.instruction, status: humanReview ? "HUMAN_REVIEW" : "WAITING_RESUBMISSION" } });
-    try {
+  try {
+    return await db.$transaction(async (tx) => {
+      const existing = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
+      if (existing && typeof existing.payload === "object" && existing.payload && "issueId" in existing.payload && typeof existing.payload.issueId === "string") return tx.issueV13.findUniqueOrThrow({ where: { id: existing.payload.issueId } });
+      const issue = await tx.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, severity: humanReview ? "HIGH" : input.severity ?? "MEDIUM", reason: decision.instruction, status: humanReview ? "HUMAN_REVIEW" : "WAITING_RESUBMISSION" } });
       await tx.orderEventV13.create({ data: { orderId: input.orderId, actorId: input.actorId, eventType: "ISSUE_OPENED", payload: { issueId: issue.id, taskId: input.taskId, type: input.type, reason: decision.instruction, action: decision.action, modelMode: decision.mode }, idempotencyKey: input.idempotencyKey, traceId: trace() } });
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-        const replay = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
-        if (replay && typeof replay.payload === "object" && replay.payload && "issueId" in replay.payload && typeof replay.payload.issueId === "string") {
-          // A concurrent request may have inserted its event while this
-          // transaction had already created a local issue. Remove that
-          // losing issue before returning the winner so replay stays
-          // exactly one issue and one notification.
-          await tx.issueV13.delete({ where: { id: issue.id } });
-          return tx.issueV13.findUniqueOrThrow({ where: { id: replay.payload.issueId } });
-        }
-      }
-      throw error;
+      const order = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { ownerId: true } });
+      await tx.notificationV13.create({ data: { userId: order.ownerId, orderId: input.orderId, issueId: issue.id, type: input.type === "PET_SAFETY_CONCERN" ? "PET_SAFETY_CONCERN" : "EVIDENCE_FIX_REQUIRED", priority: humanReview ? "HIGH" : input.priority ?? "NORMAL", message: decision.instruction, traceId: trace() } });
+      return issue;
+    });
+  } catch (error) {
+    // A unique event conflict aborts the losing transaction. Read the winner
+    // using the root client after rollback so concurrent replays converge.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const replay = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
+      if (replay && typeof replay.payload === "object" && replay.payload && "issueId" in replay.payload && typeof replay.payload.issueId === "string") return db.issueV13.findUniqueOrThrow({ where: { id: replay.payload.issueId } });
     }
-    const order = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { ownerId: true } });
-    await tx.notificationV13.create({ data: { userId: order.ownerId, orderId: input.orderId, issueId: issue.id, type: input.type === "PET_SAFETY_CONCERN" ? "PET_SAFETY_CONCERN" : "EVIDENCE_FIX_REQUIRED", priority: humanReview ? "HIGH" : input.priority ?? "NORMAL", message: decision.instruction, traceId: trace() } });
-    return issue;
-  });
+    throw error;
+  }
 }
 
 /** Record a location exception through the same issue/notification path used

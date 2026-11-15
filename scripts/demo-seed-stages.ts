@@ -64,7 +64,12 @@ async function createFixture(input: { ownerId: string; petId: string; providerId
     return order;
   }
 
-  const visit = await prisma.visitV13.create({ data: { orderId: order.id, sitterId: input.sitterId, plannedStart: new Date("2030-01-02T01:00:00.000Z"), plannedEnd: new Date("2030-01-02T02:00:00.000Z"), checkinState: "LOCATION_PLAUSIBLE", checkinAt: new Date("2030-01-02T01:05:00.000Z") } });
+  // Evidence captured while reviewing a seeded IN_PROGRESS order must fall
+  // inside its visit window. Keep the fixture window relative to seed time so
+  // the recheck endpoint does not classify fresh uploads as stale evidence.
+  const plannedStart = new Date(Date.now() - 5 * 60_000);
+  const plannedEnd = new Date(Date.now() + 55 * 60_000);
+  const visit = await prisma.visitV13.create({ data: { orderId: order.id, sitterId: input.sitterId, plannedStart, plannedEnd, checkinState: "LOCATION_PLAUSIBLE", checkinAt: new Date() } });
   const tasks = await Promise.all(contractTasks.map((task, sequenceNo) => prisma.taskV13.create({ data: {
     orderId: order.id, visitId: visit.id, contractVersion: 1, sequenceNo, code: task.code, title: task.title, instruction: task.instruction,
     requiredEvidence: json(task.requiredEvidence), verificationQuestions: json(task.verificationQuestions),
