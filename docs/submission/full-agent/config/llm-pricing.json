@@ -1,0 +1,12 @@
+{
+  "note": "估算单价，单位：元 / 百万 tokens。这是用于后台“AI 用量与成本”估算的参考值，不是账单；请按各模型供应商的实际价格修改。",
+  "commissionRate": 0.15,
+  "assumedRevenuePerOrderCny": 3,
+  "models": {
+    "deepseek-flash": { "input": 1, "output": 2 },
+    "gpt-6-astra": { "input": 8, "output": 24 },
+    "qwen3-omni-flash": { "input": 1.5, "output": 4.5 },
+    "qwen3-vl-plus": { "input": 1, "output": 10 }
+  },
+  "default": { "input": 2, "output": 8 }
+}

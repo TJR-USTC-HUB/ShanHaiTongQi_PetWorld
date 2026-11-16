@@ -1,0 +1,625 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdir, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { Prisma, type FulfillmentStateV13 } from "@prisma/client";
+import { reportSnapshotSchema } from "@/lib/contracts";
+import { prisma as defaultPrisma } from "@/server/db";
+import { appendOrderEvent, OrderError, transitionOrder } from "@/server/orders/state-machine";
+import { recordEvidence } from "@/server/orders/evidence";
+import { recordPetEvent } from "@/server/pets/events";
+import { chooseExceptionAction, generateReportSummary, interpretObservation } from "@/server/ai/model-ops";
+import { evaluateCaptureTimes, normalizeCapturedAt, type CapturedAtSource } from "./capture-time";
+import { demoRoute, evaluateWalk, summarizeTrack, type TrackPoint } from "./walk-track";
+import { compareBeforeAfterImages, inspectEvidenceImage, isFeedingCheck, photoChecksFromContract, photoCompareChecksFromContract, readEvidencePreview, visionUnavailable, type EvidenceVisionResult, type PhotoCompareResult } from "@/server/ai/vision";
+
+type Db = typeof defaultPrisma;
+type Location = { latitude?: number; longitude?: number; accuracyM?: number; capturedAt?: string; denied?: boolean; /** 演示坐标（服务区中心点），仅 DEMO_MODE 允许，并随定位记录保存，审计可见。 */ demo?: boolean };
+const storageRoot = () => path.resolve(process.env.STORAGE_LOCAL_DIR ?? "./uploads");
+
+function jsonRecord(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+function trace() { return `tr_${randomUUID()}`; }
+function distanceM(a: { latitude: number; longitude: number }, b: { latitude: number; longitude: number }) {
+  const rad = (n: number) => n * Math.PI / 180;
+  const dLat = rad(b.latitude - a.latitude); const dLng = rad(b.longitude - a.longitude);
+  const x = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.sin(dLng / 2) ** 2;
+  return 6_371_000 * 2 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x));
+}
+function serviceLocation(order: { pricingSnapshot: Prisma.JsonValue | null; requestParsed: Prisma.JsonValue | null }) {
+  const source = jsonRecord(order.pricingSnapshot);
+  const value = jsonRecord(source.serviceLocation ?? order.requestParsed);
+  const latitude = typeof value.latitude === "number" ? value.latitude : null;
+  const longitude = typeof value.longitude === "number" ? value.longitude : null;
+  const radiusM = typeof source.serviceRadiusM === "number" && Number.isFinite(source.serviceRadiusM) && source.serviceRadiusM > 0 ? source.serviceRadiusM : 150;
+  return latitude === null || longitude === null ? null : { latitude, longitude, radiusM };
+}
+export function classifyLocation(order: { pricingSnapshot: Prisma.JsonValue | null; requestParsed: Prisma.JsonValue | null }, input: Location) {
+  if (input.denied || typeof input.latitude !== "number" || typeof input.longitude !== "number" || typeof input.accuracyM !== "number" || !Number.isFinite(input.accuracyM) || input.accuracyM < 0 || input.accuracyM > 200) return "LOCATION_UNVERIFIED" as const;
+  const target = serviceLocation(order);
+  if (!target) return "LOCATION_UNVERIFIED" as const;
+  const distance = distanceM(target, { latitude: input.latitude, longitude: input.longitude });
+  if (distance + input.accuracyM <= target.radiusM) return "LOCATION_PLAUSIBLE" as const;
+  if (distance - input.accuracyM > target.radiusM) return "LOCATION_FLAGGED" as const;
+  return "LOCATION_UNVERIFIED" as const;
+}
+
+async function providerVisit(visitId: string, actorId: string, db: Db = defaultPrisma, options: { requireInProgress?: boolean } = {}) {
+  const visit = await db.visitV13.findUnique({ where: { id: visitId }, include: { order: true } });
+  if (!visit) throw new OrderError("NOT_FOUND", "上门记录不存在");
+  if (visit.sitterId !== actorId || !visit.order.providerId) throw new OrderError("FORBIDDEN", "只有本订单服务方可以操作");
+  const profile = await db.providerProfile.findFirst({ where: { id: visit.order.providerId, userId: actorId, status: "approved", isListed: true }, select: { id: true } });
+  if (!profile) throw new OrderError("FORBIDDEN", "服务方资料未通过审核");
+  if (options.requireInProgress && visit.order.status !== "IN_PROGRESS") throw new OrderError("CONFLICT", "签到进入服务中后才能提交证据");
+  return visit;
+}
+
+export async function departVisit(input: { visitId: string; actorId: string; location?: Location; idempotencyKey?: string }, db: Db = defaultPrisma) {
+  const visit = await providerVisit(input.visitId, input.actorId, db);
+  const location = withDemoCoordinates(visit.order, input.location);
+  const locationState = classifyLocation(visit.order, location ?? { denied: true });
+  const key = input.idempotencyKey ?? `visit:${visit.id}:depart`;
+  const event = await appendOrderEvent({ orderId: visit.orderId, actorId: input.actorId, eventType: "PROVIDER_DEPARTED", payload: { visitId: visit.id, locationState, location: location ?? null }, idempotencyKey: key }, db);
+  if (locationState !== "LOCATION_PLAUSIBLE") await openIssue({ orderId: visit.orderId, actorId: input.actorId, type: "LOCATION_CONFLICT", reason: locationState === "LOCATION_FLAGGED" ? "出发定位明显偏离约定服务区域" : "出发定位未验证，需要人工确认", idempotencyKey: `departure-location-issue:${visit.id}:${locationState}`, db });
+  return { event, visit, locationState };
+}
+
+export async function checkInVisit(input: { visitId: string; actorId: string; location?: Location; idempotencyKey?: string }, db: Db = defaultPrisma) {
+  const visit = await providerVisit(input.visitId, input.actorId, db);
+  const location = withDemoCoordinates(visit.order, input.location);
+  const state = classifyLocation(visit.order, location ?? { denied: true });
+  const key = input.idempotencyKey ?? `visit:${visit.id}:check-in`;
+  const result = await db.$transaction(async (tx) => {
+    const existing = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: visit.orderId, idempotencyKey: key } } });
+    if (existing) return { event: existing, visit: await tx.visitV13.findUniqueOrThrow({ where: { id: visit.id } }), locationState: state };
+    const updated = await tx.visitV13.update({ where: { id: visit.id }, data: { checkinState: state, checkinAt: new Date(), checkinLocation: location?.denied ? Prisma.JsonNull : location as Prisma.InputJsonValue } });
+    const checkinTask = await tx.taskV13.findFirst({ where: { visitId: visit.id, code: "CHECKIN" } });
+    if (checkinTask) await tx.taskV13.update({ where: { id: checkinTask.id }, data: { status: "SUBMITTED", submittedAt: new Date(), submission: { locationState: state } } });
+    const event = await tx.orderEventV13.create({ data: { orderId: visit.orderId, actorId: input.actorId, eventType: "CHECKIN_SUBMITTED", payload: { visitId: visit.id, locationState: state, location: location?.denied ? null : location }, traceId: trace(), idempotencyKey: key } });
+    return { event, visit: updated, locationState: state };
+  });
+  if (state === "LOCATION_PLAUSIBLE" && visit.order.status === "CONFIRMED") await transitionOrder({ orderId: visit.orderId, actorId: input.actorId, nextStatus: "IN_PROGRESS", idempotencyKey: `order-status:${visit.orderId}:IN_PROGRESS` }, db);
+  if (state !== "LOCATION_PLAUSIBLE") await openIssue({ orderId: visit.orderId, taskId: undefined, actorId: input.actorId, type: "LOCATION_CONFLICT", reason: state === "LOCATION_FLAGGED" ? "定位明显偏离约定服务区域" : "定位未验证，需要人工确认签到", idempotencyKey: `location-issue:${visit.id}:${state}`, db });
+  return result;
+}
+
+export async function issueCaptureToken(input: { taskId: string; actorId: string; ttlSeconds?: number }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { visit: true } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  await providerVisit(task.visitId, input.actorId, db, { requireInProgress: true });
+  const plain = randomBytes(32).toString("base64url");
+  const row = await db.captureTokenV13.create({ data: { tokenDigest: createHash("sha256").update(plain).digest("hex"), orderId: task.orderId, visitId: task.visitId, taskId: task.id, actorId: input.actorId, expiresAt: new Date(Date.now() + (input.ttlSeconds ?? 120) * 1000) } });
+  return { token: plain, captureTokenId: row.id, expiresAt: row.expiresAt };
+}
+
+const beijing = (value: Date) => new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }).format(value).replace(/\//g, "-");
+async function evidenceFiles(input: { buffer: Buffer; taskId: string; orderId: string; role: string; capturedAt?: Date | null }) {
+  const hash = createHash("sha256").update(input.buffer).digest("hex");
+  const key = `${new Date().toISOString().slice(0, 10)}/${randomBytes(20).toString("hex")}`;
+  const root = storageRoot(); await mkdir(path.join(root, path.dirname(key)), { recursive: true });
+  const sanitized = await sharp(input.buffer).rotate().toBuffer();
+  const resized = await sharp(sanitized).resize({ width: 1200, withoutEnlargement: true }).toBuffer();
+  const resizedMeta = await sharp(resized).metadata();
+  const watermarkWidth = Math.max(1, resizedMeta.width ?? 900);
+  const watermarkHeight = Math.min(64, Math.max(1, resizedMeta.height ?? 64));
+  // 水印两行：任务与角色；拍摄时间（手机上报）与服务器接收时间，都用北京时间，方便一眼看出前后图不是同一时刻
+  const receivedLabel = beijing(new Date());
+  const shotLabel = input.capturedAt ? `拍摄 ${beijing(input.capturedAt)} · ` : "";
+  const svg = Buffer.from(`<svg width="${watermarkWidth}" height="${watermarkHeight}"><rect width="100%" height="100%" fill="#111" fill-opacity=".72"/><text x="16" y="26" fill="white" font-size="20">山海同栖 · ${input.taskId.slice(-8)} · ${input.role}</text><text x="16" y="52" fill="white" font-size="20">${shotLabel}接收 ${receivedLabel}</text></svg>`);
+  const preview = await sharp(resized).composite([{ input: svg, gravity: "south" }]).webp().toBuffer();
+  await writeFile(path.join(root, `${key}.original`), sanitized); await writeFile(path.join(root, `${key}.preview.webp`), preview);
+  return { hash, originalObjectKey: `${key}.original`, previewObjectKey: `${key}.preview.webp`, byteLength: sanitized.byteLength };
+}
+
+/** 演示定位：客户端只声明 demo:true，坐标由服务端取订单的服务位置（区/城市中心或地址坐标）填入，所以任何地区的订单都能演示。 */
+export function withDemoCoordinates(order: { pricingSnapshot: Prisma.JsonValue | null; requestParsed: Prisma.JsonValue | null }, location: Location | undefined): Location | undefined {
+  if (!location?.demo || typeof location.latitude === "number") return location;
+  const target = serviceLocation(order);
+  return target ? { ...location, latitude: target.latitude, longitude: target.longitude, accuracyM: 30 } : location;
+}
+/** 演示坐标不是真实定位：只有演示模式接受，且会被如实记录。 */
+export function assertDemoLocationAllowed(demo: boolean | undefined) { if (demo && !demoUploadEnabled()) throw new OrderError("CONFLICT", "仅演示模式允许使用演示定位"); }
+/** 演示上传开关：与 DEMO_MODE 同一个开关，生产环境默认关闭。 */
+export function demoUploadEnabled(env: Record<string, string | undefined> = process.env): boolean { return env.DEMO_MODE?.trim() === "true"; }
+
+export async function submitTaskEvidence(input: { taskId: string; actorId: string; buffer: Buffer; mimeType: string; captureToken?: string; evidenceRole: "BEFORE" | "AFTER" | "SINGLE"; idempotencyKey: string;
+  /** CAMERA：站内相机（默认）。SYSTEM_CAMERA：系统相机/水印相机拍摄（浏览器无法证明确为现场实拍）。DEMO_UPLOAD：演示模式下从相册选图，来源如实记为补充上传。 */
+  source?: "CAMERA" | "SYSTEM_CAMERA" | "DEMO_UPLOAD";
+  /** 拍摄时间（ISO）及来源：设备时钟 / 照片 EXIF / 文件修改时间。与服务器接收时间分开保存。 */
+  capturedAt?: string; capturedAtSource?: CapturedAtSource }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { visit: true } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  await providerVisit(task.visitId, input.actorId, db, { requireInProgress: true });
+  if (input.source === "DEMO_UPLOAD" && !demoUploadEnabled()) throw new OrderError("CONFLICT", "仅演示模式允许从相册选图上传；请使用站内相机拍摄");
+  const capturedAt = normalizeCapturedAt(input.capturedAt, new Date());
+  if (input.capturedAt && !capturedAt) throw new OrderError("CONFLICT", "拍摄时间不合法或晚于当前时间，请校准手机时间后重新拍摄");
+  const priorEvidence = await db.evidenceV13.findUnique({ where: { taskId_idempotencyKey: { taskId: task.id, idempotencyKey: input.idempotencyKey } } });
+  if (priorEvidence) return { evidence: priorEvidence, verification: await verifyTask(task.id, input.actorId, db) };
+  if (!/^(image\/(?:jpeg|png|webp))$/.test(input.mimeType) || input.buffer.byteLength > 10 * 1024 * 1024) throw new OrderError("CONFLICT", "仅支持不超过 10MB 的 JPEG、PNG 或 WebP 图片");
+  let captureTokenId: string | undefined;
+  if (!input.captureToken) throw new OrderError("CONFLICT", "请先通过站内相机领取一次性采集凭据");
+  {
+    const digest = createHash("sha256").update(input.captureToken).digest("hex");
+    const token = await db.captureTokenV13.findUnique({ where: { tokenDigest: digest } });
+    if (!token || token.actorId !== input.actorId || token.taskId !== task.id || token.status !== "ISSUED" || token.expiresAt < new Date()) throw new OrderError("CONFLICT", "采集凭据无效、已过期或不属于此任务");
+    const consumed = await db.captureTokenV13.updateMany({ where: { id: token.id, status: "ISSUED", expiresAt: { gt: new Date() } }, data: { status: "CONSUMED", usedAt: new Date() } });
+    if (consumed.count !== 1) throw new OrderError("CONFLICT", "采集凭据无效、已过期或已使用");
+    captureTokenId = token.id;
+  }
+  let files: Awaited<ReturnType<typeof evidenceFiles>>;
+  try { files = await evidenceFiles({ buffer: input.buffer, taskId: task.id, orderId: task.orderId, role: input.evidenceRole, capturedAt }); }
+  catch { throw new OrderError("CONFLICT", "无法读取图片，请重新使用站内相机采集"); }
+  const evidence = await recordEvidence({ orderId: task.orderId, visitId: task.visitId, taskId: task.id, uploaderId: input.actorId, captureTokenId, idempotencyKey: input.idempotencyKey, sourceState: input.source === "DEMO_UPLOAD" ? "SUPPLEMENTAL_UPLOAD" : input.source === "SYSTEM_CAMERA" ? "SYSTEM_CAMERA" : captureTokenId ? "CAPTURE_FLOW_BOUND" : "SOURCE_UNVERIFIED", ...(capturedAt ? { capturedAt, capturedAtSource: input.capturedAtSource ?? "DEVICE_CLOCK" } : {}), evidenceRole: input.evidenceRole, sha256: files.hash, originalObjectKey: files.originalObjectKey, previewObjectKey: files.previewObjectKey, byteLength: files.byteLength }, db);
+  if (captureTokenId) await db.captureTokenV13.update({ where: { id: captureTokenId }, data: { consumedUploadId: evidence.id } });
+  await appendOrderEvent({ orderId: task.orderId, actorId: input.actorId, eventType: "EVIDENCE_SUBMITTED", payload: { taskId: task.id, evidenceId: evidence.id, role: input.evidenceRole }, idempotencyKey: `evidence-event:${evidence.id}` }, db);
+  const verification = await verifyTask(task.id, input.actorId, db);
+  return { evidence, verification };
+}
+
+export async function submitTaskData(input: { taskId: string; actorId: string; amountG?: number; answers?: Record<string, string | number>; observation?: string; idempotencyKey: string }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { visit: true } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  await providerVisit(task.visitId, input.actorId, db, { requireInProgress: true });
+  const eventKey = `task-submission:${task.id}:${input.idempotencyKey}`;
+  const prior = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: task.orderId, idempotencyKey: eventKey } } });
+  if (prior) {
+    const current = await db.taskV13.findUniqueOrThrow({ where: { id: task.id } });
+    const verification = await db.verificationV13.findFirst({ where: { taskId: task.id }, orderBy: { createdAt: "desc" } });
+    return { task: current, verification };
+  }
+  const submission = { ...(input.amountG === undefined ? {} : { amountG: input.amountG }), ...(input.answers ? { answers: input.answers } : {}), ...(input.observation === undefined ? {} : { observation: input.observation }) };
+  const saved = await db.taskV13.update({ where: { id: task.id }, data: { submission: submission as Prisma.InputJsonValue, submittedAt: new Date(), status: "SUBMITTED" } });
+  await appendOrderEvent({ orderId: task.orderId, actorId: input.actorId, eventType: "TASK_SUBMITTED", payload: { taskId: task.id, submission }, idempotencyKey: eventKey }, db);
+  return { task: saved, verification: await verifyTask(task.id, input.actorId, db) };
+}
+
+async function openIssue(input: { orderId: string; taskId?: string; actorId?: string; type: string; reason: string; severity?: string; priority?: string; idempotencyKey: string; db?: Db }) {
+  const db = input.db ?? defaultPrisma;
+  const decision = await chooseExceptionAction({ issueType: input.type, reason: input.reason, taskId: input.taskId, usage: { orderId: input.orderId, userId: input.actorId } });
+  // A denied location has no coordinate to re-submit against.  It must go to
+  // manual confirmation instead of being presented as a normal evidence fix.
+  const humanReview = decision.action === "HUMAN_REVIEW" || (input.type === "LOCATION_CONFLICT" && /未验证|拒绝|人工确认/.test(input.reason));
+  try {
+    return await db.$transaction(async (tx) => {
+      const existing = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
+      if (existing && typeof existing.payload === "object" && existing.payload && "issueId" in existing.payload && typeof existing.payload.issueId === "string") return tx.issueV13.findUniqueOrThrow({ where: { id: existing.payload.issueId } });
+      const issue = await tx.issueV13.create({ data: { orderId: input.orderId, taskId: input.taskId, type: input.type, severity: humanReview ? "HIGH" : input.severity ?? "MEDIUM", reason: decision.instruction, status: humanReview ? "HUMAN_REVIEW" : "WAITING_RESUBMISSION" } });
+      await tx.orderEventV13.create({ data: { orderId: input.orderId, actorId: input.actorId, eventType: "ISSUE_OPENED", payload: { issueId: issue.id, taskId: input.taskId, type: input.type, reason: decision.instruction, action: decision.action, modelMode: decision.mode }, idempotencyKey: input.idempotencyKey, traceId: trace() } });
+      const order = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { ownerId: true } });
+      await tx.notificationV13.create({ data: { userId: order.ownerId, orderId: input.orderId, issueId: issue.id, type: input.type === "PET_SAFETY_CONCERN" ? "PET_SAFETY_CONCERN" : "EVIDENCE_FIX_REQUIRED", priority: humanReview ? "HIGH" : input.priority ?? "NORMAL", message: decision.instruction, traceId: trace() } });
+      return issue;
+    });
+  } catch (error) {
+    // A unique event conflict aborts the losing transaction. Read the winner
+    // using the root client after rollback so concurrent replays converge.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const replay = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: input.orderId, idempotencyKey: input.idempotencyKey } } });
+      if (replay && typeof replay.payload === "object" && replay.payload && "issueId" in replay.payload && typeof replay.payload.issueId === "string") return db.issueV13.findUniqueOrThrow({ where: { id: replay.payload.issueId } });
+    }
+    throw error;
+  }
+}
+
+/** Record a location exception through the same issue/notification path used
+ * by task verification. The caller has already classified the browser
+ * location against the order's configured service radius. */
+export async function reportLocationIssue(input: { visitId: string; actorId: string; phase: "depart" | "check-in" | "check-out"; state: "LOCATION_UNVERIFIED" | "LOCATION_FLAGGED" }, db: Db = defaultPrisma) {
+  const visit = await providerVisit(input.visitId, input.actorId, db);
+  return openIssue({
+    orderId: visit.orderId,
+    actorId: input.actorId,
+    type: "LOCATION_CONFLICT",
+    reason: input.state === "LOCATION_FLAGGED" ? `${input.phase}定位明显偏离约定服务区域` : `${input.phase}定位未验证，需要人工确认`,
+    idempotencyKey: `location-issue:${input.phase}:${visit.id}:${input.state}`,
+    db,
+  });
+}
+
+/** A sitter can request manual review when browser capture permissions are
+ * unavailable. This creates the same durable issue/notification trail as a
+ * failed rule check; it never marks the task complete. */
+export async function requestTaskHumanReview(input: { taskId: string; actorId: string; reason?: string }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, select: { id: true, orderId: true, visitId: true } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  await providerVisit(task.visitId, input.actorId, db);
+  return openIssue({ orderId: task.orderId, taskId: task.id, actorId: input.actorId, type: "EVIDENCE_CAPTURE_UNAVAILABLE", severity: "HIGH", priority: "HIGH", reason: input.reason ?? "浏览器未授予相机权限，需要人工确认取证", idempotencyKey: `capture-manual-review:${task.id}`, db });
+}
+
+/** Check the temporal boundary before a visit can be signed out. Tasks that
+ * are part of the visit must have a submission, and none may be timestamped
+ * after the requested checkout instant. */
+export async function assertTasksReadyForCheckout(visitId: string, at = new Date(), db: Db = defaultPrisma) {
+  const tasks = await db.taskV13.findMany({ where: { visitId }, select: { code: true, submittedAt: true } });
+  const pending = tasks.filter((task) => !["CHECKIN", "CHECKOUT"].includes(task.code) && !task.submittedAt);
+  if (pending.length) throw new OrderError("CONFLICT", "签退前必须提交所有履约任务");
+  if (tasks.some((task) => task.submittedAt && task.submittedAt > at)) throw new OrderError("CONFLICT", "签退时间早于任务提交时间");
+}
+
+/** 图片内容检查：只按生效协议里的照片审核点，取该角色最新一张图；规则结论优先，视觉只增补。 */
+async function inspectTaskPhotos(task: { id: string; orderId: string; code: string; subjectKey: string; title: string; contractVersion: number; evidences: Array<{ id: string; evidenceRole: string; previewObjectKey: string }> }, actorId: string, db: Db) {
+  const contract = await db.careContractV13.findFirst({ where: { orderId: task.orderId, version: task.contractVersion }, select: { content: true } });
+  const results: EvidenceVisionResult[] = [];
+  for (const check of photoChecksFromContract(contract?.content, task.code, task.subjectKey).slice(0, 3)) {
+    const evidence = [...task.evidences].reverse().find((item) => item.evidenceRole === check.role);
+    if (!evidence) continue; // 缺证据由规则层处理
+    const id = { evidenceId: evidence.id, role: check.role, subject: check.subject, checkId: check.checkId };
+    let image: Buffer;
+    try { image = await readEvidencePreview(evidence.previewObjectKey); } catch { results.push(visionUnavailable(id, "EVIDENCE_FILE_UNREADABLE")); continue; }
+    results.push(await inspectEvidenceImage({ ...id, taskTitle: task.title, image, usage: { orderId: task.orderId, userId: actorId } }));
+  }
+  return results;
+}
+
+/** 洗护美容：协议里有“服务前后对比”核验项的任务，取前图和后图最新一张，交视觉模型对比。 */
+async function compareTaskPhotos(task: { id: string; orderId: string; code: string; subjectKey: string; contractVersion: number; evidences: Array<{ id: string; evidenceRole: string; previewObjectKey: string }> }, actorId: string, db: Db): Promise<PhotoCompareResult[]> {
+  const contract = await db.careContractV13.findFirst({ where: { orderId: task.orderId, version: task.contractVersion }, select: { content: true } });
+  const checks = photoCompareChecksFromContract(contract?.content, task.code, task.subjectKey);
+  if (!checks.length) return [];
+  const before = [...task.evidences].reverse().find((item) => item.evidenceRole === "BEFORE");
+  const after = [...task.evidences].reverse().find((item) => item.evidenceRole === "AFTER");
+  if (!before || !after) return [];   // 缺前后图由规则层处理
+  let beforeImage: Buffer; let afterImage: Buffer;
+  try { [beforeImage, afterImage] = await Promise.all([readEvidencePreview(before.previewObjectKey), readEvidencePreview(after.previewObjectKey)]); }
+  catch { return checks.map((check) => ({ checkId: check.checkId, expectation: check.expectation, sameSubject: "UNSURE" as const, change: "UNCLEAR" as const, reason: "前后照片文件读取失败", mode: "unavailable" as const, fallbackReason: "EVIDENCE_FILE_UNREADABLE" })); }
+  const results: PhotoCompareResult[] = [];
+  for (const check of checks.slice(0, 1)) results.push(await compareBeforeAfterImages({ ...check, before: beforeImage, after: afterImage, usage: { orderId: task.orderId, userId: actorId } }));
+  return results;
+}
+
+
+/** 协议里遛狗核验项的最低时长和距离；缺省 10 分钟 / 300 米。 */
+function walkExpectFromContract(content: unknown, taskCode: string, subjectKey = ""): { minMinutes: number; minMeters: number } {
+  const tasks = content && typeof content === "object" && !Array.isArray(content) ? (content as { tasks?: unknown }).tasks : undefined;
+  const task = Array.isArray(tasks) ? tasks.find((item) => item && typeof item === "object" && (item as { code?: unknown }).code === taskCode && ((item as { subject?: { petId?: unknown } }).subject?.petId ?? "") === subjectKey) as { checks?: unknown } | undefined : undefined;
+  const check = Array.isArray(task?.checks) ? (task!.checks as Array<{ capability?: unknown; params?: { minMinutes?: unknown; minMeters?: unknown } }>).find((item) => item?.capability === "WALK_TRACK") : undefined;
+  const minMinutes = typeof check?.params?.minMinutes === "number" ? check.params.minMinutes : 10;
+  const minMeters = typeof check?.params?.minMeters === "number" ? check.params.minMeters : 300;
+  return { minMinutes, minMeters };
+}
+
+export type TrackPointInput = { latitude: number; longitude: number; accuracyM?: number; recordedAt: string };
+/**
+ * 宠托师遛狗期间上报定位点（每次最多 60 个）。
+ * 真实定位点的时间必须在“现在前 15 分钟到后 2 分钟”之内；演示模式（DEMO_MODE）可以让服务器按约定时长和距离生成一条模拟路线。
+ */
+export async function recordTrackPoints(input: { taskId: string; actorId: string; points?: TrackPointInput[]; demo?: { minutes: number; meters: number } }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { visit: { include: { order: true } } } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  if (task.code !== "WALK") throw new OrderError("CONFLICT", "只有遛狗任务需要上报轨迹");
+  await providerVisit(task.visitId, input.actorId, db, { requireInProgress: true });
+  if (task.status === "SUBMITTED") throw new OrderError("CONFLICT", "任务已提交，不能再上报轨迹");
+  const now = new Date();
+  let rows: TrackPoint[] = [];
+  let demo = false;
+  if (input.demo) {
+    assertDemoLocationAllowed(true);
+    const target = serviceLocation(task.visit.order);
+    if (!target) throw new OrderError("CONFLICT", "订单没有服务地点坐标，不能生成模拟路线");
+    rows = demoRoute(target, Math.min(Math.max(input.demo.minutes, 5), 180), Math.min(Math.max(input.demo.meters, 100), 20_000), now);
+    demo = true;
+    await db.visitTrackPointV13.deleteMany({ where: { taskId: task.id, demo: true } });
+  } else {
+    const list = input.points ?? [];
+    if (!list.length || list.length > 60) throw new OrderError("CONFLICT", "每次上报 1 到 60 个定位点");
+    for (const point of list) {
+      const at = new Date(point.recordedAt);
+      if (!Number.isFinite(at.getTime()) || !(point.latitude >= -90 && point.latitude <= 90) || !(point.longitude >= -180 && point.longitude <= 180) || (point.accuracyM !== undefined && !(point.accuracyM >= 0 && point.accuracyM <= 1000))) throw new OrderError("CONFLICT", "定位点不合法");
+      if (at.getTime() < now.getTime() - 15 * 60_000 || at.getTime() > now.getTime() + 2 * 60_000) throw new OrderError("CONFLICT", "定位点的时间和服务器时间相差太大，请检查手机时间");
+      rows.push({ latitude: point.latitude, longitude: point.longitude, accuracyM: point.accuracyM ?? null, recordedAt: at });
+    }
+  }
+  await db.visitTrackPointV13.createMany({ data: rows.map((point) => ({ orderId: task.orderId, visitId: task.visitId, taskId: task.id, latitude: point.latitude, longitude: point.longitude, accuracyM: point.accuracyM ?? null, recordedAt: point.recordedAt, demo })) });
+  return walkTrackView(task.id, db);
+}
+
+/** 遛狗轨迹的实时视图：累计时长/距离/最近定位，以及用于画线的定位点（最多 120 个）。 */
+async function walkTrackView(taskId: string, db: Db) {
+  const task = await db.taskV13.findUniqueOrThrow({ where: { id: taskId }, select: { id: true, status: true, orderId: true, code: true, subjectKey: true, contractVersion: true } });
+  const [points, contract] = await Promise.all([
+    db.visitTrackPointV13.findMany({ where: { taskId }, orderBy: { recordedAt: "asc" }, select: { latitude: true, longitude: true, accuracyM: true, recordedAt: true, demo: true } }),
+    db.careContractV13.findFirst({ where: { orderId: task.orderId, version: task.contractVersion }, select: { content: true } }),
+  ]);
+  const expect = walkExpectFromContract(contract?.content, task.code, task.subjectKey);
+  const summary = summarizeTrack(points);
+  const verdict = evaluateWalk(summary, expect);
+  const stride = Math.max(1, Math.ceil(points.length / 120));
+  const last = points.at(-1);
+  return {
+    taskId: task.id, status: task.status, expect,
+    summary: { pointCount: summary.pointCount, durationMinutes: Math.round(summary.durationMs / 60_000), distanceM: summary.distanceM, maxSpeedKmh: summary.maxSpeedKmh, fastSegments: summary.fastSegments, gaps: summary.gaps, lastAt: summary.lastAt },
+    verdict: { state: verdict.state, reason: verdict.reason },
+    demo: points.some((point) => point.demo),
+    last: last ? { latitude: last.latitude, longitude: last.longitude, recordedAt: last.recordedAt, ageSeconds: Math.max(0, Math.round((Date.now() - last.recordedAt.getTime()) / 1000)) } : null,
+    points: points.filter((_, index) => index % stride === 0 || index === points.length - 1).map((point) => ({ latitude: point.latitude, longitude: point.longitude })),
+  };
+}
+
+/** 后台查看这单的遛狗轨迹（调用方必须已通过后台鉴权）。 */
+export async function getWalkTrackForAdmin(orderId: string, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findFirst({ where: { orderId, code: "WALK" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  return task ? walkTrackView(task.id, db) : null;
+}
+
+/** 主人或服务方查看这单的遛狗轨迹。没有遛狗任务返回 null。 */
+export async function getWalkTrack(input: { orderId: string; actorId: string }, db: Db = defaultPrisma) {
+  const order = await db.order.findUnique({ where: { id: input.orderId }, select: { ownerId: true, provider: { select: { userId: true } } } });
+  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+  if (order.ownerId !== input.actorId && order.provider?.userId !== input.actorId) throw new OrderError("FORBIDDEN", "无权查看该订单");
+  const task = await db.taskV13.findFirst({ where: { orderId: input.orderId, code: "WALK" }, orderBy: { createdAt: "desc" }, select: { id: true } });
+  return task ? walkTrackView(task.id, db) : null;
+}
+
+export async function verifyTask(taskId: string, actorId: string, db: Db = defaultPrisma, existingIssueId?: string) {
+  const task = await db.taskV13.findUnique({ where: { id: taskId }, include: { visit: true, evidences: { orderBy: { createdAt: "asc" } } } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  await providerVisit(task.visitId, actorId, db);
+  // 主人已确认这项（以主人为准）：之后只有新上传了照片才重新核验，否则保留主人的确认，不被重新核验覆盖
+  if (task.fulfillmentState === "HUMAN_CONFIRMED") {
+    const confirmedAt = await db.orderEventV13.findFirst({ where: { orderId: task.orderId, eventType: "OWNER_CONFIRMED_TASK", payload: { path: ["taskId"], equals: task.id } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+    const newer = confirmedAt ? task.evidences.some((item) => item.createdAt > confirmedAt.createdAt) : true;
+    const latestKept = await db.verificationV13.findFirst({ where: { taskId: task.id }, orderBy: { version: "desc" } });
+    if (!newer && latestKept) return latestKept;
+  }
+  const required = Array.isArray(task.requiredEvidence) ? task.requiredEvidence.filter((item): item is string => typeof item === "string") : [];
+  const roles = new Set(task.evidences.map((evidence) => evidence.evidenceRole));
+  const missing = required.filter((role) => !roles.has(role));
+  const submission = jsonRecord(task.submission);
+  const findings: string[] = [];
+  let state: FulfillmentStateV13 = "EVIDENCE_SUPPORTED";
+  let reason = "证据和任务提交已满足协议要求";
+  if (missing.length) { state = "INSUFFICIENT"; reason = `缺少证据：${missing.join("、")}`; findings.push("MISSING_EVIDENCE"); }
+  const expected = String(task.instruction.match(/(\d+(?:\.\d+)?)g/)?.[1] ?? "");
+  if (expected && submission.amountG !== undefined && Number(submission.amountG) !== Number(expected)) { state = "INCONSISTENT"; reason = `实际填写 ${submission.amountG}g，与协议 ${expected}g 不一致`; findings.push("VALUE_MISMATCH"); }
+  if (typeof submission.observation === "string" && /呕吐|出血|呼吸困难|受伤/.test(submission.observation)) { state = "HUMAN_REVIEW"; reason = "观察文字包含高风险词，需要人工确认"; findings.push("HIGH_RISK_TEXT"); }
+  // The model may add findings about free-form text, but deterministic rules
+  // above remain authoritative for high-risk and numeric conflicts.
+  if (typeof submission.observation === "string" || submission.amountG !== undefined) {
+    const interpretation = await interpretObservation({
+      observation: typeof submission.observation === "string" ? submission.observation : undefined,
+      expectedAmountG: expected ? Number(expected) : undefined,
+      usage: { orderId: task.orderId, userId: actorId },
+    });
+    findings.push(`MODEL_MODE:${interpretation.mode === "model" ? "MODEL" : "RULE"}`);
+    for (const finding of interpretation.findings) if (!findings.includes(finding)) findings.push(finding);
+    if (interpretation.mentionsRisk) { state = "HUMAN_REVIEW"; reason = "观察文字包含高风险描述，需要人工确认"; }
+    else if (interpretation.mentionsAmountConflict) { state = "INCONSISTENT"; reason = interpretation.findings.find((item) => /投喂量|克|g/.test(item)) ?? "观察文字与填写数值不一致，需要确认"; }
+  }
+  const questionList = Array.isArray(task.verificationQuestions) ? task.verificationQuestions : [];
+  const answers = jsonRecord(submission.answers);
+  for (const question of questionList) if (question && typeof question === "object" && !Array.isArray(question)) {
+    const item = question as Record<string, unknown>; const actual = answers[String(item.id)];
+    if (item.expectedAnswer !== undefined && actual === undefined) { state = "INSUFFICIENT"; reason = "缺少核验题答案"; findings.push("ANSWER_MISSING"); }
+    else if (item.expectedAnswer !== undefined && String(actual) !== String(item.expectedAnswer)) { state = "INCONSISTENT"; reason = "核验题答案与宠物档案不一致，需要确认"; findings.push("ANSWER_MISMATCH"); }
+  }
+  const evidenceOutOfWindow = task.evidences.some((item) => Boolean((task.visit.checkinAt && item.receivedAt < task.visit.checkinAt) || (task.visit.checkoutAt && item.receivedAt > task.visit.checkoutAt)));
+  if (evidenceOutOfWindow) { state = "INCONSISTENT"; reason = "证据接收时间不在服务时段内，需要确认"; findings.push("EVIDENCE_TIME_CONFLICT"); }
+  // 遛狗：按实时定位轨迹核对时长、累计距离和速度（规则，不依赖模型）
+  let walkPointCount = 0;
+  if (task.code === "WALK") {
+    const contract = await db.careContractV13.findFirst({ where: { orderId: task.orderId, version: task.contractVersion }, select: { content: true } });
+    const points = await db.visitTrackPointV13.findMany({ where: { taskId: task.id }, orderBy: { recordedAt: "asc" }, select: { latitude: true, longitude: true, accuracyM: true, recordedAt: true } });
+    walkPointCount = points.length;
+    const verdict = evaluateWalk(summarizeTrack(points), walkExpectFromContract(contract?.content, task.code, task.subjectKey));
+    findings.push(...verdict.findings);
+    if (state === "EVIDENCE_SUPPORTED") { state = verdict.state; reason = verdict.reason; }
+  }
+  const key = `verification:${task.id}:${createHash("sha256").update(JSON.stringify({ evidenceIds: task.evidences.map((item) => item.id), submission, walkPointCount })).digest("hex")}`;
+  const prior = await db.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: task.orderId, idempotencyKey: key } } });
+  if (prior && typeof prior.payload === "object" && prior.payload && "verificationId" in prior.payload && typeof prior.payload.verificationId === "string") return db.verificationV13.findUniqueOrThrow({ where: { id: prior.payload.verificationId } });
+  // 拍摄时间规则（确定性）：前后图必须是不同时间拍的；相机类照片的拍摄时间要与服务器接收时间基本一致。
+  const timing = evaluateCaptureTimes(task.evidences);
+  findings.push(...timing.findings);
+  if (timing.state && state === "EVIDENCE_SUPPORTED") { state = timing.state; reason = timing.reason ?? reason; }
+  // 图片内容检查放在幂等判断之后：同一组证据重复触发不会重复调用模型。
+  const photos = await inspectTaskPhotos(task, actorId, db);
+  const unavailablePhotos = photos.filter((item) => item.mode === "unavailable");
+  if (unavailablePhotos.length) findings.push(`VISION_UNAVAILABLE:${unavailablePhotos[0].fallbackReason ?? "UNKNOWN"}（图片内容未经模型核验，只核对了数量、角色和时段）`);
+  for (const item of photos.filter((entry) => entry.mode === "model")) {
+    // 喂食照片：模型跑了却没认出食物（不相关或无法判断），一律按空碗处理，提示尚未喂食。
+    if (isFeedingCheck(item) && item.relevance !== "RELEVANT") {
+      findings.push(`VISION_NOT_FED:${item.subject}（${item.modelVersion ?? "视觉模型"}；${item.relevance === "UNKNOWN" ? `未识别到食物：${item.reason}` : item.reason}）`);
+      if (state === "EVIDENCE_SUPPORTED") { state = "INSUFFICIENT"; reason = "照片里没有识别到食物，按空碗处理：尚未喂食。请盛好食物后重新拍摄"; }
+      continue;
+    }
+    findings.push(`VISION_${item.relevance}:${item.subject}（${item.modelVersion ?? "视觉模型"}；${item.reason}）`);
+    if (item.relevance === "IRRELEVANT" && state === "EVIDENCE_SUPPORTED") { state = "INSUFFICIENT"; reason = `照片中没有明显看到“${item.subject}”，请按要求补拍`; }
+  }
+  // 洗护美容：服务前后对比（规则已经保证前后图齐全且拍摄时间不同；这里只增补“是不是同一只、有没有可见变化”）
+  for (const compare of await compareTaskPhotos(task, actorId, db)) {
+    if (compare.mode === "unavailable") { findings.push(`PHOTO_COMPARE_UNAVAILABLE:${compare.fallbackReason ?? "UNKNOWN"}（前后对比未经模型核验，只核对了照片是否齐全和拍摄时间）`); continue; }
+    findings.push(`PHOTO_COMPARE:${compare.change}:${compare.sameSubject}（${compare.modelVersion ?? "视觉模型"}；${compare.reason}）`);
+    if (state !== "EVIDENCE_SUPPORTED") continue;
+    if (compare.sameSubject === "NO") { state = "HUMAN_REVIEW"; reason = "服务前后的照片看起来不是同一只宠物，需要人工确认"; }
+    else if (compare.change === "NO_VISIBLE_CHANGE") { state = "INCONSISTENT"; reason = "服务前后的照片看不出明显变化，请确认是否已完成服务，或补拍服务后的照片"; }
+  }
+  const latest = await db.verificationV13.aggregate({ where: { taskId: task.id }, _max: { version: true } });
+  const version = (latest._max.version ?? 0) + 1;
+  const verification = await db.verificationV13.create({ data: { orderId: task.orderId, visitId: task.visitId, taskId: task.id, contractVersion: task.contractVersion, version, evidenceIds: task.evidences.map((item) => item.id), ruleFindings: findings, fulfillmentState: state, reason, recommendedAction: state === "EVIDENCE_SUPPORTED" ? "ACCEPT" : state === "HUMAN_REVIEW" ? "HUMAN_REVIEW" : "REQUEST_RESUBMISSION", traceId: trace() } });
+  await db.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: state } });
+  await appendOrderEvent({ orderId: task.orderId, actorId, eventType: "TASK_VERIFIED", payload: { taskId: task.id, verificationId: verification.id, fulfillmentState: state, findings }, idempotencyKey: key }, db);
+  if (state !== "EVIDENCE_SUPPORTED") {
+    if (existingIssueId) await db.issueV13.update({ where: { id: existingIssueId }, data: { status: state === "HUMAN_REVIEW" ? "HUMAN_REVIEW" : "WAITING_RESUBMISSION", severity: state === "HUMAN_REVIEW" ? "HIGH" : undefined, parentVerificationId: verification.id, resolution: Prisma.JsonNull } });
+    else await openIssue({ orderId: task.orderId, taskId: task.id, actorId, type: state === "HUMAN_REVIEW" ? "PET_SAFETY_CONCERN" : "MISSING_EVIDENCE", severity: state === "HUMAN_REVIEW" ? "HIGH" : "MEDIUM", priority: state === "HUMAN_REVIEW" ? "HIGH" : "NORMAL", reason, idempotencyKey: `verification-issue:${verification.id}`, db });
+  } else if (existingIssueId) await db.issueV13.update({ where: { id: existingIssueId }, data: { status: "RESOLVED", resolution: { verificationId: verification.id } } });
+  else await db.issueV13.updateMany({ where: { taskId: task.id, type: { in: ["MISSING_EVIDENCE", "PET_SAFETY_CONCERN", "EVIDENCE_CAPTURE_UNAVAILABLE", "LOCATION_CONFLICT"] }, status: { in: ["OPEN", "WAITING_RESUBMISSION", "RECHECKING"] } }, data: { status: "RESOLVED", resolution: { verificationId: verification.id } } });
+  return verification;
+}
+
+/**
+ * 主人确认：AI/规则核验没通过（证据不足、与约定不一致、需人工复核）时，以主人自己的判断为准。
+ * 只有订单主人能做；任务要已提交；会把该任务的未解决工单标为已解决（记录“主人确认”），任务状态记为 HUMAN_CONFIRMED，
+ * 并写入事件留痕。服务方之后补传新证据会重新核验，覆盖这次确认。
+ */
+export async function ownerConfirmTask(input: { taskId: string; ownerId: string; note?: string }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } } } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以确认任务");
+  const note = input.note?.trim().slice(0, 200) || undefined;
+  if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
+  if (task.fulfillmentState === "HUMAN_CONFIRMED") return task;
+  if (task.fulfillmentState === "EVIDENCE_SUPPORTED" || task.fulfillmentState === "SELF_REPORTED") {
+    const open = await db.issueV13.count({ where: { taskId: task.id, status: { not: "RESOLVED" } } });
+    if (!open) throw new OrderError("CONFLICT", "这项任务核验已通过，无需再确认");
+  }
+  return db.$transaction(async (tx) => {
+    const updated = await tx.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED" } });
+    await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), ...(note ? { note } : {}) } } });
+    // 旧的报告草案引用了未通过的核验，作废后会按最新状态重新生成
+    await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
+    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, ...(note ? { note } : {}) }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
+    return updated;
+  });
+}
+
+/**
+ * 服务方撤销一张已上传的照片（拍错了、传错了）：只能在上门服务进行中、由本单服务方操作。
+ * 删除这张证据记录和原图、预览图文件，并写事件留痕；任务回到“待提交”，补传后会重新核验。
+ */
+export async function withdrawEvidence(input: { evidenceId: string; actorId: string }, db: Db = defaultPrisma) {
+  const evidence = await db.evidenceV13.findUnique({ where: { id: input.evidenceId }, include: { task: true } });
+  if (!evidence) throw new OrderError("NOT_FOUND", "照片不存在");
+  await providerVisit(evidence.visitId, input.actorId, db, { requireInProgress: true });
+  return db.$transaction(async (tx) => {
+    await tx.evidenceV13.delete({ where: { id: evidence.id } });
+    // 只在这张图是该任务当前要求的角色时重置任务；任务回到待提交，等待重新提交
+    await tx.taskV13.update({ where: { id: evidence.taskId }, data: { status: "PENDING", submittedAt: null, submission: Prisma.DbNull, fulfillmentState: "SELF_REPORTED" } });
+    await tx.reportV13.deleteMany({ where: { orderId: evidence.orderId, status: "DRAFT" } });
+    await appendOrderEvent({ orderId: evidence.orderId, actorId: input.actorId, eventType: "EVIDENCE_WITHDRAWN", payload: { taskId: evidence.taskId, evidenceId: evidence.id, role: evidence.evidenceRole, sha256: evidence.sha256 }, idempotencyKey: `evidence-withdrawn:${evidence.id}` }, tx);
+    return { evidenceId: evidence.id, taskId: evidence.taskId };
+  }).then(async (result) => {
+    // 记录已删除后再物理删除原图和预览图；文件缺失不算错误，路径必须落在存储目录内
+    const root = storageRoot();
+    await Promise.all([evidence.originalObjectKey, evidence.previewObjectKey].map(async (key) => {
+      const target = path.resolve(root, key);
+      if (!target.startsWith(root + path.sep)) return;
+      await unlink(target).catch((error: NodeJS.ErrnoException) => { if (error.code !== "ENOENT") throw error; });
+    }));
+    return result;
+  });
+}
+
+export async function recheckIssue(issueId: string, actorId: string, db: Db = defaultPrisma) {
+  const issue = await db.issueV13.findUnique({ where: { id: issueId }, select: { id: true, orderId: true, taskId: true, status: true, resubmissionCount: true } });
+  if (!issue?.taskId) throw new OrderError("NOT_FOUND", "补证工单不存在");
+  const order = await db.order.findUniqueOrThrow({ where: { id: issue.orderId }, select: { providerId: true } });
+  const profile = await db.providerProfile.findFirst({ where: { id: order.providerId ?? "", userId: actorId }, select: { id: true } });
+  if (!profile) throw new OrderError("FORBIDDEN", "只有本订单服务方可以补证");
+  const reservation = await db.$transaction(async (tx) => {
+    const current = await tx.issueV13.findUniqueOrThrow({ where: { id: issue.id }, select: { resubmissionCount: true, orderId: true, taskId: true, status: true } });
+    const nextAttempt = current.resubmissionCount + 1;
+    if (nextAttempt > 2) {
+      const escalated = await tx.issueV13.update({ where: { id: issue.id }, data: { status: "HUMAN_REVIEW", severity: "HIGH", resubmissionCount: nextAttempt, reason: "补证超过两次，转人工复核" } });
+      const order = await tx.order.findUniqueOrThrow({ where: { id: current.orderId }, select: { ownerId: true } });
+      await tx.notificationV13.create({ data: { userId: order.ownerId, orderId: current.orderId, issueId: issue.id, type: "HUMAN_REVIEW_REQUIRED", priority: "HIGH", message: "同一工单补证超过两次，已转人工复核", traceId: trace() } });
+      return { escalated, taskId: current.taskId };
+    }
+    await tx.issueV13.update({ where: { id: issue.id }, data: { status: "RECHECKING", resubmissionCount: nextAttempt } });
+    return { escalated: null, taskId: current.taskId };
+  });
+  if (reservation.escalated) return reservation.escalated;
+  if (!reservation.taskId) throw new OrderError("NOT_FOUND", "补证工单没有关联任务");
+  const verification = await verifyTask(reservation.taskId, actorId, db, issue.id);
+  if (verification.fulfillmentState !== "EVIDENCE_SUPPORTED") await db.issueV13.update({ where: { id: issue.id }, data: { status: "WAITING_RESUBMISSION", resolution: { verificationId: verification.id } } });
+  if (verification.fulfillmentState === "EVIDENCE_SUPPORTED") await appendOrderEvent({ orderId: issue.orderId, actorId, eventType: "ISSUE_RESOLVED", payload: { issueId: issue.id, verificationId: verification.id }, idempotencyKey: `issue-resolved:${issue.id}:${verification.id}` }, db);
+  return verification;
+}
+
+export async function draftFulfillmentReport(orderId: string, actorId: string, db: Db = defaultPrisma) {
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { visitsV13: { include: { tasks: { include: { evidences: true, issues: true, verifications: { orderBy: { createdAt: "desc" }, take: 1 } } } } }, contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
+  if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
+  const isOwner = order.ownerId === actorId; const isProvider = order.sitterId === actorId;
+  if (!isOwner && !isProvider) throw new OrderError("FORBIDDEN", "无权查看报告");
+  const visit = order.visitsV13[0]; if (!visit) throw new OrderError("CONFLICT", "上门任务尚未生成");
+  const contractVersion = order.contracts[0]?.version ?? visit.tasks[0]?.contractVersion ?? 1;
+  const items = visit.tasks.map((task) => { const verification = task.verifications[0]; const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED"); const fulfillmentState = task.fulfillmentState === "HUMAN_CONFIRMED" ? "HUMAN_CONFIRMED" : unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState, ...(task.fulfillmentState === "HUMAN_CONFIRMED" ? { note: "AI 核验未完全通过，主人已确认这项服务（以主人判断为准）" } : unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : verification?.reason ? { note: verification.reason } : {}) }; });
+  const summary = await generateReportSummary({ items: items.map((item) => ({ taskId: item.taskId, fulfillmentState: item.fulfillmentState, note: item.note, issueCount: item.issueIds.length })), usage: { orderId, userId: actorId } });
+  const snapshot = await validateFulfillmentReportSnapshot(orderId, { orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString(), summary: summary.summary, generationMode: summary.mode }, db);
+  const existing = await db.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
+  if (existing) return existing;
+  const latest = await db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" }, select: { version: true } });
+  return db.reportV13.create({ data: { orderId, contractVersion, snapshot: snapshot as unknown as Prisma.InputJsonValue, status: "DRAFT", version: (latest?.version ?? 0) + 1 } });
+}
+
+/** Validate every report reference against the same order before persistence.
+ * Reports must never contain a guessed evidence, verification or issue ID. */
+export async function validateFulfillmentReportSnapshot(orderId: string, rawSnapshot: unknown, db: Db = defaultPrisma) {
+  const snapshot = reportSnapshotSchema.parse(rawSnapshot);
+  if (snapshot.orderId !== orderId) throw new OrderError("CONFLICT", "报告订单引用不一致");
+  const tasks = await db.taskV13.findMany({ where: { orderId }, include: { evidences: { select: { id: true } }, issues: { select: { id: true } }, verifications: { select: { id: true } } } });
+  const taskIds = new Set(tasks.map((task) => task.id));
+  const references = new Map(tasks.map((task) => [task.id, {
+    evidenceIds: new Set(task.evidences.map((evidence) => evidence.id)),
+    issueIds: new Set(task.issues.map((issue) => issue.id)),
+    verificationIds: new Set(task.verifications.map((verification) => verification.id)),
+  }]));
+  for (const item of snapshot.items) {
+    const refs = references.get(item.taskId);
+    if (!taskIds.has(item.taskId) || !refs || item.evidenceIds.some((id) => !refs.evidenceIds.has(id)) || item.issueIds.some((id) => !refs.issueIds.has(id)) || item.verificationIds.some((id) => !refs.verificationIds.has(id))) throw new OrderError("CONFLICT", "报告包含不存在或不属于本任务的记录引用");
+  }
+  return snapshot;
+}
+
+export async function acceptFulfillmentReport(reportId: string, ownerId: string, db: Db = defaultPrisma) {
+  const report = await db.reportV13.findUnique({ where: { id: reportId }, include: { order: true } });
+  if (!report) throw new OrderError("NOT_FOUND", "报告不存在");
+  if (report.order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以验收");
+  if (report.order.status === "CANCELLED") throw new OrderError("CONFLICT", "已取消订单不能验收或计费");
+  if (report.status === "ACCEPTED") return report;
+  await validateFulfillmentReportSnapshot(report.orderId, report.snapshot, db);
+  const accepted = await db.$transaction(async (tx) => {
+    const next = await tx.reportV13.update({ where: { id: report.id }, data: { status: "ACCEPTED", acceptedBy: ownerId, acceptedAt: new Date() } });
+    if (report.order.status === "SUBMITTED") await tx.order.update({ where: { id: report.orderId }, data: { status: "ACCEPTANCE_PENDING" } });
+    await tx.orderEventV13.create({ data: { orderId: report.orderId, actorId: ownerId, eventType: "REPORT_ACCEPTED", payload: { reportId: report.id }, traceId: trace(), idempotencyKey: `report-accepted:${report.id}` } });
+    await tx.order.update({ where: { id: report.orderId }, data: { status: "COMPLETED" } });
+    await recordPetEvent(tx, { petId: report.order.petId, type: "service_completed", refType: "Order", refId: report.orderId, occurredAt: new Date(), visibility: "PRIVATE" });
+    const feeType = report.order.source === "MERCHANT_OWNED" ? "TOOL_FEE" : "PLATFORM_COMMISSION";
+    const fee = report.order.source === "MERCHANT_OWNED" ? 200 : Math.round((report.order.priceCents ?? 0) * 0.15);
+    await tx.billingEntryV13.upsert({ where: { orderId_feeType: { orderId: report.orderId, feeType } }, create: { orderId: report.orderId, feeType, grossAmountCents: report.order.priceCents ?? 0, platformFeeCents: fee, providerShareCents: Math.max(0, (report.order.priceCents ?? 0) - fee), state: "SIMULATED" }, update: {} });
+    return next;
+  });
+  return accepted;
+}
+
+export async function getLatestFulfillmentReport(orderId: string, actorId: string, db: Db = defaultPrisma) {
+  const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
+  if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
+  const accepted = await db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } });
+  return accepted ?? db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } });
+}
+
+/** Read the report and every record it references for an authorised order
+ * participant. The page uses this projection so it never has to infer
+ * verification or issue state from client-only data. */
+export async function getFulfillmentReportDetails(orderId: string, actorId: string, db: Db = defaultPrisma) {
+  const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
+  if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
+  const [latestReport, acceptedReport, tasks, billing] = await Promise.all([
+    db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } }),
+    db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
+    db.taskV13.findMany({
+      where: { orderId }, orderBy: { sequenceNo: "asc" },
+      select: {
+        id: true, title: true, code: true, status: true, fulfillmentState: true,
+        evidences: { orderBy: { receivedAt: "asc" }, select: { id: true, evidenceRole: true, sourceState: true, sha256: true, duplicateFlag: true, receivedAt: true } },
+        verifications: { orderBy: { version: "asc" }, select: { id: true, version: true, fulfillmentState: true, ruleFindings: true, reason: true, recommendedAction: true, createdAt: true } },
+        issues: { orderBy: { createdAt: "asc" }, select: { id: true, type: true, severity: true, status: true, reason: true, resolution: true, resubmissionCount: true, createdAt: true, updatedAt: true } },
+      },
+    }),
+    db.billingEntryV13.findMany({ where: { orderId }, orderBy: { createdAt: "asc" }, select: { id: true, feeType: true, grossAmountCents: true, platformFeeCents: true, state: true, createdAt: true } }),
+  ]);
+  // A summary workflow may create a newer draft after the owner has already
+  // accepted a report. Keep the accepted result visible as the authoritative
+  // read model so the page cannot ask for a second acceptance.
+  return { report: acceptedReport ?? latestReport, tasks, billing };
+}
+
+export async function getEvidenceForActor(evidenceId: string, actorId: string, db: Db = defaultPrisma) {
+  const evidence = await db.evidenceV13.findUnique({ where: { id: evidenceId }, include: { order: true } });
+  if (!evidence || evidence.order.ownerId !== actorId && evidence.uploaderId !== actorId) throw new OrderError(evidence ? "FORBIDDEN" : "NOT_FOUND", "无权查看证据");
+  return evidence;
+}
+
+export async function getTaskVerification(taskId: string, actorId: string, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: taskId }, include: { order: true } });
+  if (!task || task.order.ownerId !== actorId && task.order.sitterId !== actorId) throw new OrderError(task ? "FORBIDDEN" : "NOT_FOUND", "无权查看核验记录");
+  return db.verificationV13.findMany({ where: { taskId }, orderBy: { createdAt: "asc" } });
+}

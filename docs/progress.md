@@ -1,3 +1,8 @@
+## 2026-11-16  全流程智能体提交包（规划 → 人员对接 → 任务监管 → 完成总结）  [完成]
+- 做了什么：新增 `docs/submission/full-agent/`（README 含四阶段到文件的对照）和 `docs/submission/full-agent.zip`；同时另有整个项目的 git 归档（不含 `.env`、证书、依赖，未入库）。
+- 验收结果：包内扫描无密钥样式字符串；只打包和写文档，没有跑单测/e2e。
+- 改动：`docs/submission/full-agent*`、本记录。契约变更：无。遗留问题：无。需要决定：无。
+- commit：见 git log。
 ## 2026-11-16  规划智能体提交包、重启服务与手机二维码  [完成]
 - 做了什么：重新构建并重启 3000 端口生产服务；重开 cpolar 隧道（`pnpm demo:tunnel`），新地址与二维码 `experiments/phone-entry-qr-cpolar.png`（旧隧道已失效）；打包规划智能体到 `docs/submission/planning-agent/`（含 README）和 `docs/submission/planning-agent.zip`（约 207 KB，已扫描无密钥）。
 - 验收结果：本机 `/login` 200；隧道 `/demo/start` 303、`/admin/login` 200；包内未发现密钥样式字符串。没有重跑单测/e2e（只改了文档和打包）。
