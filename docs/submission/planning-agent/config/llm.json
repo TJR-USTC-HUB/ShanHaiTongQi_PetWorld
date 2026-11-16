@@ -1,0 +1,56 @@
+{
+  "default_provider": "deepseek",
+  "request_timeout_ms": 30000,
+  "limits": {
+    "max_output_tokens": 2048,
+    "max_model_calls_per_order": 100,
+    "daily_model_calls": 6000
+  },
+  "purposes": {
+    "text": { "provider": "deepseek" },
+    "vision": { "provider": "opendev", "model": "qwen3-vl-plus", "fallback_model": "qwen3-omni-flash", "supports_images": true }
+  },
+  "providers": {
+    "deepseek": {
+      "base_url": "https://api.deepseek.com",
+      "model": "deepseek-flash",
+      "supports_images": false,
+      "supports_tool_calls": true,
+      "supports_vision": false,
+      "key_env": "DEEPSEEK_API_KEY",
+      "token_limit_parameter": "max_tokens",
+      "request_defaults": { "thinking": { "type": "disabled" } }
+    },
+    "openai": {
+      "base_url": "https://api.openai.com/v1",
+      "model": "gpt-5.4-mini",
+      "supports_images": true,
+      "supports_tool_calls": true,
+      "supports_vision": true,
+      "key_env": "OPENAI_API_KEY",
+      "token_limit_parameter": "max_completion_tokens",
+      "request_defaults": { "reasoning_effort": "none" }
+    },
+    "qwen": {
+      "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+      "model": "qwen3.8-max",
+      "supports_images": false,
+      "supports_tool_calls": true,
+      "supports_vision": false,
+      "key_env": "DASHSCOPE_API_KEY",
+      "token_limit_parameter": "max_tokens",
+      "request_defaults": { "enable_thinking": false }
+    },
+    "opendev": {
+      "base_url": "https://api.openai-next.com/v1",
+      "model": "gpt-6-astra",
+      "supports_images": false,
+      "supports_tool_calls": true,
+      "supports_vision": false,
+      "key_env": "OPENDEV_API_KEY",
+      "response_format": false,
+      "token_limit_parameter": "max_tokens",
+      "request_defaults": {}
+    }
+  }
+}

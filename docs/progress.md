@@ -1,3 +1,8 @@
+## 2026-11-16  规划智能体提交包、重启服务与手机二维码  [完成]
+- 做了什么：重新构建并重启 3000 端口生产服务；重开 cpolar 隧道（`pnpm demo:tunnel`），新地址与二维码 `experiments/phone-entry-qr-cpolar.png`（旧隧道已失效）；打包规划智能体到 `docs/submission/planning-agent/`（含 README）和 `docs/submission/planning-agent.zip`（约 207 KB，已扫描无密钥）。
+- 验收结果：本机 `/login` 200；隧道 `/demo/start` 303、`/admin/login` 200；包内未发现密钥样式字符串。没有重跑单测/e2e（只改了文档和打包）。
+- 改动：`docs/submission/`、本记录。契约变更：无。遗留问题：隧道是临时地址，每次重开会变，且没有访问密码；工作树里被 e2e 改动的 `experiments/*.png` 截图未纳入提交。需要决定：无。
+- commit：见 git log。
 ## 2026-11-16  规划能力：安全/歧义检查、物种识别、宠物不舒服观察规划（模型为主、规则兜底）  [完成]
 - 做了什么：只改规划工作流，没有改任何前端页面。（1）新增 `request-safety.ts`：喂养请求的安全与歧义检查，大模型主导（凭对各种宠物、含特种宠物饮食禁忌/有毒物/药品的知识判断），规则层只在没有模型时兜底、有模型时只补危险级漏报；表述统一为“不建议 + 危害 + 原因”，不说系统不支持；危险食物写进待确认宠物的“禁忌”，被提醒的食物词不再被当成宠物名字。覆盖：小浣熊/小浣熊干脆面追问、狗巧克力提醒、老鼠药（说明不是治病的药并追问药名/是否兽医开的）、刺猬葡萄等。（2）新增 `health-plan.ts`：主人说症状 → 观察规划（看什么、记什么、必须就医的信号）→ 沿用上门喂养链路推荐宠托师；紧急情况固定说立即就医；不诊断、不推荐药物和剂量，含这类内容的模型输出丢弃回规则计划；照护协议新增“症状观察”“按医嘱喂药”要点（`care-contract.ts`，药名用法只照主人原话）。（3）物种：鸟、鱼只合并笼统说法，具体品种原样保留（叫鹦鹉的斗鱼 → 名字鹦鹉、种类斗鱼）；服务方声明“鸟/鱼”仍覆盖；新增浣熊。（4）“暂不支持…”的话术全部改为引导到上门服务的说法。（5）付款后进历史、开新会话：后端本来就是（付款把会话置为 ARCHIVED，最新会话只取未归档的），用现有 e2e 验证，未改。
 - 验收结果：`CI=1 pnpm verify:full`：lint、类型检查通过；单测 70 文件 / 462 通过；e2e 74 通过、1 跳过、1 失败——失败的是 `mobile-companion.spec.ts:37`（“Execution context was destroyed, most likely because of a navigation”，页面跳转时序），该文件单独重跑 4/4 通过，判断为已知的时序偶发，与本次改动无关。`pnpm check:changed --e2e=mobile-history-pay` 通过。真实模型（DeepSeek，开发服务 3200 端口）手测 10 条边界句，结果表在 `docs/规划能力-边界用例与结果.md`；探针脚本 `evals/planning/probe.ts`。新增 `tests/request-safety.test.ts`（规则、模型主导、泛化、剂量/诊断丢弃、紧急不降级、叫鹦鹉的斗鱼）；更新 `tests/pet-species.test.ts`、`tests/unnamed-pets.test.ts`、`tests/b2.conversation.test.ts` 里随物种保留和话术改变的断言。
