@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "@/server/db";
-import { checkInVisit, draftFulfillmentReport, issueCaptureToken, ownerConfirmTask, submitTaskData, submitTaskEvidence, withdrawEvidence } from "@/server/orders/fulfillment";
+import { assertTasksReadyForCheckout, checkInVisit, draftFulfillmentReport, issueCaptureToken, ownerConfirmTask, ownerDelegateTask, applyOwnerDelegation, ownerRejectTask, submitTaskData, submitTaskEvidence, withdrawEvidence } from "@/server/orders/fulfillment";
 
 const suffix = `override-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let ownerId = ""; let sitterId = ""; let orderId = ""; let visitId = ""; let taskId = "";
@@ -65,6 +65,66 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     await ownerConfirmTask({ taskId, ownerId, note: "再点一次" });
     expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "OWNER_CONFIRMED_TASK" } })).toBe(1);
     expect(await prisma.issueV13.findFirst({ where: { taskId }, select: { resolution: true } })).toMatchObject({ resolution: { ownerOverride: true, note: "我看了照片，没问题" } });
+  });
+
+  it("以主人为准：照片还没点“提交”也能通过（任务算完成，不卡签退）；不通过会退回重做或转人工；没有提交内容不能评判", async () => {
+    await prisma.order.update({ where: { id: orderId }, data: { status: "IN_PROGRESS" } });
+    const makeTask = async (code: string) => (await prisma.taskV13.create({ data: { orderId, visitId, contractVersion: 1, code, title: code, instruction: code, requiredEvidence: ["SINGLE"], verificationQuestions: [] } as never })).id;
+    const upload = async (id: string, key: string) => { const token = await issueCaptureToken({ taskId: id, actorId: sitterId }); await submitTaskEvidence({ taskId: id, actorId: sitterId, buffer: await png(), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: token.token, idempotencyKey: `${suffix}-${key}` }); };
+    const confirmFirst = await makeTask("confirm-first");
+    await expect(ownerConfirmTask({ taskId: confirmFirst, ownerId, note: "还没提交" })).rejects.toThrow(); // 什么都没提交，没有可评判的
+    await expect(ownerRejectTask({ taskId: confirmFirst, ownerId })).rejects.toThrow();
+    await upload(confirmFirst, "cf");
+    await ownerConfirmTask({ taskId: confirmFirst, ownerId, note: "看过照片了" });
+    const confirmed = await prisma.taskV13.findUniqueOrThrow({ where: { id: confirmFirst } });
+    expect(confirmed.fulfillmentState).toBe("HUMAN_CONFIRMED"); expect(confirmed.status).toBe("SUBMITTED"); expect(confirmed.submittedAt).not.toBeNull();
+    // 不通过：服务进行中 → 退回待提交，等待宠托师补交；主人之外的人不能评判
+    const rejectLive = await makeTask("reject-live");
+    await upload(rejectLive, "rl");
+    await expect(ownerRejectTask({ taskId: rejectLive, ownerId: sitterId })).rejects.toThrow();
+    await ownerRejectTask({ taskId: rejectLive, ownerId, note: "照片是空碗" });
+    const rejected = await prisma.taskV13.findUniqueOrThrow({ where: { id: rejectLive } });
+    expect(rejected).toMatchObject({ status: "PENDING", fulfillmentState: "INSUFFICIENT", submittedAt: null });
+    expect(await prisma.issueV13.findFirst({ where: { taskId: rejectLive, type: "OWNER_REJECTED" } })).toMatchObject({ status: "WAITING_RESUBMISSION", reason: expect.stringContaining("照片是空碗") });
+    expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "OWNER_REJECTED_TASK" } })).toBe(1);
+    // 通过后的任务不再挡签退；退回重做的任务还挡着
+    await prisma.taskV13.updateMany({ where: { visitId, id: { notIn: [confirmFirst, rejectLive] } }, data: { submittedAt: new Date(Date.now() - 60_000), status: "SUBMITTED" } });
+    await expect(assertTasksReadyForCheckout(visitId, new Date())).rejects.toThrow("签退前必须提交所有履约任务");
+    await prisma.taskV13.update({ where: { id: rejectLive }, data: { fulfillmentState: "HUMAN_CONFIRMED" } });
+    await expect(assertTasksReadyForCheckout(visitId, new Date())).resolves.toBeUndefined();
+    // 已签退（订单待验收）后不通过：转平台人工处理，任务保持状态
+    const afterCheckout = await makeTask("reject-after");
+    await upload(afterCheckout, "ra");
+    await prisma.order.update({ where: { id: orderId }, data: { status: "SUBMITTED" } });
+    await ownerRejectTask({ taskId: afterCheckout, ownerId, note: "没拍到猫" });
+    expect(await prisma.issueV13.findFirst({ where: { taskId: afterCheckout, type: "OWNER_REJECTED" } })).toMatchObject({ status: "HUMAN_REVIEW" });
+  });
+
+  it("AI 自行判定：AI 还没核验完先等；核验后按结论处理（相符算通过，没通过按不通过退回）；没有提交内容不能交给 AI", async () => {
+    await prisma.order.update({ where: { id: orderId }, data: { status: "IN_PROGRESS" } });
+    const cloneTask = async (code: string, subjectKey: string) => (await prisma.taskV13.create({ data: { orderId, visitId, contractVersion: 1, code, subjectKey, title: code, instruction: "喂食 40g", requiredEvidence: ["SINGLE"], verificationQuestions: [] } as never })).id;
+    const upload = async (id: string, key: string, defer: boolean) => { const token = await issueCaptureToken({ taskId: id, actorId: sitterId }); return submitTaskEvidence({ taskId: id, actorId: sitterId, buffer: await png(), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: token.token, idempotencyKey: `${suffix}-${key}`, deferVerification: defer }); };
+    const id = await cloneTask("feed", "dl-feed");
+    await expect(ownerDelegateTask({ taskId: id, ownerId })).rejects.toThrow(); // 还没有提交内容
+    await expect(ownerDelegateTask({ taskId: id, ownerId: sitterId })).rejects.toThrow(); // 只有主人
+    // 照片先存下来给主人看、核验延后：主人选“AI 判定”→ 先等
+    await upload(id, "dl", true);
+    expect((await prisma.taskV13.findUniqueOrThrow({ where: { id } })).fulfillmentState).toBe("SELF_REPORTED");
+    expect(await prisma.verificationV13.count({ where: { taskId: id } })).toBe(0);
+    expect(await ownerDelegateTask({ taskId: id, ownerId })).toEqual({ status: "WAITING_AI" });
+    // 核验出结果（填写与约定不一致）→ 自动按不通过处理，写明是 AI 判定；只处理一次
+    await submitTaskData({ taskId: id, actorId: sitterId, amountG: 99, idempotencyKey: `${suffix}-dl-data` });
+    expect((await applyOwnerDelegation(id)).status).toBe("AI_REJECT");
+    expect(await prisma.issueV13.findFirst({ where: { taskId: id, type: "OWNER_REJECTED" } })).toMatchObject({ reason: expect.stringContaining("AI 判定未通过") });
+    expect((await applyOwnerDelegation(id)).status).toBe("DECIDED");
+    expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "OWNER_DELEGATION_APPLIED", payload: { path: ["taskId"], equals: id } } })).toBe(1);
+    // AI 核验相符：交给 AI 判定 → 通过
+    const passId = await cloneTask("observe", "dl-observe");
+    await upload(passId, "dp", false);
+    await submitTaskData({ taskId: passId, actorId: sitterId, observation: "状态正常", idempotencyKey: `${suffix}-dp-data` });
+    const passState = (await prisma.taskV13.findUniqueOrThrow({ where: { id: passId } })).fulfillmentState;
+    const result = await ownerDelegateTask({ taskId: passId, ownerId });
+    expect(result.status).toBe(passState === "EVIDENCE_SUPPORTED" ? "AI_PASS" : "AI_REJECT");
   });
 
   afterAll(async () => { await prisma.order.deleteMany({ where: { id: orderId } }); await prisma.pet.deleteMany({ where: { ownerId } }); await prisma.providerProfile.deleteMany({ where: { userId: sitterId } }); await prisma.user.deleteMany({ where: { id: { in: [ownerId, sitterId] } } }); });

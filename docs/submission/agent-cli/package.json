@@ -1,0 +1,25 @@
+{
+  "name": "shanhai-agent-cli",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "description": "山海同栖多 Agent 命令行：规划、任务审核",
+  "scripts": {
+    "agent": "tsx cli/shanhai.ts",
+    "demo": "tsx cli/shanhai.ts demo",
+    "plan": "tsx cli/shanhai.ts plan",
+    "review": "tsx cli/shanhai.ts review"
+  },
+  "dependencies": {
+    "zod": "3.25.76",
+    "sharp": "0.33.5"
+  },
+  "devDependencies": {
+    "tsx": "4.19.2",
+    "typescript": "5.7.2",
+    "@types/node": "22.10.2"
+  }
+}

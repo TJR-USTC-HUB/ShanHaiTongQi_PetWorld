@@ -39,7 +39,7 @@ async function setup(page: Page, withEvidence = false) {
 test("任务详情：卡片等高，长内容在弹窗展开，返回保留输入和列表位置", async ({ page }) => {
   const f = await setup(page);
   const heights = await page.locator(".sitter-task-summary").evaluateAll(elements => elements.map(el => el.getBoundingClientRect().height));
-  for (const height of heights) expect(height).toBeCloseTo(164, 2);
+  for (const height of heights) expect(height).toBeCloseTo(128, 2);
   await page.screenshot({ path: "experiments/sitter-task-cards-390.png" });
   await page.locator('[data-task-open="feed"]').click();
   const dialog = page.locator("#sitter-task-dialog");

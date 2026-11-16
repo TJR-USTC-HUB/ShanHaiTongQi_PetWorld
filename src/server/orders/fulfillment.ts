@@ -125,7 +125,9 @@ export async function submitTaskEvidence(input: { taskId: string; actorId: strin
   /** CAMERA：站内相机（默认）。SYSTEM_CAMERA：系统相机/水印相机拍摄（浏览器无法证明确为现场实拍）。DEMO_UPLOAD：演示模式下从相册选图，来源如实记为补充上传。 */
   source?: "CAMERA" | "SYSTEM_CAMERA" | "DEMO_UPLOAD";
   /** 拍摄时间（ISO）及来源：设备时钟 / 照片 EXIF / 文件修改时间。与服务器接收时间分开保存。 */
-  capturedAt?: string; capturedAtSource?: CapturedAtSource }, db: Db = defaultPrisma) {
+  capturedAt?: string; capturedAtSource?: CapturedAtSource;
+  /** 先把照片存下来并让主人马上看到，AI 核验由调用方稍后另行触发（真实模型时用，核验要几秒到几十秒） */
+  deferVerification?: boolean }, db: Db = defaultPrisma) {
   const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { visit: true } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
   await providerVisit(task.visitId, input.actorId, db, { requireInProgress: true });
@@ -133,7 +135,7 @@ export async function submitTaskEvidence(input: { taskId: string; actorId: strin
   const capturedAt = normalizeCapturedAt(input.capturedAt, new Date());
   if (input.capturedAt && !capturedAt) throw new OrderError("CONFLICT", "拍摄时间不合法或晚于当前时间，请校准手机时间后重新拍摄");
   const priorEvidence = await db.evidenceV13.findUnique({ where: { taskId_idempotencyKey: { taskId: task.id, idempotencyKey: input.idempotencyKey } } });
-  if (priorEvidence) return { evidence: priorEvidence, verification: await verifyTask(task.id, input.actorId, db) };
+  if (priorEvidence) return { evidence: priorEvidence, verification: (input.deferVerification ? null : await verifyTask(task.id, input.actorId, db)) as Awaited<ReturnType<typeof verifyTask>> };
   if (!/^(image\/(?:jpeg|png|webp))$/.test(input.mimeType) || input.buffer.byteLength > 10 * 1024 * 1024) throw new OrderError("CONFLICT", "仅支持不超过 10MB 的 JPEG、PNG 或 WebP 图片");
   let captureTokenId: string | undefined;
   if (!input.captureToken) throw new OrderError("CONFLICT", "请先通过站内相机领取一次性采集凭据");
@@ -151,11 +153,12 @@ export async function submitTaskEvidence(input: { taskId: string; actorId: strin
   const evidence = await recordEvidence({ orderId: task.orderId, visitId: task.visitId, taskId: task.id, uploaderId: input.actorId, captureTokenId, idempotencyKey: input.idempotencyKey, sourceState: input.source === "DEMO_UPLOAD" ? "SUPPLEMENTAL_UPLOAD" : input.source === "SYSTEM_CAMERA" ? "SYSTEM_CAMERA" : captureTokenId ? "CAPTURE_FLOW_BOUND" : "SOURCE_UNVERIFIED", ...(capturedAt ? { capturedAt, capturedAtSource: input.capturedAtSource ?? "DEVICE_CLOCK" } : {}), evidenceRole: input.evidenceRole, sha256: files.hash, originalObjectKey: files.originalObjectKey, previewObjectKey: files.previewObjectKey, byteLength: files.byteLength }, db);
   if (captureTokenId) await db.captureTokenV13.update({ where: { id: captureTokenId }, data: { consumedUploadId: evidence.id } });
   await appendOrderEvent({ orderId: task.orderId, actorId: input.actorId, eventType: "EVIDENCE_SUBMITTED", payload: { taskId: task.id, evidenceId: evidence.id, role: input.evidenceRole }, idempotencyKey: `evidence-event:${evidence.id}` }, db);
-  const verification = await verifyTask(task.id, input.actorId, db);
+  // 延后核验时 verification 为 null（照片先发给主人，核验结果稍后出现）；类型上仍按已核验处理，调用方在延后模式下不读取它
+  const verification = (input.deferVerification ? null : await verifyTask(task.id, input.actorId, db)) as Awaited<ReturnType<typeof verifyTask>>;
   return { evidence, verification };
 }
 
-export async function submitTaskData(input: { taskId: string; actorId: string; amountG?: number; answers?: Record<string, string | number>; observation?: string; idempotencyKey: string }, db: Db = defaultPrisma) {
+export async function submitTaskData(input: { taskId: string; actorId: string; amountG?: number; answers?: Record<string, string | number>; observation?: string; idempotencyKey: string; deferVerification?: boolean }, db: Db = defaultPrisma) {
   const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { visit: true } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
   await providerVisit(task.visitId, input.actorId, db, { requireInProgress: true });
@@ -169,7 +172,7 @@ export async function submitTaskData(input: { taskId: string; actorId: string; a
   const submission = { ...(input.amountG === undefined ? {} : { amountG: input.amountG }), ...(input.answers ? { answers: input.answers } : {}), ...(input.observation === undefined ? {} : { observation: input.observation }) };
   const saved = await db.taskV13.update({ where: { id: task.id }, data: { submission: submission as Prisma.InputJsonValue, submittedAt: new Date(), status: "SUBMITTED" } });
   await appendOrderEvent({ orderId: task.orderId, actorId: input.actorId, eventType: "TASK_SUBMITTED", payload: { taskId: task.id, submission }, idempotencyKey: eventKey }, db);
-  return { task: saved, verification: await verifyTask(task.id, input.actorId, db) };
+  return { task: saved, verification: (input.deferVerification ? null : await verifyTask(task.id, input.actorId, db)) as Awaited<ReturnType<typeof verifyTask>> };
 }
 
 async function openIssue(input: { orderId: string; taskId?: string; actorId?: string; type: string; reason: string; severity?: string; priority?: string; idempotencyKey: string; db?: Db }) {
@@ -228,8 +231,9 @@ export async function requestTaskHumanReview(input: { taskId: string; actorId: s
  * are part of the visit must have a submission, and none may be timestamped
  * after the requested checkout instant. */
 export async function assertTasksReadyForCheckout(visitId: string, at = new Date(), db: Db = defaultPrisma) {
-  const tasks = await db.taskV13.findMany({ where: { visitId }, select: { code: true, submittedAt: true } });
-  const pending = tasks.filter((task) => !["CHECKIN", "CHECKOUT"].includes(task.code) && !task.submittedAt);
+  const tasks = await db.taskV13.findMany({ where: { visitId }, select: { code: true, submittedAt: true, fulfillmentState: true } });
+  // 主人已经看过并通过的任务（HUMAN_CONFIRMED）也算完成，不能因为宠托师没点“提交”就卡住签退
+  const pending = tasks.filter((task) => !["CHECKIN", "CHECKOUT"].includes(task.code) && !task.submittedAt && task.fulfillmentState !== "HUMAN_CONFIRMED");
   if (pending.length) throw new OrderError("CONFLICT", "签退前必须提交所有履约任务");
   if (tasks.some((task) => task.submittedAt && task.submittedAt > at)) throw new OrderError("CONFLICT", "签退时间早于任务提交时间");
 }
@@ -450,24 +454,86 @@ export async function verifyTask(taskId: string, actorId: string, db: Db = defau
  * 并写入事件留痕。服务方之后补传新证据会重新核验，覆盖这次确认。
  */
 export async function ownerConfirmTask(input: { taskId: string; ownerId: string; note?: string }, db: Db = defaultPrisma) {
-  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } } } });
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } }, evidences: { select: { id: true } } } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
   if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以确认任务");
   const note = input.note?.trim().slice(0, 200) || undefined;
   if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
   if (task.fulfillmentState === "HUMAN_CONFIRMED") return task;
-  if (task.fulfillmentState === "EVIDENCE_SUPPORTED" || task.fulfillmentState === "SELF_REPORTED") {
-    const open = await db.issueV13.count({ where: { taskId: task.id, status: { not: "RESOLVED" } } });
-    if (!open) throw new OrderError("CONFLICT", "这项任务核验已通过，无需再确认");
-  }
+  // 以主人为准：AI 核验只是参考，主人看过材料后可以对任何一项选择“通过”（不管 AI 通过与否）；没有任何提交或照片的任务没有可看的东西
+  if (task.status !== "SUBMITTED" && !task.evidences.length) throw new OrderError("CONFLICT", "宠托师还没有提交这项任务，暂时不能通过");
   return db.$transaction(async (tx) => {
-    const updated = await tx.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED" } });
+    // 主人在宠托师点“提交”之前就看过照片并通过：这项任务视为已完成，宠托师不必再提交
+    const updated = await tx.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED", ...(task.status !== "SUBMITTED" ? { status: "SUBMITTED", submittedAt: task.submittedAt ?? new Date() } : {}) } });
     await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), ...(note ? { note } : {}) } } });
     // 旧的报告草案引用了未通过的核验，作废后会按最新状态重新生成
     await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
     await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, ...(note ? { note } : {}) }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
     return updated;
   });
+}
+
+/**
+ * 主人“不通过”：看过照片和记录觉得没做到位。
+ * - 服务进行中：任务退回“待提交”，开一张等待补交的问题，宠托师重做后再提交，主人再决定；
+ * - 服务已签退（宠托师不能再提交）：开一张转人工的问题，由平台人工处理，订单不能验收。
+ * 主人的判断以文字留痕；AI 核验仍然只是参考。
+ */
+export async function ownerRejectTask(input: { taskId: string; ownerId: string; note?: string; by?: "OWNER" | "AI" }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } }, evidences: { select: { id: true } } } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以评判任务");
+  if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务评判");
+  if (task.status !== "SUBMITTED" && !task.evidences.length) throw new OrderError("CONFLICT", "宠托师还没有提交这项任务，暂时不能评判");
+  const note = input.note?.trim().slice(0, 200) || undefined;
+  const inProgress = task.order.status === "IN_PROGRESS";
+  const reason = `${input.by === "AI" ? "按主人的选择，AI 判定未通过" : "主人未通过"}${note ? `：${note}` : ""}${inProgress ? "。请重新拍摄或补充后再提交" : "。已转平台人工处理"}`;
+  return db.$transaction(async (tx) => {
+    const updated = await tx.taskV13.update({ where: { id: task.id }, data: inProgress ? { fulfillmentState: "INSUFFICIENT", status: "PENDING", submittedAt: null } : { fulfillmentState: "INSUFFICIENT" } });
+    await tx.issueV13.updateMany({ where: { taskId: task.id, type: "OWNER_REJECTED", status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { superseded: true } } });
+    await tx.issueV13.create({ data: { orderId: task.orderId, taskId: task.id, type: "OWNER_REJECTED", severity: "HIGH", reason, status: inProgress ? "WAITING_RESUBMISSION" : "HUMAN_REVIEW", assignedTo: inProgress ? "SITTER" : "ADMIN" } });
+    await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
+    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_REJECTED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, orderStatus: task.order.status, by: input.by ?? "OWNER", ...(note ? { note } : {}) }, idempotencyKey: `owner-reject:${task.id}:${Date.now()}` }, tx);
+    return updated;
+  });
+}
+
+/**
+ * 主人选择“AI 自行判定”：以 AI 的核验结论为准。
+ * - AI 已核验：相符 → 这项算通过；没通过 → 按“不通过”处理（进行中退回重做，已签退转人工）；
+ * - AI 还没核验完：记下主人的选择，核验一完成就自动按结论处理（见 applyOwnerDelegation）。
+ */
+export async function ownerDelegateTask(input: { taskId: string; ownerId: string }, db: Db = defaultPrisma) {
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } }, evidences: { select: { id: true } } } });
+  if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
+  if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以评判任务");
+  if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务评判");
+  if (task.status !== "SUBMITTED" && !task.evidences.length) throw new OrderError("CONFLICT", "宠托师还没有提交这项任务，暂时不能评判");
+  await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_DELEGATED_TO_AI", payload: { taskId: task.id }, idempotencyKey: `owner-delegate:${task.id}:${Date.now()}` }, db);
+  return applyOwnerDelegation(task.id, db);
+}
+
+/** 主人把这项交给 AI 判定、且还没处理过：AI 已有结论就按结论处理；没有就继续等。核验完成后调用。 */
+export async function applyOwnerDelegation(taskId: string, db: Db = defaultPrisma): Promise<{ status: "NONE" | "WAITING_AI" | "AI_PASS" | "AI_REJECT" | "DECIDED" }> {
+  const task = await db.taskV13.findUnique({ where: { id: taskId }, include: { order: { select: { ownerId: true, status: true } }, verifications: { orderBy: { version: "desc" }, take: 1 } } });
+  if (!task) return { status: "NONE" };
+  const delegated = await db.orderEventV13.findFirst({ where: { orderId: task.orderId, eventType: "OWNER_DELEGATED_TO_AI", payload: { path: ["taskId"], equals: taskId } }, orderBy: { createdAt: "desc" }, select: { createdAt: true } });
+  if (!delegated) return { status: "NONE" };
+  const applied = await db.orderEventV13.findFirst({ where: { orderId: task.orderId, eventType: "OWNER_DELEGATION_APPLIED", payload: { path: ["taskId"], equals: taskId }, createdAt: { gte: delegated.createdAt } }, select: { id: true } });
+  if (applied) return { status: "DECIDED" };
+  const openRejection = await db.issueV13.count({ where: { taskId, type: "OWNER_REJECTED", status: { not: "RESOLVED" } } });
+  if (task.fulfillmentState === "HUMAN_CONFIRMED" || openRejection) return { status: "DECIDED" };
+  const verification = task.verifications[0];
+  if (!verification || task.fulfillmentState === "SELF_REPORTED") return { status: "WAITING_AI" };
+  const passed = task.fulfillmentState === "EVIDENCE_SUPPORTED";
+  await appendOrderEvent({ orderId: task.orderId, actorId: task.order.ownerId, eventType: "OWNER_DELEGATION_APPLIED", payload: { taskId, verdict: passed ? "PASS" : "FAIL", state: task.fulfillmentState }, idempotencyKey: `owner-delegation-applied:${taskId}:${verification.id}` }, db);
+  if (passed) {
+    if (task.status !== "SUBMITTED") await db.taskV13.update({ where: { id: taskId }, data: { status: "SUBMITTED", submittedAt: task.submittedAt ?? new Date() } });
+    return { status: "AI_PASS" };
+  }
+  const reason = typeof verification.reason === "string" ? verification.reason.slice(0, 120) : undefined;
+  await ownerRejectTask({ taskId, ownerId: task.order.ownerId, note: reason, by: "AI" }, db).catch(() => undefined);
+  return { status: "AI_REJECT" };
 }
 
 /**

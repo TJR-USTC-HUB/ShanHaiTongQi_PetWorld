@@ -1,3 +1,12 @@
+## 2026-11-17  提速、主人通过/不通过/AI 判定、任务线界面；多 Agent 命令行（独立打包）  [完成]
+- 做了什么：（1）**为什么慢、宠托师为什么收不到**：每次提交/确认方案都同步等模型串行 6 到 11 轮；宠托师页面只在打开时读一次。已改：提交照片先存下并让主人看到，规则核验、图片检查、模型复核放后台（同一订单合并重复触发，没有真实模型时仍同步），宠托师页面每 8 秒自动刷新；核验阶段预读审核点、提交和历史。（2）**主人评判**：每项任务“通过 / 不通过 / AI 判定”；不通过理由选填，宠托师在任务详情里看到；服务进行中退回重做，已签退转人工；主人通过的任务算完成，不再卡签退；AI 判定 = 以 AI 的核验结论为准（AI 还没核验完就等它完成后自动处理）。（3）宠托师任务线：去掉副标题和卡片里重复的说明，字体放大，卡片高度 164→128。（4）**多 Agent 命令行是独立打包，不属于主项目**：只放在 `docs/submission/agent-cli/`（含自己的源码快照、样例照片、README）和 `agent-cli.zip`，主项目没有 `cli/` 目录、没有 package.json 脚本、没有改 tsconfig、没有改视觉核验代码；命令行里“主人不通过的理由加入规则、下一次 AI 判断带上”的逻辑只在包内。
+- 验收结果：`CI=1 pnpm verify:full`：lint、类型检查通过；单测 70 文件 / 462 通过；e2e 75 通过、1 跳过、0 失败。新增 `tests/owner-override-withdraw.test.ts`（4 条：主人通过/不通过/AI 判定/签退不卡住）；命令行打包副本在干净目录 npm install 后用真实模型实跑通过（规划追问、安全检查、满食碗照片说“喂水”→图像不符、主人撤销 AI 通过并写理由、规则带入下一次判断）；Web 新按钮和“AI 核验中”显示没有用真实界面点过。
+- 改动：`src/server/orders/fulfillment.ts`、`src/server/agent/{workflow-runner,verification-queue}.ts`、`src/app/api/tasks/[id]/{submission,evidences,owner-reject,owner-delegate}`、`src/app/api/orders/[id]/contract`、`public/pet-world-{owner,sitter}.js`、`public/pet-world-sitter-tasks.css`、测试、`docs/submission/agent-cli*`。无数据库迁移。
+- 契约变更：新增 `POST /api/tasks/:id/owner-reject`、`owner-delegate`；问题类型新增 `OWNER_REJECTED`；`ownerConfirmTask` 允许对任何有提交/照片的任务通过；真实模型时提交接口立即返回（verification 为空，结果稍后出现）。
+- fake / 真实模型：单测和 e2e 在 fake 下同步；命令行演示在真实模型（DeepSeek + Qwen3-VL）下手测。
+- 遗留问题：订单能否进入验收的规则没改成必须每项由主人通过；命令行包是源码快照，主项目后续改动不会自动同步到包里。
+- 需要决定：主人没点按钮时，AI 判通过的任务是否直接算通过并允许验收（现状：算）。
+- commit：见 git log。
 ## 2026-11-16  全流程智能体提交包（规划 → 人员对接 → 任务监管 → 完成总结）  [完成]
 - 做了什么：新增 `docs/submission/full-agent/`（README 含四阶段到文件的对照）和 `docs/submission/full-agent.zip`；同时另有整个项目的 git 归档（不含 `.env`、证书、依赖，未入库）。
 - 验收结果：包内扫描无密钥样式字符串；只打包和写文档，没有跑单测/e2e。
