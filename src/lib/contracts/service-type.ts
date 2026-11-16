@@ -37,33 +37,50 @@ export function detectServiceType(text: string): "PET_GROOMING" | "DOG_WALKING" 
 
 /** 物种不设白名单：任何宠物都可以建档和下单；已知类别用专门模板，其余走通用模板。 */
 export type SpeciesKind = "cat" | "dog" | "bird" | "fish" | "small" | "other";
-const speciesRules: Array<{ canonical: string; kind: SpeciesKind; pattern: RegExp }> = [
+/**
+ * canonical：归一化后的名字。鸟和鱼只把笼统说法（鸟、小鸟、鱼、热带鱼）合并，具体品种（鹦鹉、玄凤、斗鱼、金鱼）原样保留，
+ * 这样“叫鹦鹉的斗鱼”的种类记为斗鱼；服务方声明“鸟/鱼”仍覆盖所有鸟/鱼（见 providerCoversSpecies）。
+ */
+const speciesRules: Array<{ canonical: string; kind: SpeciesKind; pattern: RegExp; generic?: RegExp }> = [
   { canonical: "猫", kind: "cat", pattern: /^(?:猫|猫咪|小猫|家猫)$/ },
   { canonical: "狗", kind: "dog", pattern: /^(?:狗|狗狗|犬|小狗|家犬)$/ },
-  { canonical: "鸟", kind: "bird", pattern: /鸟|鹦鹉|文鸟|金丝雀|玄凤|牡丹|八哥|鸽|雀/ },
-  { canonical: "鱼", kind: "fish", pattern: /鱼|锦鲤|金鱼|龙鱼|斗鱼/ },
+  { canonical: "鸟", kind: "bird", pattern: /鸟|鹦鹉|文鸟|金丝雀|玄凤|牡丹|八哥|鸽|雀/, generic: /^(?:小?鸟|鸟儿|宠物鸟|观赏鸟)$/ },
+  { canonical: "鱼", kind: "fish", pattern: /鱼|锦鲤|金鱼|龙鱼|斗鱼/, generic: /^(?:小?鱼|观赏鱼|热带鱼|淡水鱼|宠物鱼)$/ },
   { canonical: "兔", kind: "small", pattern: /^(?:兔|兔子|兔兔|垂耳兔)$/ },
   { canonical: "仓鼠", kind: "small", pattern: /仓鼠/ },
   { canonical: "豚鼠", kind: "small", pattern: /豚鼠|荷兰猪/ },
   { canonical: "龙猫", kind: "small", pattern: /龙猫/ },
+  { canonical: "浣熊", kind: "other", pattern: /浣熊/ },
 ];
 export type PetSpecies = string;
 export function normalizeSpecies(value: string | null | undefined): PetSpecies | undefined {
   const text = (value ?? "").trim();
   if (!text || text.length > 20) return undefined;
-  return speciesRules.find((rule) => rule.pattern.test(text))?.canonical ?? text;
+  const rule = speciesRules.find((item) => item.pattern.test(text));
+  if (!rule) return text;
+  // 具体的鸟/鱼品种保留原词（去掉“小”“一只”这类修饰）
+  if (rule.generic) return rule.generic.test(text) ? rule.canonical : text.replace(/^(?:一只|一条|小)/, "") || rule.canonical;
+  if (rule.canonical === "浣熊") return "浣熊";
+  return rule.canonical;
 }
 export function speciesKind(value: string | null | undefined): SpeciesKind {
   const text = (value ?? "").trim();
   return speciesRules.find((rule) => rule.pattern.test(text))?.kind ?? "other";
 }
-/** 服务方声明的物种是否覆盖宠物物种（同义词等价，如 猫咪=猫）。 */
+/** 服务方声明的物种是否覆盖宠物物种（同义词等价，如 猫咪=猫；声明“鸟/鱼”覆盖所有鸟/鱼，声明具体品种只覆盖该品种）。 */
 /** 服务方写“全部/所有/任意/全能”表示不限物种（演示用的全能宠托师）。 */
 export const ALL_SPECIES = /^(?:全部|所有|任意|全能)/;
 export function providerCoversSpecies(providerSpecies: readonly string[], petSpecies: string): boolean {
   if (providerSpecies.some((item) => ALL_SPECIES.test(item.trim()))) return true;
   const target = normalizeSpecies(petSpecies);
-  return providerSpecies.some((item) => normalizeSpecies(item) === target);
+  const kind = speciesKind(petSpecies);
+  return providerSpecies.some((item) => {
+    const own = normalizeSpecies(item);
+    if (own === target) return true;
+    // 鸟、鱼：笼统的一方（鸟/鱼）与同类的任何品种互相覆盖
+    if ((kind === "bird" || kind === "fish") && speciesKind(item) === kind) return own === "鸟" || own === "鱼" || target === "鸟" || target === "鱼";
+    return false;
+  });
 }
 export const supportedSpeciesSchema = z.string().trim().min(1).max(20);
 

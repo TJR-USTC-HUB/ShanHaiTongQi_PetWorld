@@ -9,6 +9,8 @@ import { isHomeVisitService, speciesKind } from "@/lib/contracts/service-type";
 import { askablePetFields, petDraftLabel, quickRepliesForState } from "./question-flow";
 import { detectSpeciesMention, extractConversation } from "@/server/ai/conversation-extractor";
 import { generateConversationReply } from "@/server/ai/conversation-reply";
+import { assessRequestSafety, dangerTaboos, safetyText } from "@/server/ai/request-safety";
+import { healthText, planHealthRequest } from "@/server/ai/health-plan";
 import type { LlmAdapter } from "@/server/ai/llm";
 import type { AgentExecutionStore } from "./execution-store";
 import { redactAgentText, type AgentToolHandler } from "./coordinator";
@@ -81,7 +83,7 @@ function replyForTurn(input: {
   unsupportedService: boolean;
   missingLabels?: string[];
 }): string {
-  if (input.unsupportedService) return "目前支持三类服务：上门喂养照护、洗护美容（前后拍照对比）、遛狗（全程定位）；暂不支持寄养、训练、医疗和写真摄影。";
+  if (input.unsupportedService) return "寄养、训练这类需求，目前通过上门服务来满足：上门喂养照护、洗护美容、遛狗，宠物不舒服时还可以上门观察、按兽医医嘱喂药。告诉我宠物的情况，我来帮你规划。";
   // 回复要短：只追问缺的那一项，不复述已知信息，不写“仅为草稿、价格协议需确认”之类套话
   if (input.question) return input.question;
   if (/^(?:你好|您好|嗨|hello|hi)[！!。,.，\s]*$/i.test(input.message.trim()) && !input.petDraftCount) return "你好！告诉我宠物是什么动物，以及想要上门喂养、洗护美容还是遛狗。";
@@ -125,7 +127,11 @@ export function createConversationService(options: {
       reportProgress?.("正在提取照护需求和宠物信息");
       const active = state.petDrafts.find((draft) => draft.draftId === state.activePetDraftId && !draft.confirmedPetId)
         ?? state.petDrafts.find((draft) => !draft.confirmedPetId && askablePetFields(draft).length > 0);
-      const result = extractionResultSchema.parse(await extractConversation({
+      // 安全与歧义检查和资料提取同时进行（互不依赖），不增加等待时间
+      const knownSpecies = [...state.context.pets.map((pet) => pet.species), ...state.petDrafts.map((draft) => draft.fields.species)].filter((value): value is string => Boolean(value));
+      const safetyPromise = assessRequestSafety({ message: input.message, species: knownSpecies, adapter: options.adapter, userId: actorId }).catch(() => undefined);
+      const healthPromise = planHealthRequest({ message: input.message, species: knownSpecies[0], adapter: options.adapter, userId: actorId }).catch(() => undefined);
+      const extracted = extractionResultSchema.parse(await extractConversation({
         message: input.message,
         userId: actorId,
         context: {
@@ -135,6 +141,9 @@ export function createConversationService(options: {
           ...(active ? { activePet: { fields: active.fields, sourceSpans: active.sourceSpans, askedField: askablePetFields(active)[0] as keyof typeof petQuestions } } : {}),
         }, adapter: options.adapter,
       }));
+      // 宠物不舒服/要喂药：属于“上门观察 + 按医嘱喂药”，不是范围外（诊断、开药、治疗仍不做）
+      const health = await healthPromise;
+      const result = health && extracted.unsupportedService ? { ...extracted, unsupportedService: false } : extracted;
       const drafts = structuredClone(state.petDrafts);
       const changed: PetConversationDraft[] = [];
       if (!result.unsupportedService) for (const pet of result.pets) {
@@ -170,6 +179,28 @@ export function createConversationService(options: {
           sourceSpans: mention ? [{ field: "species", text: mention.quote, source: "owner_message" }] : [], missingFields: [] };
         draft.missingFields = missingPetFields(draft);
         drafts.push(draft); changed.push(draft);
+      }
+      const safety = result.unsupportedService ? undefined : await safetyPromise;
+      // 危险的食物/毒物写进宠物的“禁忌”，后面的照护方案会绕开它（只改待确认的草稿，已确认的档案不动）
+      if (safety) {
+        // “喂我的鹦鹉牛油果”里的食物不是宠物的名字：被提醒的食物词从待确认草稿的名字里拿掉（名字本来就不是必填）
+        for (const draft of changed) {
+          const name = draft.fields.name;
+          if (name && safety.notices.some((item) => item.item === name || item.item.includes(name) || name.includes(item.item))) {
+            const { name: _removed, ...rest } = draft.fields; void _removed;
+            draft.fields = rest; draft.sourceSpans = draft.sourceSpans.filter((span) => span.field !== "name"); draft.revision++; draft.missingFields = missingPetFields(draft);
+          }
+        }
+        const targets = changed.length ? changed : drafts.filter((draft) => !draft.confirmedPetId).slice(-1);
+        for (const taboo of dangerTaboos(safety)) for (const draft of targets) {
+          const current = draft.fields.taboos && draft.fields.taboos !== "没有" ? draft.fields.taboos : "";
+          if (current.includes(taboo) || current.includes(taboo.replace(/^不建议喂|（平台提醒）$/g, ""))) continue;
+          const merged = current ? `${current}；${taboo}` : taboo;
+          draft.fields = { ...draft.fields, taboos: merged };
+          draft.sourceSpans = [...draft.sourceSpans.filter((span) => span.field !== "taboos"), { field: "taboos", text: merged, source: "owner_message" as const }];
+          draft.revision++; draft.missingFields = missingPetFields(draft);
+          if (!changed.includes(draft)) changed.push(draft);
+        }
       }
       const hasRequest = !result.unsupportedService && (Boolean(state.requestDraft) || isHomeVisitService(result.request.known.serviceType));
       let requestDraft = state.requestDraft;
@@ -224,8 +255,16 @@ export function createConversationService(options: {
       const next: ConversationState = { ...state, revision: state.revision + 1, petDrafts: drafts, ...(requestDraft ? { requestDraft } : {}), ...(activePetDraftId ? { activePetDraftId } : {}) };
       reportProgress?.("正在生成最终回复");
       const history = await services.readConversationHistory(input.conversationId, actorId, 8).catch(() => []);
-      const reply = await generateConversationReply({ message: input.message, history, state: next,
-        question, questionTarget, unsupportedService: result.unsupportedService, fallbackText, adapter: options.adapter });
+      // 有安全提醒或需要先澄清的词：用提醒 + 澄清问题作为回复（不再让模型另写一句，省一次调用）
+      const notice = safety ? safetyText(safety) : "";
+      const clarification = safety?.clarification;
+      const healthQuestion = clarification?.question ?? (health ? (hasRequest ? question : undefined) : question);
+      const specialReply = Boolean(notice || clarification || health);
+      const reply = specialReply
+        ? { text: [notice, health ? healthText(health, { offerService: !hasRequest }) : "", healthQuestion].filter(Boolean).join("\n"), question: clarification?.question ?? question,
+          mode: ((safety?.mode === "real" || health?.mode === "real") ? "real" : "fake") as "real" | "fake", fallbackReason: safety?.fallbackReason ?? health?.fallbackReason }
+        : await generateConversationReply({ message: input.message, history, state: next,
+          question, questionTarget, unsupportedService: result.unsupportedService, fallbackText, adapter: options.adapter });
       // A saves the conversation and its pre-authorized request draft in one transaction.
       try {
         const parsed = hasRequest && state.requestId && requestDraft
@@ -251,7 +290,10 @@ export function createConversationService(options: {
         replyMode: reply.mode, ...(reply.fallbackReason ? { replyFallbackReason: reply.fallbackReason } : {}),
         text: (() => { const text = redactAgentText(reply.text); const subject = quickRepliesForState(next)?.subject; return subject && !text.includes(subject) ? `${subject}：${text}` : text; })(), cards, ...(reply.question ? { question: reply.question } : {}), unsupportedService: result.unsupportedService,
         ...(result.fallbackReason ? { fallbackReason: result.fallbackReason } : {}),
-        ...(!result.unsupportedService && quickRepliesForState(next) ? { quickReplies: quickRepliesForState(next) } : {}),
+        ...(!result.unsupportedService && clarification ? { quickReplies: { target: "clarify", kind: "choice" as const, items: clarification.options.slice(0, 3) } }
+          : !result.unsupportedService && health && !hasRequest && health.urgency !== "emergency" ? { quickReplies: { target: "healthPlan", kind: "choice" as const, items: [
+            { label: "安排上门观察", value: "帮我安排宠托师上门照顾我的宠物，观察症状，必要时按兽医医嘱喂药" }, { label: "先不用，我去看兽医", value: "先不用，我先带它去看兽医" } ] } }
+          : !result.unsupportedService && quickRepliesForState(next) ? { quickReplies: quickRepliesForState(next) } : {}),
       });
     }));
   }

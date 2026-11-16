@@ -35,10 +35,10 @@ describe("species and service type are open, not cat-only", () => {
     expect(providerCoversService(["boarding"], "PET_HOME_VISIT")).toBe(false);
   });
   it("normalizes known species groups and keeps unknown species as the owner wrote them", () => {
-    expect(normalizeSpecies("猫咪")).toBe("猫"); expect(normalizeSpecies("狗狗")).toBe("狗"); expect(normalizeSpecies("玄凤鹦鹉")).toBe("鸟");
-    expect(normalizeSpecies("锦鲤")).toBe("鱼"); expect(normalizeSpecies("荷兰猪")).toBe("豚鼠"); expect(normalizeSpecies("刺猬")).toBe("刺猬");
+    expect(normalizeSpecies("猫咪")).toBe("猫"); expect(normalizeSpecies("狗狗")).toBe("狗"); expect(normalizeSpecies("玄凤鹦鹉")).toBe("玄凤鹦鹉"); expect(normalizeSpecies("小鸟")).toBe("鸟"); expect(normalizeSpecies("斗鱼")).toBe("斗鱼"); expect(normalizeSpecies("热带鱼")).toBe("鱼"); expect(normalizeSpecies("小浣熊")).toBe("浣熊");
+    expect(normalizeSpecies("锦鲤")).toBe("锦鲤"); expect(normalizeSpecies("荷兰猪")).toBe("豚鼠"); expect(normalizeSpecies("刺猬")).toBe("刺猬");
     expect(normalizeSpecies("  ")).toBeUndefined(); expect(speciesKind("刺猬")).toBe("other"); expect(speciesKind("金鱼")).toBe("fish");
-    expect(providerCoversSpecies(["猫咪", "鹦鹉"], "鸟")).toBe(true); expect(providerCoversSpecies(["猫"], "狗")).toBe(false);
+    expect(providerCoversSpecies(["猫咪", "鹦鹉"], "鸟")).toBe(true); expect(providerCoversSpecies(["鸟"], "鹦鹉")).toBe(true); expect(providerCoversSpecies(["鱼"], "斗鱼")).toBe(true); expect(providerCoversSpecies(["鹦鹉"], "八哥")).toBe(false); expect(providerCoversSpecies(["猫"], "狗")).toBe(false);
   });
 });
 
@@ -79,7 +79,7 @@ describe("service scope is judged by the model; rules only back it up when no mo
   });
   it("rules understand \"它叫X\" for any species, so a fallback turn does not ask for the name again", () => {
     const parrot = extractWithRules({ message: "帮我照顾我的鹦鹉，它叫小绿", context });
-    expect(parrot.pets[0].fields).toMatchObject({ name: "小绿", species: "鸟" });
+    expect(parrot.pets[0].fields).toMatchObject({ name: "小绿", species: "鹦鹉" });
     const dog = extractWithRules({ message: "我家狗狗叫豆豆，3岁，明天上午9点喂食", context });
     expect(dog.pets[0].fields).toMatchObject({ name: "豆豆", species: "狗", birthApprox: "3岁" });
     expect(dog.request.known).toMatchObject({ serviceType: "PET_HOME_VISIT", preferredStart: "2030-01-02T09:00:00+08:00" });
@@ -100,7 +100,7 @@ describe("service scope is judged by the model; rules only back it up when no mo
   it("model adds a species the rules do not know (parrot), only with an exact owner quote", async () => {
     const message = "帮我照顾我的鹦鹉，它叫小绿";
     const good = await extractConversation({ message, context, adapter: model(JSON.stringify({ pets: [{ fields: { name: "小绿", species: "鹦鹉" }, sourceSpans: [{ field: "name", text: "小绿", source: "owner_message" }, { field: "species", text: "鹦鹉", source: "owner_message" }] }], request: { known: { serviceType: "PET_HOME_VISIT" }, sourceSpans: [{ field: "serviceType", text: "照顾我的鹦鹉", source: "owner_message" }] }, unsupportedService: false })) });
-    expect(good.mode).toBe("real"); expect(good.pets[0].fields).toMatchObject({ name: "小绿", species: "鸟" }); expect(good.request.known.serviceType).toBe("PET_HOME_VISIT");
+    expect(good.mode).toBe("real"); expect(good.pets[0].fields).toMatchObject({ name: "小绿", species: "鹦鹉" }); expect(good.request.known.serviceType).toBe("PET_HOME_VISIT");
     const invented = await extractConversation({ message, context, adapter: model(JSON.stringify({ pets: [{ fields: { name: "小绿", species: "鹦鹉" }, sourceSpans: [{ field: "name", text: "小绿", source: "owner_message" }, { field: "species", text: "凤凰", source: "owner_message" }] }], request: { known: {}, sourceSpans: [] }, unsupportedService: false })) });
     expect(invented.mode).toBe("fake"); expect(invented.fallbackReason).toBeDefined();
   });

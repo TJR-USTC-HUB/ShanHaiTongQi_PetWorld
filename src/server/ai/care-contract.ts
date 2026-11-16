@@ -316,6 +316,14 @@ function buildSingleTemplate(raw: unknown, options: CareContractGenerationOption
   // 肠胃敏感：不换粮、不加餐、定时定量，如实记录进食和排泄（非诊断）；写进喂食任务和要点，体现这只宠物的个性化
   const gut = usable(pet.healthNotes) && /肠胃|消化|软便|拉肚子/.test(pet.healthNotes!) ? pet.healthNotes : undefined;
   if (gut) note("gut", "肠胃敏感：不更换主粮、不额外加餐，按主人确认的量定时投喂；如实记录进食和排泄情况，异常联系主人，不作诊断。", [petSource("healthNotes", gut)]);
+  // 症状观察与按医嘱喂药：只记录观察、照主人转述的医嘱执行；不诊断、不推荐药物和剂量、不自行用药（AGENTS.md 禁止项）
+  const symptom = usable(pet.healthNotes) && /呕吐|拉肚子|腹泻|软便|咳嗽|没精神|食欲|不吃|打喷嚏|流鼻涕|流眼泪|发烧|瘸|跛|红肿|脱毛|掉毛|抓挠|受伤|症状|生病|不舒服|发抖/.test(pet.healthNotes!) ? pet.healthNotes : undefined;
+  if (symptom) note("symptom", "症状观察：每次上门记录精神、进食、饮水和排泄，并拍照；记下症状有没有加重；出现抽搐、呼吸困难、持续呕吐、便血或尿不出，立即联系主人并建议马上就医。只记录，不作诊断，不自行用药。", [petSource("healthNotes", symptom)]);
+  const medicationText = [pet.healthNotes, pet.careNotes].find((text) => usable(text) && /喂药|吃药|服药|滴.{0,2}药|涂药|兽医开|医嘱|处方/.test(text!));
+  if (medicationText) {
+    note("medication", "按兽医医嘱喂药：药名和用法以主人提供的医嘱原话为准，不自行调整、不加量、不喂主人未确认的药；喂药后记录时间和宠物的反应，有异常立即联系主人。", [petSource(pet.healthNotes === medicationText ? "healthNotes" : "careNotes", medicationText!)]);
+    prohibitions.push({ id: "medication-no-self-adjust", text: "禁止自行更换药物、增减药量或喂食主人未确认的药。", sources: [petSource(pet.healthNotes === medicationText ? "healthNotes" : "careNotes", medicationText!)] });
+  }
   const shy = usable(pet.personality) && /怕生|胆小|不亲人/.test(pet.personality) && !/不怕生|不胆小/.test(pet.personality);
   if (shy) {
     const text = `怕生，保持距离：不强行抱起、追赶或触碰；非侵入取证，避免打扰；若${petSpecies ?? "宠物"}躲藏，如实记录躲藏和未能观察的情况。`;

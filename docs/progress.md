@@ -1,3 +1,12 @@
+## 2026-11-16  规划能力：安全/歧义检查、物种识别、宠物不舒服观察规划（模型为主、规则兜底）  [完成]
+- 做了什么：只改规划工作流，没有改任何前端页面。（1）新增 `request-safety.ts`：喂养请求的安全与歧义检查，大模型主导（凭对各种宠物、含特种宠物饮食禁忌/有毒物/药品的知识判断），规则层只在没有模型时兜底、有模型时只补危险级漏报；表述统一为“不建议 + 危害 + 原因”，不说系统不支持；危险食物写进待确认宠物的“禁忌”，被提醒的食物词不再被当成宠物名字。覆盖：小浣熊/小浣熊干脆面追问、狗巧克力提醒、老鼠药（说明不是治病的药并追问药名/是否兽医开的）、刺猬葡萄等。（2）新增 `health-plan.ts`：主人说症状 → 观察规划（看什么、记什么、必须就医的信号）→ 沿用上门喂养链路推荐宠托师；紧急情况固定说立即就医；不诊断、不推荐药物和剂量，含这类内容的模型输出丢弃回规则计划；照护协议新增“症状观察”“按医嘱喂药”要点（`care-contract.ts`，药名用法只照主人原话）。（3）物种：鸟、鱼只合并笼统说法，具体品种原样保留（叫鹦鹉的斗鱼 → 名字鹦鹉、种类斗鱼）；服务方声明“鸟/鱼”仍覆盖；新增浣熊。（4）“暂不支持…”的话术全部改为引导到上门服务的说法。（5）付款后进历史、开新会话：后端本来就是（付款把会话置为 ARCHIVED，最新会话只取未归档的），用现有 e2e 验证，未改。
+- 验收结果：`CI=1 pnpm verify:full`：lint、类型检查通过；单测 70 文件 / 462 通过；e2e 74 通过、1 跳过、1 失败——失败的是 `mobile-companion.spec.ts:37`（“Execution context was destroyed, most likely because of a navigation”，页面跳转时序），该文件单独重跑 4/4 通过，判断为已知的时序偶发，与本次改动无关。`pnpm check:changed --e2e=mobile-history-pay` 通过。真实模型（DeepSeek，开发服务 3200 端口）手测 10 条边界句，结果表在 `docs/规划能力-边界用例与结果.md`；探针脚本 `evals/planning/probe.ts`。新增 `tests/request-safety.test.ts`（规则、模型主导、泛化、剂量/诊断丢弃、紧急不降级、叫鹦鹉的斗鱼）；更新 `tests/pet-species.test.ts`、`tests/unnamed-pets.test.ts`、`tests/b2.conversation.test.ts` 里随物种保留和话术改变的断言。
+- 改动：`src/server/ai/{request-safety,health-plan,conversation-extractor,care-contract,conversation-reply}.ts`、`src/server/agent/conversation.ts`、`src/lib/contracts/service-type.ts`、`evals/planning/probe.ts`、测试与文档。
+- 契约变更：`normalizeSpecies` 对鸟、鱼保留具体品种（原来一律归为鸟/鱼）；`providerCoversSpecies` 改为：笼统的“鸟/鱼”与同类任何品种互相覆盖；对话响应的字段不变（提醒放在回复文字，追问选项用已有的 quickReplies，target 新增 `clarify`、`healthPlan`）。
+- fake / 真实模型：单测和 e2e 在 fake 下跑；真实模型只做了上面的手测，没有进自动化。
+- 遗留问题：（1）已确认的宠物档案（不是待确认草稿）不会被自动加禁忌，提醒只在回复里；（2）生产服务（3000 端口）还是旧构建，需要重新 build 后才有这些行为；（3）“特种宠物资料搜集”目前靠模型自身知识，没有联网检索；（4）管理后台的服务类型标签、前端文案没动。
+- 需要决定：宠物症状/喂药这块与 AGENTS.md 禁止项（疾病诊断、药物和剂量建议）的边界：现在只做观察规划，不诊断、不给药物剂量；如果要放开药物建议，需要先改 AGENTS.md。
+- commit：见 git log。
 ## 2026-11-16  视频三顶部标题字号放大  [完成]
 - 做了什么：`scripts/demo-video-overview.ts` 的顶部功能名由 21px 放大到 34px（横幅内边距、圆角同步放大），重录视频三，成片约 21 秒。
 - 验收结果：真实走完整单重录，6 段片段均找到；抽 5 帧检查标题完整显示、未遮挡内容（最长标题“完成服务，输出报告”单行放得下）。只跑了录制，未跑单测/e2e（只改了录制脚本样式）。

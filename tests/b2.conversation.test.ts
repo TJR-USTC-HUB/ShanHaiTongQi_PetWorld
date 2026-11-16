@@ -187,7 +187,7 @@ describe("B2 conversation and explicit draft confirmation through domain ports",
   });
   it("declines an unsupported service without producing confirmable cards", async () => {
     const f = fixture(); const response = await f.service.respond(turn("明天帮我寄养，预算100元。"), "owner-1");
-    expect(response.unsupportedService).toBe(true); expect(response.text).toContain("暂不支持");
+    expect(response.unsupportedService).toBe(true); expect(response.text).toContain("上门"); expect(response.text).not.toContain("不支持");
     expect(response.cards).toEqual([]); expect(f.services.createdPets.size).toBe(0);
   });
   it("treats feeding a dog as an in-scope request: draft cards, pet-first follow-up and the missing items", async () => {
