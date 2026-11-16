@@ -89,6 +89,12 @@ describe("相册演示上传的来源记录（数据库）", () => {
     await expect(submitTaskEvidence({ taskId, actorId: sitterId, buffer: await image(), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: token.token, idempotencyKey: `${suffix}-denied`, source: "DEMO_UPLOAD" })).rejects.toThrow("仅演示模式");
     expect(await prisma.captureTokenV13.count({ where: { taskId, status: "ISSUED" } })).toBe(1);
   });
+  it("相册选图在任何模式下都允许，记为补充上传（不当作现场拍摄）", async () => {
+    process.env.DEMO_MODE = "false";
+    const token = await issueCaptureToken({ taskId, actorId: sitterId });
+    const album = await submitTaskEvidence({ taskId, actorId: sitterId, buffer: await image(), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: token.token, idempotencyKey: `${suffix}-album`, source: "ALBUM" });
+    expect(album.evidence.sourceState).toBe("SUPPLEMENTAL_UPLOAD");
+  });
   it("演示模式的相册上传记为补充上传；站内相机仍记为站内采集流程", async () => {
     process.env.DEMO_MODE = "true";
     const demoToken = await issueCaptureToken({ taskId, actorId: sitterId });

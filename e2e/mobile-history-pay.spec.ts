@@ -60,7 +60,7 @@ test("历史会话、只读任务进度、付款扣余额并归档、下一个�
     await expect(main).toContainText("任务线");
     await expect(main).toContainText("任务完成 0/");
     await expect(main).toContainText("等待服务方确认接单");
-    for (const label of ["提交任务记录", "打开站内相机", "从相册选图", "演示定位", "我出发了", "到达签到", "补证后重新核验", "提交离开定位"]) {
+    for (const label of ["提交任务记录", "打开水印相机", "从相册选图", "演示定位", "我出发了", "到达签到", "补证后重新核验", "提交离开定位"]) {
       await expect(main, `主人端不应出现“${label}”`).not.toContainText(label);
     }
     expect(await main.locator('input[type="file"]').count()).toBe(0);

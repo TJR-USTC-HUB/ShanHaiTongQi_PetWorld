@@ -90,7 +90,7 @@ test("任务详情：站内相机在弹窗内打开，关闭详情释放摄像�
   const f = await setup(page);
   await page.locator('[data-task-open="feed"]').click();
   const dialog = page.locator("#sitter-task-dialog");
-  await dialog.getByRole("button", { name: "打开站内相机" }).first().click();
+  await dialog.getByRole("button", { name: "打开水印相机" }).first().click();
   const video = dialog.locator("video");
   await expect(video).toBeVisible();
   await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).readyState)).toBeGreaterThan(1);

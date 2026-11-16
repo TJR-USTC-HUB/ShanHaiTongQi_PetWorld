@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
 import { prisma } from "@/server/db";
-import { assertTasksReadyForCheckout, checkInVisit, draftFulfillmentReport, issueCaptureToken, ownerConfirmTask, ownerDelegateTask, applyOwnerDelegation, ownerRejectTask, submitTaskData, submitTaskEvidence, withdrawEvidence } from "@/server/orders/fulfillment";
+import { assertTasksReadyForCheckout, checkInVisit, getLatestFulfillmentReport, draftFulfillmentReport, issueCaptureToken, ownerConfirmTask, ownerDelegateTask, applyOwnerDelegation, ownerRejectTask, submitTaskData, submitTaskEvidence, withdrawEvidence } from "@/server/orders/fulfillment";
 
 const suffix = `override-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 let ownerId = ""; let sitterId = ""; let orderId = ""; let visitId = ""; let taskId = "";
@@ -98,6 +98,11 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     await prisma.order.update({ where: { id: orderId }, data: { status: "SUBMITTED" } });
     await ownerRejectTask({ taskId: afterCheckout, ownerId, note: "没拍到猫" });
     expect(await prisma.issueV13.findFirst({ where: { taskId: afterCheckout, type: "OWNER_REJECTED" } })).toMatchObject({ status: "HUMAN_REVIEW" });
+    // 主人评判会作废旧报告草案；宠托师和主人再读报告时要能拿到按最新状态补生成的草案（以前读到“报告尚未生成”）
+    expect(await prisma.reportV13.count({ where: { orderId, status: "DRAFT" } })).toBe(0);
+    const forSitter = await getLatestFulfillmentReport(orderId, sitterId);
+    expect(forSitter).toMatchObject({ status: "DRAFT" });
+    expect((await getLatestFulfillmentReport(orderId, ownerId))?.id).toBe(forSitter?.id);
   });
 
   it("AI 自行判定：AI 还没核验完先等；核验后按结论处理（相符算通过，没通过按不通过退回）；没有提交内容不能交给 AI", async () => {

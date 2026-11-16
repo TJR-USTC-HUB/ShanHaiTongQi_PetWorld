@@ -172,7 +172,7 @@
     const amount = code.includes('FEED') || /\d+\s*(?:克|g)/i.test(task.instruction || '');
     const observation = code.includes('OBSERVE');
     const questions = questionsFor(task);
-    return `<div class="mt-2 space-y-2">${rolesFor(task).map(role => { const evidence = (task.evidences || []).filter(item => item.evidenceRole === role); return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2"><p class="text-sm font-bold">${esc(role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')} · 已接收 ${evidence.length} 张</p><button onclick="PetWorldSitter.openCamera('${esc(task.id)}','${role}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="pw-btn pw-btn-blue">${window.petWorldIcon('sitter', 'sitter-photo-upload', 16)} 打开站内相机</button>${task.status !== 'SUBMITTED' ? `<label class="pw-btn pw-btn-blue ml-2 cursor-pointer" data-testid="system-camera">拍照（系统相机/水印相机）<input type="file" accept="image/*" capture="environment" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.cameraFile('${esc(task.id)}','${role}',this)"></label>` : ''}${demoOn() && task.status !== 'SUBMITTED' ? `<label class="pw-btn pw-btn-blue ml-2 cursor-pointer">从相册选图（演示）<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.uploadFile('${esc(task.id)}','${role}',this)"></label>` : ''}<div class="flex flex-wrap">${evidence.map(item => `<div class="text-center">${V().thumb(item, esc, role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')}<button onclick="PetWorldSitter.withdrawEvidence('${esc(item.id)}','${esc(task.id)}')" ${state.busy ? 'disabled' : ''} class="pw-btn pw-btn-danger pw-btn-sm mt-1" data-testid="withdraw-evidence">撤销这张</button></div>`).join('')}</div></div>`; }).join('')}${amount ? `<label class="block text-sm">本次喂食量（克）<input id="sitter-amount-${esc(task.id)}" type="number" min="0.1" step="0.1" class="field mt-1" value="${esc(task.submission && task.submission.amountG || '')}"></label>` : ''}${walkPanel(task)}${questions.map(q => `<label class="block text-sm">${esc(q.prompt || '核验问题')}<input data-sitter-question="${esc(task.id)}" data-question-id="${esc(q.id || '')}" class="field mt-1" placeholder="按现场实际填写"></label>`).join('')}${observation ? `<label class="block text-sm">现场观察记录<textarea id="sitter-observation-${esc(task.id)}" class="field mt-1" rows="2">${esc(task.submission && task.submission.observation || '')}</textarea></label>` : ''}<button onclick="PetWorldSitter.submitTask('${esc(task.id)}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[15px] font-bold px-3 py-1.5 rounded-lg bg-[#5C87A8] text-white">${task.status === 'SUBMITTED' ? '已提交' : '提交任务记录'}</button>${(task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status)).map(issue => `<div class="text-sm text-[#8A5A17]">待处理：${esc(issue.reason)}<button onclick="PetWorldSitter.recheck('${esc(issue.id)}','${esc(task.id)}')" class="pw-btn pw-btn-primary pw-btn-sm ml-2">补证后重新核验</button></div>`).join('')}</div>`;
+    return `<div class="mt-2 space-y-2">${rolesFor(task).map(role => { const evidence = (task.evidences || []).filter(item => item.evidenceRole === role); return `<div class="border border-dashed border-[#8FBEDF]/60 rounded-xl p-2"><p class="text-sm font-bold">${esc(role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')} · 已接收 ${evidence.length} 张</p><button onclick="PetWorldSitter.openCamera('${esc(task.id)}','${role}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="pw-btn pw-btn-blue">${window.petWorldIcon('sitter', 'sitter-photo-upload', 16)} 打开水印相机</button>${task.status !== 'SUBMITTED' ? `<label class="pw-btn pw-btn-blue ml-2 cursor-pointer" data-testid="album-upload">从相册选图<input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" ${state.busy ? 'disabled' : ''} onchange="PetWorldSitter.uploadFile('${esc(task.id)}','${role}',this)"></label>` : ''}<div class="flex flex-wrap">${evidence.map(item => `<div class="text-center">${V().thumb(item, esc, role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片')}<button onclick="PetWorldSitter.withdrawEvidence('${esc(item.id)}','${esc(task.id)}')" ${state.busy ? 'disabled' : ''} class="pw-btn pw-btn-danger pw-btn-sm mt-1" data-testid="withdraw-evidence">撤销这张</button></div>`).join('')}</div></div>`; }).join('')}${amount ? `<label class="block text-sm">本次喂食量（克）<input id="sitter-amount-${esc(task.id)}" type="number" min="0.1" step="0.1" class="field mt-1" value="${esc(task.submission && task.submission.amountG || '')}"></label>` : ''}${walkPanel(task)}${questions.map(q => `<label class="block text-sm">${esc(q.prompt || '核验问题')}<input data-sitter-question="${esc(task.id)}" data-question-id="${esc(q.id || '')}" class="field mt-1" placeholder="按现场实际填写"></label>`).join('')}${observation ? `<label class="block text-sm">现场观察记录<textarea id="sitter-observation-${esc(task.id)}" class="field mt-1" rows="2">${esc(task.submission && task.submission.observation || '')}</textarea></label>` : ''}<button onclick="PetWorldSitter.submitTask('${esc(task.id)}')" ${state.busy || task.status === 'SUBMITTED' ? 'disabled' : ''} class="text-[15px] font-bold px-3 py-1.5 rounded-lg bg-[#5C87A8] text-white">${task.status === 'SUBMITTED' ? '已提交' : '提交任务记录'}</button>${(task.issues || []).filter(issue => !['RESOLVED', 'UNRESOLVED'].includes(issue.status)).map(issue => `<div class="text-sm text-[#8A5A17]">待处理：${esc(issue.reason)}<button onclick="PetWorldSitter.recheck('${esc(issue.id)}','${esc(task.id)}')" class="pw-btn pw-btn-primary pw-btn-sm ml-2">补证后重新核验</button></div>`).join('')}</div>`;
   }
   /** 任务线只放定高摘要；完整证据和填写操作在详情弹窗内。 */
   function taskCardHtml(order, task, index) {
@@ -474,6 +474,8 @@
       // 演示定位：只声明 demo，坐标由服务端取订单的服务位置填入（任何地区都能演示）
       const coords = demo ? { demo: true } : await location();
       await perform(async () => { await jsonPost(`/api/visits/${encodeURIComponent(visit.id)}/${phase}`, { ...coords, idempotencyKey: key() }); }, phase === 'check-out' ? '签退已提交，报告以服务端结果为准' : '定位已提交，请查看核验状态');
+      // 签退后直接把服务报告（含 AI 总结）显示出来，不用再去点“查看服务报告”
+      if (phase === 'check-out' && !state.error) await showReport();
     } catch (error) { state.error = error.message; rerender(); }
   }
   async function openCamera(taskId, role) {
@@ -499,19 +501,6 @@
     await uploadEvidence(camera.taskId, camera.role, blob, 'CAMERA', { capturedAt: shotAt, capturedAtSource: 'DEVICE_CLOCK' });
   }
   const roleName = role => role === 'BEFORE' ? '前图' : role === 'AFTER' ? '后图' : '单张照片';
-  /** 系统相机/水印相机拍照：读照片自带的拍摄时间（EXIF，其次文件时间），加时间水印后上传。 */
-  async function cameraFile(taskId, role, input) {
-    const file = input && input.files && input.files[0];
-    if (input) input.value = '';
-    if (!file) return;
-    if (!/^image\/(jpeg|png|webp|heic|heif)$/i.test(file.type) || file.size > 25 * 1024 * 1024) { state.error = '仅支持不超过 25MB 的 JPEG、PNG 或 WebP 照片。'; rerender(); return; }
-    try {
-      const shot = PetWorldPhoto.captureTimeOf(file, await file.arrayBuffer(), new Date());
-      if (!shot) { state.error = '这张照片没有可用的拍摄时间（或时间晚于现在）。请用系统相机或水印相机现场重拍，并确认手机时间准确。'; rerender(); return; }
-      const stamped = await PetWorldPhoto.stampPhoto(file, ['拍摄时间 ' + PetWorldPhoto.formatTime(shot.at) + (shot.source === 'EXIF' ? '（照片 EXIF）' : '（文件时间）'), '山海同栖 · ' + roleName(role) + ' · 系统相机']);
-      await uploadEvidence(taskId, role, stamped, 'SYSTEM_CAMERA', { capturedAt: shot.at, capturedAtSource: shot.source });
-    } catch (error) { state.error = error && error.message ? error.message : '照片处理失败，请重试。'; rerender(); }
-  }
   /** 上传一张证据：先领一次性采集凭据，再上传；服务端核验（含图片内容检查）后返回结果。 */
   async function uploadEvidence(taskId, role, blob, source, meta) {
     await cardAction(taskId, async () => {
@@ -534,7 +523,7 @@
     if (!file) return;
     if (!/^image\/(jpeg|png|webp)$/.test(file.type) || file.size > 10 * 1024 * 1024) { state.error = '仅支持不超过 10MB 的 JPEG、PNG 或 WebP 图片。'; rerender(); return; }
     const shot = PetWorldPhoto.captureTimeOf(file, await file.arrayBuffer(), new Date());
-    await uploadEvidence(taskId, role, file, 'DEMO_UPLOAD', shot ? { capturedAt: shot.at, capturedAtSource: shot.source } : undefined);
+    await uploadEvidence(taskId, role, file, 'ALBUM', shot ? { capturedAt: shot.at, capturedAtSource: shot.source } : undefined);
   }
   async function submitTask(taskId) {
     const task = taskRows(state.order).find(item => item.id === taskId);
@@ -588,7 +577,6 @@
     back() { state.view = 'list'; state.order = null; state.selectedId = ''; rerender(); },
     uploadFile(taskId, role, input) { void uploadFile(taskId, role, input); },
     renderReadonlyLine(order) { return readonlyLine(order); },
-    cameraFile(taskId, role, input) { void cameraFile(taskId, role, input); },
     openLine() { appState.currentPage = 'line'; rerender(); },
     submitApplication, uploadReport, getOrigin, useDemoOrigin, updateAcceptButton, acceptOrder, locationAction,
     openCamera, closeCamera, snapCamera, submitTask, recheck, withdrawEvidence, showReport, walkStart, walkStop, walkDemo,

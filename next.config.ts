@@ -9,7 +9,8 @@ function localNetworkOrigins(): string[] {
 
 const nextConfig: NextConfig = {
   typedRoutes: false,
-  distDir: process.env.PETWORLD_E2E === "true" ? ".next-e2e" : ".next",
+  // NEXT_DIST_DIR：换版时先把新版构建到另一个目录、验证通过后再切换，正在运行的服务不受影响
+  distDir: process.env.NEXT_DIST_DIR ?? (process.env.PETWORLD_E2E === "true" ? ".next-e2e" : ".next"),
   // cpolar / ngrok 等内网穿透域名也要允许，否则开发服务会拦住 /_next/* 脚本，页面不能交互（封面上滑进不了登录）。
   // 通配符一个 * 只匹配一级，cpolar 的地址是 xxxx.r10.cpolar.top（两级），所以写 1~3 级（只影响 next dev）
   allowedDevOrigins: [...localNetworkOrigins(), ...["cpolar.top", "cpolar.cn", "cpolar.io", "ngrok-free.app", "ngrok.app"].flatMap((domain) => [`*.${domain}`, `*.*.${domain}`, `*.*.*.${domain}`])],

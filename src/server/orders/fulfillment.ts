@@ -123,7 +123,8 @@ export function demoUploadEnabled(env: Record<string, string | undefined> = proc
 
 export async function submitTaskEvidence(input: { taskId: string; actorId: string; buffer: Buffer; mimeType: string; captureToken?: string; evidenceRole: "BEFORE" | "AFTER" | "SINGLE"; idempotencyKey: string;
   /** CAMERA：站内相机（默认）。SYSTEM_CAMERA：系统相机/水印相机拍摄（浏览器无法证明确为现场实拍）。DEMO_UPLOAD：演示模式下从相册选图，来源如实记为补充上传。 */
-  source?: "CAMERA" | "SYSTEM_CAMERA" | "DEMO_UPLOAD";
+  /** ALBUM：宠托师从手机相册选图（任何模式都允许，记为“补充上传”，不当作现场拍摄）。 */
+  source?: "CAMERA" | "SYSTEM_CAMERA" | "DEMO_UPLOAD" | "ALBUM";
   /** 拍摄时间（ISO）及来源：设备时钟 / 照片 EXIF / 文件修改时间。与服务器接收时间分开保存。 */
   capturedAt?: string; capturedAtSource?: CapturedAtSource;
   /** 先把照片存下来并让主人马上看到，AI 核验由调用方稍后另行触发（真实模型时用，核验要几秒到几十秒） */
@@ -150,7 +151,7 @@ export async function submitTaskEvidence(input: { taskId: string; actorId: strin
   let files: Awaited<ReturnType<typeof evidenceFiles>>;
   try { files = await evidenceFiles({ buffer: input.buffer, taskId: task.id, orderId: task.orderId, role: input.evidenceRole, capturedAt }); }
   catch { throw new OrderError("CONFLICT", "无法读取图片，请重新使用站内相机采集"); }
-  const evidence = await recordEvidence({ orderId: task.orderId, visitId: task.visitId, taskId: task.id, uploaderId: input.actorId, captureTokenId, idempotencyKey: input.idempotencyKey, sourceState: input.source === "DEMO_UPLOAD" ? "SUPPLEMENTAL_UPLOAD" : input.source === "SYSTEM_CAMERA" ? "SYSTEM_CAMERA" : captureTokenId ? "CAPTURE_FLOW_BOUND" : "SOURCE_UNVERIFIED", ...(capturedAt ? { capturedAt, capturedAtSource: input.capturedAtSource ?? "DEVICE_CLOCK" } : {}), evidenceRole: input.evidenceRole, sha256: files.hash, originalObjectKey: files.originalObjectKey, previewObjectKey: files.previewObjectKey, byteLength: files.byteLength }, db);
+  const evidence = await recordEvidence({ orderId: task.orderId, visitId: task.visitId, taskId: task.id, uploaderId: input.actorId, captureTokenId, idempotencyKey: input.idempotencyKey, sourceState: input.source === "DEMO_UPLOAD" || input.source === "ALBUM" ? "SUPPLEMENTAL_UPLOAD" : input.source === "SYSTEM_CAMERA" ? "SYSTEM_CAMERA" : captureTokenId ? "CAPTURE_FLOW_BOUND" : "SOURCE_UNVERIFIED", ...(capturedAt ? { capturedAt, capturedAtSource: input.capturedAtSource ?? "DEVICE_CLOCK" } : {}), evidenceRole: input.evidenceRole, sha256: files.hash, originalObjectKey: files.originalObjectKey, previewObjectKey: files.previewObjectKey, byteLength: files.byteLength }, db);
   if (captureTokenId) await db.captureTokenV13.update({ where: { id: captureTokenId }, data: { consumedUploadId: evidence.id } });
   await appendOrderEvent({ orderId: task.orderId, actorId: input.actorId, eventType: "EVIDENCE_SUBMITTED", payload: { taskId: task.id, evidenceId: evidence.id, role: input.evidenceRole }, idempotencyKey: `evidence-event:${evidence.id}` }, db);
   // 延后核验时 verification 为 null（照片先发给主人，核验结果稍后出现）；类型上仍按已核验处理，调用方在延后模式下不读取它
@@ -645,9 +646,24 @@ export async function acceptFulfillmentReport(reportId: string, ownerId: string,
   return accepted;
 }
 
+/**
+ * 服务已签退、等主人验收时，报告草案必须存在：主人通过/不通过某项任务、宠托师撤销照片等操作会作废旧草案
+ * （“按最新状态重新生成”），但以前没有人去重新生成，结果宠托师和主人都读到“报告尚未生成”。
+ * 读取报告时发现缺了就按最新状态补生成；生成失败不影响读取。
+ */
+export async function ensureReportDraft(orderId: string, actorId: string, db: Db = defaultPrisma): Promise<void> {
+  try {
+    const order = await db.order.findUnique({ where: { id: orderId }, select: { status: true } });
+    if (!order || !["SUBMITTED", "ACCEPTANCE_PENDING"].includes(order.status)) return;
+    const existing = await db.reportV13.count({ where: { orderId, status: { in: ["DRAFT", "ACCEPTED"] } } });
+    if (!existing) await draftFulfillmentReport(orderId, actorId, db);
+  } catch { /* 读取报告不因补生成失败而失败 */ }
+}
+
 export async function getLatestFulfillmentReport(orderId: string, actorId: string, db: Db = defaultPrisma) {
   const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
   if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
+  await ensureReportDraft(orderId, actorId, db);
   const accepted = await db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } });
   return accepted ?? db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } });
 }
@@ -658,6 +674,7 @@ export async function getLatestFulfillmentReport(orderId: string, actorId: strin
 export async function getFulfillmentReportDetails(orderId: string, actorId: string, db: Db = defaultPrisma) {
   const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
   if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
+  await ensureReportDraft(orderId, actorId, db);
   const [latestReport, acceptedReport, tasks, billing] = await Promise.all([
     db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } }),
     db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
