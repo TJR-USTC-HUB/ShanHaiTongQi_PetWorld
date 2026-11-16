@@ -28,7 +28,7 @@ async function title(page: Page, text: string) {
     let el = document.getElementById("demo-title");
     if (!el) {
       el = document.createElement("div"); el.id = "demo-title";
-      el.style.cssText = "position:fixed;left:10px;right:10px;top:8px;z-index:99998;background:rgba(40,28,20,.93);color:#fff;padding:9px 12px;border-radius:14px;text-align:center;pointer-events:none;font:800 21px/1.2 system-ui;letter-spacing:1px";
+      el.style.cssText = "position:fixed;left:10px;right:10px;top:8px;z-index:99998;background:rgba(40,28,20,.93);color:#fff;padding:11px 12px;border-radius:16px;text-align:center;pointer-events:none;font:800 34px/1.2 system-ui;letter-spacing:2px";
       document.body.appendChild(el);
     }
     el.textContent = text;
