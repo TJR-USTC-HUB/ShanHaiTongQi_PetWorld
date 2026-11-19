@@ -10,6 +10,7 @@ import { askablePetFields, petDraftLabel, quickRepliesForState } from "./questio
 import { detectSpeciesMention, extractConversation } from "@/server/ai/conversation-extractor";
 import { generateConversationReply } from "@/server/ai/conversation-reply";
 import { assessRequestSafety, dangerTaboos, safetyText } from "@/server/ai/request-safety";
+import { recordKnowledgeFeedback } from "@/server/knowledge/store";
 import { healthText, planHealthRequest } from "@/server/ai/health-plan";
 import type { LlmAdapter } from "@/server/ai/llm";
 import type { AgentExecutionStore } from "./execution-store";
@@ -181,6 +182,8 @@ export function createConversationService(options: {
         drafts.push(draft); changed.push(draft);
       }
       const safety = result.unsupportedService ? undefined : await safetyPromise;
+      // 知识库闭环：真实模型的回答留给兽医审核，知识缺口和漏报记成待处理信号（后台进行，不阻塞回复）
+      if (safety?.mode === "real" || health?.mode === "real") void recordKnowledgeFeedback({ message: input.message, species: knownSpecies, safety, health }).catch(() => undefined);
       // 危险的食物/毒物写进宠物的“禁忌”，后面的照护方案会绕开它（只改待确认的草稿，已确认的档案不动）
       if (safety) {
         // “喂我的鹦鹉牛油果”里的食物不是宠物的名字：被提醒的食物词从待确认草稿的名字里拿掉（名字本来就不是必填）

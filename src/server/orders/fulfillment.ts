@@ -489,7 +489,7 @@ export async function ownerRejectTask(input: { taskId: string; ownerId: string; 
   const note = input.note?.trim().slice(0, 200) || undefined;
   const inProgress = task.order.status === "IN_PROGRESS";
   const reason = `${input.by === "AI" ? "按主人的选择，AI 判定未通过" : "主人未通过"}${note ? `：${note}` : ""}${inProgress ? "。请重新拍摄或补充后再提交" : "。已转平台人工处理"}`;
-  return db.$transaction(async (tx) => {
+  const result = await db.$transaction(async (tx) => {
     const updated = await tx.taskV13.update({ where: { id: task.id }, data: inProgress ? { fulfillmentState: "INSUFFICIENT", status: "PENDING", submittedAt: null } : { fulfillmentState: "INSUFFICIENT" } });
     await tx.issueV13.updateMany({ where: { taskId: task.id, type: "OWNER_REJECTED", status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { superseded: true } } });
     await tx.issueV13.create({ data: { orderId: task.orderId, taskId: task.id, type: "OWNER_REJECTED", severity: "HIGH", reason, status: inProgress ? "WAITING_RESUBMISSION" : "HUMAN_REVIEW", assignedTo: inProgress ? "SITTER" : "ADMIN" } });
@@ -497,6 +497,14 @@ export async function ownerRejectTask(input: { taskId: string; ownerId: string; 
     await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_REJECTED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, orderStatus: task.order.status, by: input.by ?? "OWNER", ...(note ? { note } : {}) }, idempotencyKey: `owner-reject:${task.id}:${Date.now()}` }, tx);
     return updated;
   });
+  // 知识库闭环：主人写了不通过的理由，记成待处理信号（兽医可据此起草“照片核验判据”卡片）；失败不影响评判本身
+  if (note && input.by !== "AI") {
+    try {
+      const { recordKnowledgeSignal } = await import("@/server/knowledge/store");
+      await recordKnowledgeSignal({ type: "OWNER_REJECT", text: `「${task.title}」主人未通过：${note}`, detail: { taskTitle: task.title, note }, orderId: task.orderId, taskId: task.id, dedupeKey: `owner-reject:${task.id}:${note}` }, db);
+    } catch { /* 信号只是辅助，记录失败不影响主流程 */ }
+  }
+  return result;
 }
 
 /**

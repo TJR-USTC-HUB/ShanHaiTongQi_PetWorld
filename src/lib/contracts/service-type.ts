@@ -36,7 +36,7 @@ export function detectServiceType(text: string): "PET_GROOMING" | "DOG_WALKING" 
 }
 
 /** 物种不设白名单：任何宠物都可以建档和下单；已知类别用专门模板，其余走通用模板。 */
-export type SpeciesKind = "cat" | "dog" | "bird" | "fish" | "small" | "other";
+export type SpeciesKind = "cat" | "dog" | "bird" | "fish" | "small" | "reptile" | "other";
 /**
  * canonical：归一化后的名字。鸟和鱼只把笼统说法（鸟、小鸟、鱼、热带鱼）合并，具体品种（鹦鹉、玄凤、斗鱼、金鱼）原样保留，
  * 这样“叫鹦鹉的斗鱼”的种类记为斗鱼；服务方声明“鸟/鱼”仍覆盖所有鸟/鱼（见 providerCoversSpecies）。
@@ -50,6 +50,8 @@ const speciesRules: Array<{ canonical: string; kind: SpeciesKind; pattern: RegEx
   { canonical: "仓鼠", kind: "small", pattern: /仓鼠/ },
   { canonical: "豚鼠", kind: "small", pattern: /豚鼠|荷兰猪/ },
   { canonical: "龙猫", kind: "small", pattern: /龙猫/ },
+  // 爬宠与两栖：具体品种（乌龟、守宫、角蛙）原样保留，笼统说法归为“爬宠”
+  { canonical: "爬宠", kind: "reptile", pattern: /乌龟|草龟|巴西龟|陆龟|水龟|^龟$|蜥|守宫|^蛇$|玉米蛇|球蟒|蟒|鬃狮|变色龙|角蛙|蛙|爬宠|爬行动物/, generic: /^(?:爬宠|爬行动物|爬虫)$/ },
   { canonical: "浣熊", kind: "other", pattern: /浣熊/ },
 ];
 export type PetSpecies = string;
@@ -77,8 +79,8 @@ export function providerCoversSpecies(providerSpecies: readonly string[], petSpe
   return providerSpecies.some((item) => {
     const own = normalizeSpecies(item);
     if (own === target) return true;
-    // 鸟、鱼：笼统的一方（鸟/鱼）与同类的任何品种互相覆盖
-    if ((kind === "bird" || kind === "fish") && speciesKind(item) === kind) return own === "鸟" || own === "鱼" || target === "鸟" || target === "鱼";
+    // 鸟、鱼、爬宠：笼统的一方（鸟/鱼/爬宠）与同类的任何品种互相覆盖
+    if ((kind === "bird" || kind === "fish" || kind === "reptile") && speciesKind(item) === kind) return [own, target].some((name) => name === "鸟" || name === "鱼" || name === "爬宠");
     return false;
   });
 }

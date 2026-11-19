@@ -24,3 +24,7 @@ public/demo-ca.crt
 experiments/phone-entry-qr-http.png
 experiments/phone-entry-qr-https.png
 .next-live/
+
+# 训练数据导出结果（含兽医审核内容，只在服务器上生成，不提交）
+training/data/
+training/output/

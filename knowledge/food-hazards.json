@@ -1,0 +1,1084 @@
+[
+ {
+  "id": "A-chocolate",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "巧克力",
+   "可可",
+   "黑巧"
+  ],
+  "item": "巧克力",
+  "level": "danger",
+  "reason": "含可可碱，狗、猫、鸟、兔等宠物吃了会中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物巧克力中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/chocolate-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-grape-raisin",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "葡萄",
+   "提子"
+  ],
+  "item": "葡萄和葡萄干",
+  "level": "danger",
+  "reason": "可能损伤肾脏",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：犬葡萄与葡萄干中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/grape-raisin-and-tamarind-vitis-spp-tamarindus-spp-toxicosis-in-dogs",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-allium",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat",
+   "small",
+   "bird"
+  ],
+  "entities": [
+   "洋葱",
+   "大蒜",
+   "韭菜",
+   "大葱",
+   "葱花",
+   "蒜蓉"
+  ],
+  "item": "洋葱、大蒜、韭菜",
+  "level": "danger",
+  "reason": "会破坏红细胞，造成贫血",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物葱蒜类中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/garlic-and-onion-allium-spp-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-xylitol",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "木糖醇",
+   "无糖口香糖"
+  ],
+  "item": "木糖醇",
+  "level": "danger",
+  "reason": "会让血糖骤降、伤肝",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：犬木糖醇中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/xylitol-toxicosis-in-dogs",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "美国 FDA：木糖醇对狗很危险",
+    "url": "https://www.fda.gov/consumers/consumer-updates/paws-xylitol-its-dangerous-dogs",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-alcohol",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "酒",
+   "醪糟"
+  ],
+  "item": "酒",
+  "level": "danger",
+  "reason": "酒精对宠物有毒，少量也可能中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物酒精中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/toxicoses-from-household-hazards/toxicoses-from-alcohols-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-caffeine",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "咖啡",
+   "浓茶",
+   "可乐",
+   "茶叶",
+   "能量饮料",
+   "奶茶"
+  ],
+  "item": "咖啡、浓茶、可乐",
+  "level": "danger",
+  "reason": "含咖啡因，宠物吃了可能心跳过快、中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-avocado-bird-small",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "bird",
+   "small"
+  ],
+  "entities": [
+   "牛油果",
+   "鳄梨"
+  ],
+  "item": "牛油果",
+  "level": "danger",
+  "reason": "含鳄梨毒素，鸟类和兔鼠等小型宠物吃了可能中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物牛油果中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/avocado-persea-spp-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-avocado-dog-cat",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "牛油果",
+   "鳄梨"
+  ],
+  "item": "牛油果",
+  "level": "caution",
+  "reason": "果核容易卡住消化道，果肉油脂高易引起肠胃不适",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物牛油果中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/avocado-persea-spp-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-salty-snacks",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "干脆面",
+   "方便面",
+   "薯片",
+   "辣条",
+   "火腿肠",
+   "泡面"
+  ],
+  "item": "人吃的重口味零食",
+  "level": "caution",
+  "reason": "盐、油和调味料太重，会伤肠胃和肾",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物盐中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/salt-toxicosis/salt-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-salted-food",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "咸菜",
+   "腌肉",
+   "咸鱼",
+   "腊肉",
+   "卤味",
+   "酱菜",
+   "咸鸭蛋"
+  ],
+  "item": "腌制和卤制食物",
+  "level": "caution",
+  "reason": "盐太多，可能引起口渴、呕吐，严重时盐中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物盐中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/salt-toxicosis/salt-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-cooked-bones",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "熟骨头",
+   "鸡骨",
+   "鱼刺",
+   "排骨",
+   "鸭骨"
+  ],
+  "item": "熟骨头、鱼刺",
+  "level": "caution",
+  "reason": "容易划伤或卡住消化道",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-human-meds",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "布洛芬",
+   "对乙酰氨基酚",
+   "感冒药",
+   "退烧药",
+   "阿司匹林",
+   "扑热息痛",
+   "安眠药",
+   "止痛药",
+   "萘普生",
+   "感冒灵"
+  ],
+  "item": "人用药",
+  "level": "danger",
+  "reason": "人用药对宠物可能致命，不能自行喂",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：人用止痛药引起的动物中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/toxicoses-from-human-analgesics/toxicoses-from-human-analgesics-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：人用感冒与抗过敏药引起的动物中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/toxicoses-from-human-cold-and-allergy-medications/toxicoses-in-animals-from-human-cold-and-allergy-medications",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-human-supplements",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "人吃的维生素",
+   "复合维生素",
+   "钙片",
+   "铁剂",
+   "补铁片",
+   "维生素D"
+  ],
+  "item": "人吃的维生素和补充剂",
+  "level": "caution",
+  "reason": "按人的用量做的，宠物吃了可能过量中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：人用维生素与补充剂引起的动物中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/toxicoses-from-human-vitamins-minerals-and-dietary-supplements/toxicoses-in-animals-from-human-multivitamins-and-supplements",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-macadamia",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog"
+  ],
+  "entities": [
+   "夏威夷果",
+   "澳洲坚果"
+  ],
+  "item": "夏威夷果",
+  "level": "danger",
+  "reason": "狗吃了可能出现无力、发抖、发热",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：犬夏威夷果中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/macadamia-nut-toxicosis-in-dogs",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-nuts",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "杏仁",
+   "开心果",
+   "核桃",
+   "腰果",
+   "碧根果"
+  ],
+  "item": "坚果",
+  "level": "caution",
+  "reason": "油脂高、难消化，发霉的坚果还可能有毒素",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-raw-dough",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "生面团",
+   "发面",
+   "酵母面团",
+   "生酵母"
+  ],
+  "item": "生面团",
+  "level": "danger",
+  "reason": "会在胃里膨胀，发酵还会产生酒精",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物生面团中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/food-hazards/bread-dough-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-lily",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "cat"
+  ],
+  "entities": [
+   "百合",
+   "萱草",
+   "黄花菜"
+  ],
+  "item": "百合",
+  "level": "danger",
+  "reason": "猫吃了百合任何部分（包括花粉）都可能急性肾损伤",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "美国 FDA：百合与猫",
+    "url": "https://www.fda.gov/animal-veterinary/animal-health-literacy/lovely-lilies-and-curious-cats-dangerous-combination",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：对动物有毒的室内与观赏植物",
+    "url": "https://www.merckvetmanual.com/toxicology/poisonous-plants/houseplants-and-ornamentals-toxic-to-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-milk",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "牛奶"
+  ],
+  "item": "牛奶",
+  "level": "caution",
+  "reason": "很多成年猫狗乳糖不耐受，喝了容易拉肚子",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：不要喂宠物的人类食物",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/people-foods-avoid-feeding-your-pets",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-fruit-pits",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "苹果核",
+   "苹果籽",
+   "桃核",
+   "杏核",
+   "樱桃核",
+   "李子核",
+   "果核"
+  ],
+  "item": "果核和果籽",
+  "level": "caution",
+  "reason": "果核和籽含氰苷，大的果核还容易卡住",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-sprouted-potato",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "发芽土豆",
+   "发芽的土豆",
+   "青土豆",
+   "土豆芽",
+   "发青的土豆"
+  ],
+  "item": "发芽或发青的土豆",
+  "level": "danger",
+  "reason": "含龙葵素，宠物吃了可能中毒",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-herbivore-starch",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "small"
+  ],
+  "entities": [
+   "面包",
+   "饼干",
+   "米饭",
+   "馒头"
+  ],
+  "item": "面包、米饭等淀粉类",
+  "level": "caution",
+  "reason": "兔子、豚鼠等靠粗纤维消化，淀粉多容易胀气腹泻",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-fish-staple-food",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "fish"
+  ],
+  "entities": [
+   "面包",
+   "馒头",
+   "米饭",
+   "饼干"
+  ],
+  "item": "人吃的面食米饭",
+  "level": "caution",
+  "reason": "会污染水质，鱼也难消化",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-sweets",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "糖果",
+   "蛋糕",
+   "冰淇淋",
+   "奶油",
+   "甜点",
+   "月饼"
+  ],
+  "item": "甜食",
+  "level": "caution",
+  "reason": "糖和油脂多，伤肠胃，长期容易肥胖",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-spicy",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "辣椒",
+   "花椒",
+   "胡椒",
+   "麻辣",
+   "火锅"
+  ],
+  "item": "辛辣调料",
+  "level": "caution",
+  "reason": "辛辣调料刺激口腔和肠胃",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-fatty-food",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "dog",
+   "cat"
+  ],
+  "entities": [
+   "肥肉",
+   "油炸",
+   "炸鸡",
+   "五花肉",
+   "鸡皮",
+   "烤串"
+  ],
+  "item": "肥肉和油炸食物",
+  "level": "caution",
+  "reason": "油脂太多，可能引起呕吐腹泻，甚至胰腺炎",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-moldy-food",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "发霉",
+   "霉变",
+   "变质",
+   "馊了"
+  ],
+  "item": "发霉变质的食物",
+  "level": "danger",
+  "reason": "霉菌毒素可能引起发抖、抽搐等中毒反应",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：犬震颤性霉菌毒素中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/mycotoxicoses/tremorgenic-neuromycotoxicosis-in-dogs",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-wild-mushroom",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "野蘑菇",
+   "野生蘑菇",
+   "毒蘑菇",
+   "野生菌"
+  ],
+  "item": "野生蘑菇",
+  "level": "danger",
+  "reason": "野生蘑菇难以分辨，有毒品种可能致命",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：有毒蘑菇概述",
+    "url": "https://www.merckvetmanual.com/toxicology/poisonous-mushrooms/overview-of-mushrooms-toxic-to-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-houseplants",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "cat",
+   "dog",
+   "small",
+   "bird"
+  ],
+  "entities": [
+   "绿萝",
+   "龟背竹",
+   "滴水观音",
+   "万年青",
+   "海芋"
+  ],
+  "item": "绿萝、龟背竹等观叶植物",
+  "level": "caution",
+  "reason": "含草酸钙结晶，啃咬会刺激口腔、流口水",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：对动物有毒的室内与观赏植物",
+    "url": "https://www.merckvetmanual.com/toxicology/poisonous-plants/houseplants-and-ornamentals-toxic-to-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-tobacco",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "烟头",
+   "香烟",
+   "烟草",
+   "烟油",
+   "电子烟"
+  ],
+  "item": "烟草",
+  "level": "danger",
+  "reason": "尼古丁对宠物毒性很强，少量也可能中毒",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-essential-oils",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "cat",
+   "bird"
+  ],
+  "entities": [
+   "精油",
+   "茶树油",
+   "薄荷油",
+   "香薰"
+  ],
+  "item": "精油",
+  "level": "danger",
+  "reason": "猫和鸟对精油成分很敏感，舔到或吸入可能中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物精油中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/toxicoses-from-household-hazards/toxicoses-from-essential-oils-in-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-mothballs",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "樟脑丸",
+   "卫生球",
+   "臭丸"
+  ],
+  "item": "樟脑丸",
+  "level": "danger",
+  "reason": "含萘或对二氯苯，误食会中毒",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物樟脑丸中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/toxicoses-from-household-hazards/toxicosis-from-mothballs-in-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-antifreeze",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "防冻液"
+  ],
+  "item": "防冻液",
+  "level": "danger",
+  "reason": "含乙二醇，味甜，少量就可能致命",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：动物乙二醇中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/ethylene-glycol-toxicosis/ethylene-glycol-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-permethrin-cat",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "cat"
+  ],
+  "entities": [
+   "狗用驱虫药",
+   "狗的驱虫药",
+   "犬用驱虫",
+   "氯菊酯"
+  ],
+  "item": "狗用驱虫药",
+  "level": "danger",
+  "reason": "狗用的含氯菊酯类驱虫药，猫用了可能中毒",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-firefly-reptile",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "reptile"
+  ],
+  "entities": [
+   "萤火虫"
+  ],
+  "item": "萤火虫",
+  "level": "danger",
+  "reason": "萤火虫含毒素，蜥蜴等爬宠吃了可能致命",
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-rodenticide",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "老鼠药",
+   "灭鼠药",
+   "鼠药",
+   "毒鼠",
+   "杀鼠"
+  ],
+  "item": "灭鼠药",
+  "level": "danger",
+  "reason": "灭鼠药会让宠物出血或中毒，很可能致命",
+  "poison": true,
+  "lead": "老鼠药是用来灭鼠的毒药，不是给老鼠治病的药",
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：灭鼠药中毒概述",
+    "url": "https://www.merckvetmanual.com/toxicology/rodenticide-poisoning/overview-of-rodenticide-poisoning-in-animals",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-insecticide",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "蟑螂药",
+   "杀虫剂",
+   "农药",
+   "除草剂",
+   "敌敌畏",
+   "灭蚊药"
+  ],
+  "item": "杀虫除草类药剂",
+  "level": "danger",
+  "reason": "杀虫除草类药剂对宠物毒性很强",
+  "poison": true,
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：杀虫剂中毒概述",
+    "url": "https://www.merckvetmanual.com/toxicology/insecticide-and-acaricide-organic-toxicity/overview-of-insecticide-and-acaricide-organic-toxicosis-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：有毒的家用产品",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/poisonous-household-products",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "A-cleaners",
+  "library": "A",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "消毒液",
+   "洁厕",
+   "84消毒",
+   "漂白水",
+   "洗洁精",
+   "洗衣液",
+   "洗衣凝珠"
+  ],
+  "item": "清洁消毒用品",
+  "level": "danger",
+  "reason": "有腐蚀性，误食会灼伤口腔和消化道",
+  "poison": true,
+  "sources": [
+   {
+    "tier": "REFERENCE",
+    "title": "Merck 兽医手册：家用清洁剂与个人护理品引起的动物中毒",
+    "url": "https://www.merckvetmanual.com/toxicology/toxicoses-from-household-hazards/toxicoses-from-household-cleaners-and-personal-care-products-in-animals",
+    "accessed": "2026-11-19"
+   },
+   {
+    "tier": "REFERENCE",
+    "title": "ASPCA 动物中毒控制中心：有毒的家用产品",
+    "url": "https://www.aspca.org/pet-care/aspca-poison-control/poisonous-household-products",
+    "accessed": "2026-11-19"
+   }
+  ],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ }
+]

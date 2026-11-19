@@ -87,6 +87,8 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     expect(rejected).toMatchObject({ status: "PENDING", fulfillmentState: "INSUFFICIENT", submittedAt: null });
     expect(await prisma.issueV13.findFirst({ where: { taskId: rejectLive, type: "OWNER_REJECTED" } })).toMatchObject({ status: "WAITING_RESUBMISSION", reason: expect.stringContaining("照片是空碗") });
     expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "OWNER_REJECTED_TASK" } })).toBe(1);
+    // 主人写的理由记成知识库的待处理信号（兽医可据此起草照片核验判据）
+    expect(await prisma.knowledgeSignal.findFirst({ where: { taskId: rejectLive, type: "OWNER_REJECT" } })).toMatchObject({ status: "NEW", text: expect.stringContaining("照片是空碗") });
     // 通过后的任务不再挡签退；退回重做的任务还挡着
     await prisma.taskV13.updateMany({ where: { visitId, id: { notIn: [confirmFirst, rejectLive] } }, data: { submittedAt: new Date(Date.now() - 60_000), status: "SUBMITTED" } });
     await expect(assertTasksReadyForCheckout(visitId, new Date())).rejects.toThrow("签退前必须提交所有履约任务");

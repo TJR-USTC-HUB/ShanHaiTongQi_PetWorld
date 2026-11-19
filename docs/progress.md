@@ -1,3 +1,13 @@
+## 2026-11-19 13:30  RAG 知识库第一阶段 + 兽医审核台 + 训练数据导出（只写代码，不在本机运行服务和训练）  [完成]
+- 做了什么：（1）知识卡片契约 `src/lib/contracts/knowledge.ts`（字段、禁用字眼、出处、检索词冲突自检），种子卡片 `knowledge/food-hazards.json` 37 张（27 张有出处，全部待兽医审核）和歧义词典；（2）检索 `src/server/ai/knowledge.ts`（物种 + 检索词，数据库版本覆盖种子）；（3）`request-safety.ts` 的规则层改为由卡片生成（原来写死的禁忌表、毒物表、小浣熊歧义规则都移进卡片），卡片作为参考交给模型、模型填 cardId，记录知识缺口和漏报；顺手修了“给猫喂狗用驱虫药”提醒里称呼成狗、“让鹦鹉喝啤酒”识别不到的问题；（4）物种类别新增爬宠 `reptile`（龟、蜥蜴、蛇、两栖），照护协议加爬宠模板；（5）数据表 `KnowledgeCard`、`KnowledgeReview`、`KnowledgeSignal`、`AnswerReview` 和兽医审核台 `/admin/knowledge`（审核员账号：卡片通过、改写、下线、新写；信号起草、忽略；回答通过、改写、丢弃；全部留审核记录和后台日志）；（6）闭环：主人不通过的理由、模型报出但没有卡片的风险、模型漏报 → 待处理信号，模型起草卡片草稿；真实模型的安全提醒和观察规划进入回答审核；（7）训练数据导出 `pnpm training:export`（SFT、DPO 的 ChatML 格式和 LLaMA-Factory 格式）和 `training/` 远程训练模板与说明；（8）评测 `pnpm eval:knowledge`（危险 35 题、注意 12 题、正常 25 题、追问 2 题，覆盖鸟、鱼、兔鼠、爬宠）。
+- 验收结果：`pnpm lint` 0 错误（4 条旧文件警告）；`pnpm typecheck` 通过；`pnpm test` 72 文件 / 483 通过（含新增 `tests/knowledge.test.ts` 12 条、`tests/knowledge-store.test.ts` 6 条，`owner-override-withdraw` 增加信号断言；新迁移已应用到隔离测试库）；`pnpm knowledge:lint` 通过；`pnpm eval:knowledge`（只用规则层）危险召回 35/35、注意召回 12/12、正常误报 0/25、追问 2/2。**没有跑 e2e、没有启动服务、没有打开后台页面**（按用户要求不在本机运行），审核台界面和 390px 布局没有实际查看；真实模型评测（model、kb 两种模式）没有跑。
+- 改动：见上；数据库迁移 `20261119120000_knowledge_base`（只新增表，不改旧表）。
+- 契约变更：新增 `src/lib/contracts/knowledge.ts`；`SpeciesKind` 新增 `reptile`；`SafetyNotice` 新增可选 `cardId`，`SafetyAssessment` 新增 `cardIds`、`uncovered`、`missedByModel`；新增后台接口 `GET/POST /api/admin/knowledge/cards`、`POST /api/admin/knowledge/cards/:id`、`GET /api/admin/knowledge/signals`、`POST /api/admin/knowledge/signals/:id`、`GET /api/admin/knowledge/answers`、`POST /api/admin/knowledge/answers/:id`（审核员、超级管理员）。
+- fake / 真实模型：单测用 fake 和注入的模型返回；真实模型下参考资料的效果、起草卡片的质量没有实测。
+- 遗留问题：种子卡片还没有兽医审核，10 张没有出处；Merck 链接取自它的目录页（访问频繁时返回 403），内容是否支持结论待兽医核对；B、C、D 库，语义检索，回复里显示“依据”，远程部署脚本还没做；百炼 DPO 的字段名需按官方文档核对。
+- 需要甲处理 / 需要乙处理：无。
+- 需要决定：兽医审核人；回复里是否显示“依据”；远程服务器的 SSH 与部署方式。
+- commit：见 git log。
 ## 2026-11-16 12:24  RAG 知识库整理方案（宠物喂养与照护安全）  [完成]
 - 做了什么：写方案文档 `docs/research/2026-11-16-RAG知识库整理方案.md`：边界（不做泛养宠问答、不诊断、不给药物剂量）；五类知识（A 饮食禁忌与毒物、B 物种照护要点、C 症状观察与就医信号、D 照片核验判据、E 平台与主人规则）加别名歧义词典；来源分级与授权（兽医审核为一级，NRC/AAFCO/FEDIAF/Merck/ASPCA 只改写事实并标出处，公开问答集只做评测）；卡片 YAML 格式；整理流程（起草→`knowledge:lint` 自检→兽医审核→评测→发布）；检索先用物种归一+别名匹配（不加新依赖），按需再上 pgvector；接入 `request-safety.ts`、`health-plan.ts`、`care-contract.ts`、视觉核验的方式（模型为主，卡片作参考与兜底）；评测题集与合格线；P0–P3 分期。`docs/plan.md` 待确认事项新增一条。
 - 验收结果：只写文档，没有改代码，没有跑单测/e2e。本机 PostgreSQL 16 未安装 pgvector（`/opt/homebrew/opt` 下无 pgvector），方案第一阶段因此不依赖它。

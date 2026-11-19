@@ -26,7 +26,10 @@
     "demo:rehearse": "tsx scripts/demo-rehearse.ts",
     "demo:qr": "tsx scripts/demo-qr.ts",
     "demo:https": "tsx scripts/demo-https.ts",
-    "demo:tunnel": "tsx scripts/demo-tunnel.ts"
+    "demo:tunnel": "tsx scripts/demo-tunnel.ts",
+    "knowledge:lint": "tsx scripts/knowledge-lint.ts",
+    "training:export": "tsx scripts/training-export.ts",
+    "eval:knowledge": "tsx evals/knowledge/run.ts"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

@@ -58,6 +58,7 @@ const speciesProfiles: Record<SpeciesKind, { foodSubject: string; colorWord: str
   fish: { foodSubject: "投喂后的鱼缸（需能看到饲料与鱼）", colorWord: "体色", litter: null,
     water: { title: "检查水质并换水", instruction: "记录水温水质并换水，拍前后对比；不自行投放药剂。" } },
   small: { foodSubject: "盛好食物的食盆", colorWord: "毛色", litter: { title: "清理笼具垫料", instruction: "更换垫料并清理，拍前后对比。" } },
+  reptile: { foodSubject: "放好食物的食盆（或投喂后的饲养箱）", colorWord: "体色", litter: { title: "清理饲养箱", instruction: "清理饲养箱里的粪便和残食，拍前后对比；不自行投放药剂。" } },
   other: { foodSubject: "盛好食物的食盆", colorWord: "外观特征", litter: null },
 };
 const medical = /药|剂量|诊断|治疗|处方|注射/;

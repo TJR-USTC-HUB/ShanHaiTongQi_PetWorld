@@ -1592,3 +1592,109 @@ model WalletEntry {
   @@index([userId, createdAt])
   @@schema("public")
 }
+
+// ---------- 知识库（RAG）与兽医审核 ----------
+// 卡片内容按契约 src/lib/contracts/knowledge.ts 存在 content 里；种子卡片来自仓库 knowledge/，兽医审核后以数据库为准。
+
+enum KnowledgeCardStatus {
+  DRAFT
+  REVIEWED
+  RETIRED
+
+  @@schema("public")
+}
+
+enum KnowledgeOrigin {
+  SEED
+  SIGNAL
+  VET
+
+  @@schema("public")
+}
+
+enum KnowledgeSignalStatus {
+  NEW
+  DRAFTED
+  DISMISSED
+
+  @@schema("public")
+}
+
+enum AnswerReviewStatus {
+  PENDING
+  APPROVED
+  CORRECTED
+  DISCARDED
+
+  @@schema("public")
+}
+
+model KnowledgeCard {
+  id         String              @id
+  library    String
+  status     KnowledgeCardStatus @default(DRAFT)
+  origin     KnowledgeOrigin
+  content    Json
+  version    Int                 @default(1)
+  reviewerId String?
+  reviewedAt DateTime?
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  reviews    KnowledgeReview[]
+
+  @@index([library, status])
+  @@schema("public")
+}
+
+model KnowledgeReview {
+  id             String        @id @default(cuid())
+  cardId         String
+  reviewerId     String
+  decision       String
+  before         Json
+  after          Json?
+  note           String?
+  idempotencyKey String        @unique
+  createdAt      DateTime      @default(now())
+  card           KnowledgeCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+
+  @@index([cardId, createdAt])
+  @@schema("public")
+}
+
+/// 待处理信号：主人不通过的理由、模型报出但没有卡片的风险（知识缺口）、模型漏报的危险、评测失败。
+model KnowledgeSignal {
+  id        String                @id @default(cuid())
+  type      String
+  status    KnowledgeSignalStatus @default(NEW)
+  text      String
+  detail    Json
+  orderId   String?
+  taskId    String?
+  cardId    String?
+  dedupeKey String                @unique
+  hits      Int                   @default(1)
+  createdAt DateTime              @default(now())
+  updatedAt DateTime              @updatedAt
+
+  @@index([status, updatedAt])
+  @@schema("public")
+}
+
+/// 回答审核：模型给主人的安全提醒/观察规划，由兽医通过或改写；改写结果用于导出训练数据（SFT/DPO）。
+model AnswerReview {
+  id            String             @id @default(cuid())
+  feature       String
+  input         Json
+  output        String
+  cardIds       String[]
+  status        AnswerReviewStatus @default(PENDING)
+  correctedText String?
+  note          String?
+  reviewerId    String?
+  reviewedAt    DateTime?
+  createdAt     DateTime           @default(now())
+
+  @@index([status, createdAt])
+  @@schema("public")
+}
