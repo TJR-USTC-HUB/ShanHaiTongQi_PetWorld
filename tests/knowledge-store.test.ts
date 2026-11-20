@@ -73,8 +73,14 @@ describe("知识库数据层与兽医审核", () => {
     expect(await prisma.knowledgeSignal.findFirst({ where: { type: "UNCOVERED_HAZARD", dedupeKey: "uncovered:dog:酒心糖" } })).toMatchObject({ status: "NEW" });
     expect(await prisma.knowledgeSignal.count({ where: { type: "MODEL_MISSED_DANGER", cardId: "A-chocolate" } })).toBe(1);
     expect(await prisma.answerReview.count()).toBe(before + 1);
+    // 症状知识缺口：真实模型给了观察规划但没有对应的症状卡片 → 记信号，起草为 C 库草稿
+    await recordKnowledgeFeedback({ message: "我家狗一直发抖", species: ["狗"], health: { urgency: "routine", headline: "宠托师可以上门观察记录。", observation: ["记录发抖的频率和时间"], redFlags: ["呼吸困难或吐不出东西"], mode: "real", cardIds: [] } });
+    const gap = await prisma.knowledgeSignal.findFirst({ where: { type: "UNCOVERED_SYMPTOM" } });
+    expect(gap?.dedupeKey).toBe("uncovered-symptom:dog:发抖");
+    const drafted = await handleKnowledgeSignal({ signalId: gap!.id, reviewer, action: "DRAFT", adapter: fake });
+    expect("card" in drafted ? drafted.card : undefined).toMatchObject({ library: "C", status: "draft", entities: ["发抖"] });
     // 没有真实模型的结果不记录
     await recordKnowledgeFeedback({ message: "给狗吃葡萄", species: ["狗"], safety: { mode: "rules", cardIds: [], notices: [{ level: "danger", item: "葡萄", text: "不建议" }] } });
-    expect(await prisma.answerReview.count()).toBe(before + 1);
+    expect(await prisma.answerReview.count()).toBe(before + 2);
   });
 });

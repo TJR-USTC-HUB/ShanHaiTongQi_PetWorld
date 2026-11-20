@@ -6,7 +6,7 @@ import { SEED_CARDS, invalidateKnowledge, registerKnowledgeLoader } from "@/serv
 import { draftCardFromSignal, libraryForSignal } from "@/server/ai/knowledge-draft";
 import type { LlmAdapter } from "@/server/ai/llm";
 import { safetyText, type SafetyAssessment } from "@/server/ai/request-safety";
-import { healthText, type HealthPlan } from "@/server/ai/health-plan";
+import { healthText, symptomWord, type HealthPlan } from "@/server/ai/health-plan";
 import { normalizeSpecies, speciesKind } from "@/lib/contracts/service-type";
 import { redactAgentText } from "@/server/agent/coordinator";
 import { recordAdminAction } from "@/server/admin/audit";
@@ -111,7 +111,7 @@ export async function createVetCard(input: { reviewer: Reviewer; card: unknown; 
 
 // ---------- 待处理信号 ----------
 
-export type SignalType = "OWNER_REJECT" | "UNCOVERED_HAZARD" | "MODEL_MISSED_DANGER" | "EVAL_FAILURE";
+export type SignalType = "OWNER_REJECT" | "UNCOVERED_HAZARD" | "UNCOVERED_SYMPTOM" | "MODEL_MISSED_DANGER" | "EVAL_FAILURE";
 
 /** 记一条信号；同一个 dedupeKey 只记一条，重复出现累加次数（次数多的优先处理）。 */
 export async function recordKnowledgeSignal(input: { type: SignalType; text: string; detail?: Record<string, unknown>; orderId?: string; taskId?: string; cardId?: string; dedupeKey: string }, db: Db | Tx = prisma) {
@@ -204,5 +204,12 @@ export async function recordKnowledgeFeedback(input: { message: string; species:
     const text = safetyText(input.safety);
     if (text) await recordAnswerSample({ feature: "request_safety", message: input.message, species, output: text, cardIds: input.safety.cardIds }, db);
   }
-  if (input.health?.mode === "real") await recordAnswerSample({ feature: "health_plan", message: input.message, species, output: healthText(input.health) }, db);
+  if (input.health?.mode === "real") {
+    // 症状知识缺口：模型给了观察规划，但知识库里没有这个物种、这个症状的卡片
+    const symptom = symptomWord(input.message);
+    if (!input.health.cardIds.length && symptom) {
+      await recordKnowledgeSignal({ type: "UNCOVERED_SYMPTOM", text: `没有症状卡片：${kind === "any" ? "未知物种" : kind}「${symptom}」，模型判断为 ${input.health.urgency}`, detail: { symptom, kind, urgency: input.health.urgency, observation: input.health.observation, redFlags: input.health.redFlags, example: input.message.slice(0, 120) }, dedupeKey: `uncovered-symptom:${kind}:${symptom}` }, db);
+    }
+    await recordAnswerSample({ feature: "health_plan", message: input.message, species, output: healthText(input.health), cardIds: input.health.cardIds }, db);
+  }
 }

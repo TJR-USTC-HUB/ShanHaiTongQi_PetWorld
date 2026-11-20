@@ -32,9 +32,14 @@ export const knowledgeCardSchema = z.object({
   entities: z.array(z.string().trim().min(1).max(20)).min(1).max(24),
   /** 分组名，如“洋葱、大蒜、韭菜” */
   item: z.string().trim().min(1).max(40),
-  level: z.enum(["danger", "caution"]),
-  /** 危害和原因，一句话，会直接拼进给主人的提醒 */
+  /** A 库等：danger（中毒或致命）/ caution（不适合但不致命）；C 库：emergency（立即就医）/ vet_soon（尽快就医）/ routine（观察记录） */
+  level: z.enum(["danger", "caution", "emergency", "vet_soon", "routine"]),
+  /** A 库：危害和原因；C 库：为什么要关注这个症状（不说是什么病）。一句话，会直接拼进给主人的提醒 */
   reason: z.string().trim().min(4).max(48),
+  /** C 库：宠托师上门要观察和记录的事项（1–4 条） */
+  observe: z.array(z.string().trim().min(2).max(40)).max(4).optional(),
+  /** C 库：出现就必须立即就医的信号（1–3 条） */
+  redFlags: z.array(z.string().trim().min(2).max(40)).max(3).optional(),
   /** 毒物（灭鼠药、杀虫剂这类不是食物也不是药的东西）：提醒措辞不同，并追问是不是兽医开的药 */
   poison: z.boolean().optional(),
   /** 毒物卡片的开头说法，如“老鼠药是用来灭鼠的毒药，不是给老鼠治病的药” */
@@ -45,6 +50,11 @@ export const knowledgeCardSchema = z.object({
   version: z.number().int().min(1),
 }).strict();
 export type KnowledgeCard = z.infer<typeof knowledgeCardSchema>;
+export const SYMPTOM_LEVELS = ["emergency", "vet_soon", "routine"] as const;
+export type SymptomLevel = (typeof SYMPTOM_LEVELS)[number];
+const URGENCY_RANK: Record<SymptomLevel, number> = { routine: 0, vet_soon: 1, emergency: 2 };
+/** 两个紧急程度取更紧急的那个（只升不降）。 */
+export function moreUrgent(a: SymptomLevel, b: SymptomLevel): SymptomLevel { return URGENCY_RANK[a] >= URGENCY_RANK[b] ? a : b; }
 
 /** 一词多义：同一个词既可能是宠物名/动物，也可能是食物（小浣熊 / 小浣熊干脆面）。 */
 export const ambiguityTermSchema = z.object({
@@ -65,7 +75,7 @@ export const forbiddenCareAdvice = /毫克|mg\b|毫升|ml\b|\d+\s*(?:片|粒|颗
 /** 卡片自检：字段之外的规则。返回问题列表，空表示通过。 */
 export function lintKnowledgeCard(card: KnowledgeCard): string[] {
   const problems: string[] = [];
-  const texts = [card.item, card.reason, card.lead ?? "", ...card.entities];
+  const texts = [card.item, card.reason, card.lead ?? "", ...card.entities, ...(card.observe ?? []), ...(card.redFlags ?? [])];
   if (texts.some((text) => forbiddenCareAdvice.test(text))) problems.push(`${card.id}：含剂量、诊断或用药建议类字眼`);
   if (texts.some((text) => /1[3-9]\d{9}|\d{3,4}-\d{7,8}|门禁|密码|单元|号楼/.test(text))) problems.push(`${card.id}：含电话、地址或门禁信息`);
   if (/不支持/.test(card.reason)) problems.push(`${card.id}：措辞用“有什么危害、为什么不建议”，不说“不支持”`);
@@ -75,6 +85,17 @@ export function lintKnowledgeCard(card: KnowledgeCard): string[] {
   if (card.library !== card.id[0]) problems.push(`${card.id}：id 前缀与库不一致`);
   if (card.lead && !card.poison) problems.push(`${card.id}：只有毒物卡片才写开头说法（lead）`);
   if (new Set(card.entities).size !== card.entities.length) problems.push(`${card.id}：检索词重复`);
+  const symptomLevel = (SYMPTOM_LEVELS as readonly string[]).includes(card.level);
+  if (card.library === "C") {
+    if (!symptomLevel) problems.push(`${card.id}：症状卡片的等级只能是 emergency / vet_soon / routine`);
+    if (!card.observe?.length || !card.redFlags?.length) problems.push(`${card.id}：症状卡片要写观察事项和就医信号`);
+    if (card.poison) problems.push(`${card.id}：症状卡片不能标为毒物`);
+    // 症状卡片只写观察和就医信号，不写喂药、用药（药名和用法只照主人转述的兽医医嘱）
+    if ([card.reason, ...(card.observe ?? []), ...(card.redFlags ?? [])].some((text) => /(?:喂|给|涂|滴|吃)[^，。；]{0,4}药(?!盒|品名称)|用药|药物治疗|处方/.test(text))) problems.push(`${card.id}：症状卡片不写喂药、用药建议`);
+  } else {
+    if (symptomLevel) problems.push(`${card.id}：只有症状卡片（C 库）才用 emergency / vet_soon / routine 等级`);
+    if (card.observe || card.redFlags) problems.push(`${card.id}：观察事项和就医信号只用于症状卡片（C 库）`);
+  }
   return problems;
 }
 
@@ -88,12 +109,12 @@ export function lintKnowledgeSet(cards: KnowledgeCard[], terms: AmbiguityTerm[] 
   }
   // 同一个检索词出现在两张物种范围重叠的卡片里，提醒会重复
   const owners = new Map<string, KnowledgeCard[]>();
-  for (const card of cards.filter((item) => item.status !== "retired")) for (const entity of card.entities) owners.set(entity, [...(owners.get(entity) ?? []), card]);
+  for (const card of cards.filter((item) => item.status !== "retired")) for (const entity of card.entities) owners.set(`${card.library}:${entity}`, [...(owners.get(`${card.library}:${entity}`) ?? []), card]);
   for (const [entity, list] of owners) {
     for (let i = 0; i < list.length; i += 1) for (let j = i + 1; j < list.length; j += 1) {
       const a = list[i]; const b = list[j];
       const overlap = a.species.includes("any") || b.species.includes("any") || a.species.some((kind) => b.species.includes(kind));
-      if (overlap) problems.push(`检索词“${entity}”同时出现在 ${a.id} 和 ${b.id}，物种范围重叠`);
+      if (overlap) problems.push(`检索词“${entity.slice(2)}”同时出现在 ${a.id} 和 ${b.id}，物种范围重叠`);
     }
   }
   for (const term of terms) {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { ambiguityTermSchema, knowledgeCardSchema, lintKnowledgeSet } from "../src/lib/contracts/knowledge";
 
 /** 知识卡片自检：字段、禁用字眼、出处、检索词冲突。pnpm knowledge:lint */
-const cards = z.array(knowledgeCardSchema).safeParse(JSON.parse(readFileSync("knowledge/food-hazards.json", "utf8")));
+const cards = z.array(knowledgeCardSchema).safeParse(["knowledge/food-hazards.json", "knowledge/symptoms.json"].flatMap((file) => JSON.parse(readFileSync(file, "utf8")) as unknown[]));
 const terms = z.array(ambiguityTermSchema).safeParse(JSON.parse(readFileSync("knowledge/ambiguity.json", "utf8")));
 if (!cards.success || !terms.success) {
   for (const issue of [...(cards.error?.issues ?? []), ...(terms.error?.issues ?? [])].slice(0, 20)) console.error(`格式错误：${issue.path.join(".")} ${issue.message}`);

@@ -1,0 +1,984 @@
+[
+ {
+  "id": "C-vomiting",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "呕吐",
+   "吐了",
+   "反胃",
+   "吐黄水",
+   "吐白沫"
+  ],
+  "item": "呕吐",
+  "level": "vet_soon",
+  "reason": "呕吐可能让它脱水，次数多或带血要尽快看兽医",
+  "observe": [
+   "记录呕吐的次数、时间和呕吐物的样子（拍照）",
+   "记录进食和饮水，看它还愿不愿意喝水",
+   "观察精神状态，肚子是否胀、碰了是否疼"
+  ],
+  "redFlags": [
+   "一天内反复呕吐或呕吐物带血",
+   "呕吐的同时精神很差、站不起来"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-diarrhea",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "拉肚子",
+   "腹泻",
+   "软便",
+   "稀便",
+   "拉稀"
+  ],
+  "item": "腹泻",
+  "level": "vet_soon",
+  "reason": "腹泻会让它很快脱水，幼小和年老的宠物尤其要注意",
+  "observe": [
+   "记录排便次数、形状和颜色（拍照）",
+   "记录饮水量和尿量",
+   "观察精神和食欲有没有变差"
+  ],
+  "redFlags": [
+   "便里带血或呈黑色柏油状",
+   "腹泻同时不吃不喝、精神很差"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-respiratory-mild",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat",
+   "dog",
+   "small"
+  ],
+  "entities": [
+   "咳嗽",
+   "打喷嚏",
+   "流鼻涕"
+  ],
+  "item": "咳嗽、打喷嚏",
+  "level": "routine",
+  "reason": "呼吸道症状要留意是否加重，呼吸费力要立即就医",
+  "observe": [
+   "记录咳嗽或打喷嚏的频率和时间",
+   "拍照记录鼻涕、眼屎的颜色",
+   "安静时数一数每分钟呼吸几次"
+  ],
+  "redFlags": [
+   "张嘴呼吸、呼吸费力或嘴唇舌头发紫",
+   "咳出血或完全不吃东西"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-breathing",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "呼吸困难",
+   "喘不上气",
+   "张嘴呼吸",
+   "呼吸急促",
+   "喘得厉害"
+  ],
+  "item": "呼吸困难",
+  "level": "emergency",
+  "reason": "呼吸困难可能危及生命，需要立即就医",
+  "observe": [
+   "记录开始的时间和当时在做什么",
+   "保持环境安静通风，不要强行喂食喂水"
+  ],
+  "redFlags": [
+   "嘴唇或舌头发紫、站不稳",
+   "呼吸越来越急或开始昏沉"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-seizure",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "抽搐",
+   "抽筋",
+   "癫痫",
+   "痉挛"
+  ],
+  "item": "抽搐",
+  "level": "emergency",
+  "reason": "抽搐可能危及生命，需要立即就医",
+  "observe": [
+   "记录发作开始的时间、持续多久（可以拍视频）",
+   "移开周围的硬物，不要往它嘴里塞东西"
+  ],
+  "redFlags": [
+   "抽搐超过 5 分钟或一次接一次发作",
+   "发作后一直叫不醒"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-ingestion",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "误食",
+   "吞了",
+   "中毒",
+   "吃了老鼠药"
+  ],
+  "item": "误食",
+  "level": "emergency",
+  "reason": "误食有毒或危险的东西要争取时间，越早处理越好",
+  "observe": [
+   "记下吃了什么、大概多少、什么时候吃的，保留包装",
+   "不要自行催吐，也不要喂任何东西"
+  ],
+  "redFlags": [
+   "出现呕吐、抽搐、流口水或站不稳",
+   "误食的是药品、灭鼠药或清洁剂"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-injury",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "流血",
+   "出血",
+   "受伤",
+   "伤口",
+   "被咬"
+  ],
+  "item": "受伤出血",
+  "level": "vet_soon",
+  "reason": "伤口可能感染，出血不止或伤口很深要尽快就医",
+  "observe": [
+   "拍照记录伤口的位置和大小",
+   "观察是否一直舔咬伤口，伤口有没有红肿渗液"
+  ],
+  "redFlags": [
+   "按压几分钟仍止不住血",
+   "伤口很深、被车撞或从高处摔下"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-trauma",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "被车撞",
+   "被撞",
+   "摔下",
+   "从高处掉下",
+   "坠楼"
+  ],
+  "item": "被撞、坠落",
+  "level": "emergency",
+  "reason": "被撞或坠落可能有看不出来的内伤，需要立即就医",
+  "observe": [
+   "不要随意搬动，用硬板或纸箱平稳转移",
+   "记录发生的时间和经过"
+  ],
+  "redFlags": [
+   "呼吸困难、牙龈发白",
+   "站不起来或腿明显变形"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-collapse",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "昏迷",
+   "倒地",
+   "站不起来",
+   "瘫",
+   "叫不醒"
+  ],
+  "item": "倒地、叫不醒",
+  "level": "emergency",
+  "reason": "倒地、叫不醒需要立即就医",
+  "observe": [
+   "记录发生的时间和之前的情况",
+   "让它侧躺保持呼吸通畅，不要喂食喂水"
+  ],
+  "redFlags": [
+   "呼吸微弱或牙龈发白",
+   "身体发冷或明显发烫"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-blood",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "便血",
+   "尿血",
+   "吐血"
+  ],
+  "item": "便血、尿血、吐血",
+  "level": "emergency",
+  "reason": "出现血便、血尿或吐血需要尽快就医",
+  "observe": [
+   "拍照记录颜色和量",
+   "记录出现的次数和精神状态"
+  ],
+  "redFlags": [
+   "出血量多或反复出现",
+   "同时精神很差、牙龈发白"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-heatstroke",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "any"
+  ],
+  "entities": [
+   "中暑",
+   "热射病"
+  ],
+  "item": "中暑",
+  "level": "emergency",
+  "reason": "中暑可能很快危及生命，需要立即就医",
+  "observe": [
+   "移到阴凉通风处，用常温水打湿身体（不要用冰水）",
+   "记录开始的时间和当时的环境温度"
+  ],
+  "redFlags": [
+   "大口喘气、流口水、站不稳",
+   "牙龈发红发紫或开始昏沉"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-limping",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat",
+   "dog",
+   "small"
+  ],
+  "entities": [
+   "瘸",
+   "跛",
+   "一瘸一拐",
+   "腿不敢着地"
+  ],
+  "item": "跛行",
+  "level": "routine",
+  "reason": "跛行要留意是否加重，不敢着地要尽快就医",
+  "observe": [
+   "拍视频记录走路的样子，看是哪条腿不敢用力",
+   "看看脚掌和趾缝里有没有伤口或异物"
+  ],
+  "redFlags": [
+   "完全不能站立或腿明显变形",
+   "一碰就剧烈疼痛、尖叫"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-eye",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat",
+   "dog",
+   "small"
+  ],
+  "entities": [
+   "眼睛红",
+   "流眼泪",
+   "眼屎多",
+   "睁不开眼",
+   "眯眼"
+  ],
+  "item": "眼睛问题",
+  "level": "vet_soon",
+  "reason": "眼睛的问题拖久了可能影响视力",
+  "observe": [
+   "拍照记录眼睛分泌物的颜色和多少",
+   "观察它是否一直用爪子抓眼睛"
+  ],
+  "redFlags": [
+   "眼球突出、受伤或突然变浑浊",
+   "眼睛完全睁不开且很疼"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-skin",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat",
+   "dog",
+   "small"
+  ],
+  "entities": [
+   "抓挠",
+   "掉毛",
+   "脱毛",
+   "皮肤红",
+   "皮屑",
+   "一直挠"
+  ],
+  "item": "皮肤瘙痒、掉毛",
+  "level": "routine",
+  "reason": "皮肤问题通常不紧急，但要记录变化给兽医参考",
+  "observe": [
+   "拍照记录掉毛或发红的位置和范围",
+   "记录抓挠的频率，有没有抓破"
+  ],
+  "redFlags": [
+   "抓破出血、伤口流脓",
+   "大面积红肿或同时精神变差"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-ear",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat",
+   "dog"
+  ],
+  "entities": [
+   "挠耳朵",
+   "甩头",
+   "耳朵臭",
+   "耳朵脏"
+  ],
+  "item": "耳朵问题",
+  "level": "routine",
+  "reason": "耳朵不舒服常反复，要记录变化给兽医参考",
+  "observe": [
+   "拍照记录耳道里分泌物的颜色",
+   "记录甩头和挠耳朵的频率"
+  ],
+  "redFlags": [
+   "歪头、走路不稳",
+   "耳朵突然肿起或出血"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-lethargy",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat",
+   "dog",
+   "small",
+   "reptile",
+   "other"
+  ],
+  "entities": [
+   "没精神",
+   "精神不好",
+   "蔫",
+   "打蔫",
+   "不爱动"
+  ],
+  "item": "没精神",
+  "level": "routine",
+  "reason": "精神差是很多问题的早期表现，要结合吃喝和排泄一起看",
+  "observe": [
+   "记录精神、进食、饮水和排泄的变化",
+   "轻轻摸一摸，看有没有哪里一碰就疼"
+  ],
+  "redFlags": [
+   "叫它没反应、站不起来",
+   "同时不吃不喝超过一天"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-cat-urinary-block",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat"
+  ],
+  "entities": [
+   "尿不出",
+   "一直蹲猫砂盆",
+   "频繁蹲猫砂盆"
+  ],
+  "item": "尿不出来",
+  "level": "emergency",
+  "reason": "猫（尤其公猫）尿不出来可能在一两天内危及生命",
+  "observe": [
+   "记录进猫砂盆的次数，每次有没有尿出来",
+   "拍照记录猫砂里尿团的大小和颜色"
+  ],
+  "redFlags": [
+   "蹲很久只尿几滴或完全尿不出",
+   "叫声痛苦、呕吐或精神很差"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-cat-urinary",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat"
+  ],
+  "entities": [
+   "尿频",
+   "尿在盆外",
+   "乱尿"
+  ],
+  "item": "排尿异常",
+  "level": "vet_soon",
+  "reason": "排尿习惯改变往往说明身体不舒服",
+  "observe": [
+   "记录排尿次数和尿团大小（拍照）",
+   "记录饮水量有没有变化"
+  ],
+  "redFlags": [
+   "尿不出来或尿里带血",
+   "同时呕吐、不吃东西"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-cat-anorexia",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "cat"
+  ],
+  "entities": [
+   "不吃东西",
+   "不吃饭",
+   "没食欲",
+   "食欲不振",
+   "不吃猫粮"
+  ],
+  "item": "猫不吃东西",
+  "level": "vet_soon",
+  "reason": "猫超过一天不吃东西可能引发肝脏问题，要尽快就医",
+  "observe": [
+   "称一下剩下的猫粮，记录吃了多少",
+   "记录饮水、排尿和排便",
+   "试着给平时爱吃的零食，记录吃不吃"
+  ],
+  "redFlags": [
+   "超过 24 小时完全不吃",
+   "同时呕吐、躲起来或精神很差"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-dog-anorexia",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "dog"
+  ],
+  "entities": [
+   "不吃东西",
+   "不吃饭",
+   "没食欲",
+   "食欲不振",
+   "不吃狗粮"
+  ],
+  "item": "狗不吃东西",
+  "level": "routine",
+  "reason": "狗偶尔一顿不吃不一定有问题，持续不吃要就医",
+  "observe": [
+   "记录剩下的狗粮，看吃了多少",
+   "记录饮水、排便和精神"
+  ],
+  "redFlags": [
+   "超过一天不吃或喝水也很少",
+   "同时呕吐、腹泻或精神很差"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-dog-bloat",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "dog"
+  ],
+  "entities": [
+   "干呕",
+   "肚子胀",
+   "腹部鼓胀",
+   "吐不出来"
+  ],
+  "item": "干呕、肚子胀",
+  "level": "emergency",
+  "reason": "狗干呕吐不出、肚子胀大属于急症，需要立即就医",
+  "observe": [
+   "记录开始的时间和最近一次吃饭的时间",
+   "不要再喂食喂水，保持安静"
+  ],
+  "redFlags": [
+   "肚子明显胀大、按着发硬",
+   "坐立不安、流口水或站不稳"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-herbivore-gi",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "small"
+  ],
+  "entities": [
+   "不拉便便",
+   "没拉便便",
+   "没有便便",
+   "便便变小",
+   "不吃草"
+  ],
+  "item": "兔鼠不吃草、不拉便便",
+  "level": "emergency",
+  "reason": "兔子、豚鼠、龙猫的肠胃一停就很危险，要尽快就医",
+  "observe": [
+   "记录便便的数量和大小（拍照）",
+   "记录吃了多少草和饮水"
+  ],
+  "redFlags": [
+   "超过 12 小时不吃或不拉便便",
+   "弓着背坐着不动、磨牙"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-small-anorexia",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "small"
+  ],
+  "entities": [
+   "不吃东西",
+   "不吃饭",
+   "没食欲",
+   "食欲不振"
+  ],
+  "item": "兔鼠不吃东西",
+  "level": "vet_soon",
+  "reason": "兔子、豚鼠、龙猫不吃东西很快会出问题，要尽快就医",
+  "observe": [
+   "记录吃了多少草和粮、喝了多少水",
+   "记录便便的数量和大小（拍照）"
+  ],
+  "redFlags": [
+   "超过 12 小时不吃或不拉便便",
+   "弓着背不动、磨牙或精神很差"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-hamster-wet-tail",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "small"
+  ],
+  "entities": [
+   "湿尾",
+   "屁股湿",
+   "尾巴湿"
+  ],
+  "item": "仓鼠屁股湿",
+  "level": "emergency",
+  "reason": "仓鼠屁股湿、拉稀可能很快脱水，需要尽快就医",
+  "observe": [
+   "拍照记录屁股周围和便便的样子",
+   "记录进食和饮水"
+  ],
+  "redFlags": [
+   "精神很差、缩成一团不动",
+   "完全不吃不喝"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-bird-fluffed",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "bird"
+  ],
+  "entities": [
+   "蓬毛",
+   "缩在笼底",
+   "趴在笼底",
+   "站不稳",
+   "尾巴一上一下"
+  ],
+  "item": "鸟蓬毛、缩在笼底",
+  "level": "emergency",
+  "reason": "鸟会隐藏病情，蓬毛缩在笼底往往已经很严重",
+  "observe": [
+   "记录粪便的颜色、形状和数量（拍照）",
+   "记录进食和饮水，保持温暖安静"
+  ],
+  "redFlags": [
+   "趴在笼底起不来或张嘴呼吸",
+   "尾巴随呼吸明显上下摆动"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-bird-unwell",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "bird"
+  ],
+  "entities": [
+   "没精神",
+   "精神不好",
+   "不吃东西",
+   "不吃饭",
+   "打蔫",
+   "蔫",
+   "拔毛",
+   "啄毛",
+   "掉毛"
+  ],
+  "item": "鸟没精神、拔毛",
+  "level": "vet_soon",
+  "reason": "鸟生病常常不明显，出现变化要尽快让兽医看",
+  "observe": [
+   "记录粪便的颜色和形状（拍照）",
+   "记录进食量、饮水和羽毛状态"
+  ],
+  "redFlags": [
+   "蓬毛缩在笼底、张嘴呼吸",
+   "粪便带血或超过一天不吃"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-bird-bleeding",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "bird"
+  ],
+  "entities": [
+   "断羽流血",
+   "血羽",
+   "爪子流血"
+  ],
+  "item": "鸟出血",
+  "level": "emergency",
+  "reason": "鸟体型小，少量出血也很危险",
+  "observe": [
+   "记录出血的位置，拍照",
+   "保持安静，避免它扑腾"
+  ],
+  "redFlags": [
+   "按压后仍在出血",
+   "精神变差、站不稳"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-fish-surface",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "fish"
+  ],
+  "entities": [
+   "浮头",
+   "张嘴吸气",
+   "浮在水面"
+  ],
+  "item": "鱼浮头",
+  "level": "vet_soon",
+  "reason": "浮头常和缺氧、水质变差有关，要先检查水质",
+  "observe": [
+   "记录水温，看过滤和增氧是否正常",
+   "拍视频记录浮头的鱼和鳃盖开合"
+  ],
+  "redFlags": [
+   "多条鱼同时浮头或侧翻",
+   "鱼沉底不动或翻肚"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-fish-spots",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "fish"
+  ],
+  "entities": [
+   "白点",
+   "烂尾",
+   "烂鳃",
+   "鳍破"
+  ],
+  "item": "鱼身上白点、烂尾",
+  "level": "vet_soon",
+  "reason": "体表变化可能会传染给同缸的鱼",
+  "observe": [
+   "拍照记录白点或破损的位置和范围",
+   "记录水温和其他鱼的情况，不自行往水里加药剂"
+  ],
+  "redFlags": [
+   "很多条鱼出现同样的情况",
+   "鱼不吃东西、沉底或侧翻"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-fish-flip",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "fish"
+  ],
+  "entities": [
+   "翻肚",
+   "侧翻",
+   "沉底不动",
+   "不游动"
+  ],
+  "item": "鱼翻肚、侧翻",
+  "level": "emergency",
+  "reason": "翻肚、侧翻说明情况已经很严重",
+  "observe": [
+   "记录水温和发现的时间，拍视频",
+   "检查过滤、增氧和加热设备是否正常"
+  ],
+  "redFlags": [
+   "鳃盖开合越来越弱",
+   "多条鱼同时出现"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-reptile-anorexia",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "reptile"
+  ],
+  "entities": [
+   "不吃东西",
+   "不吃饭",
+   "没食欲",
+   "拒食"
+  ],
+  "item": "爬宠不吃东西",
+  "level": "routine",
+  "reason": "爬宠不吃东西常和温度、蜕皮或季节有关，先检查饲养温度",
+  "observe": [
+   "记录饲养箱冷区和热区的温度、湿度",
+   "记录最近一次进食、排便和蜕皮的时间"
+  ],
+  "redFlags": [
+   "明显消瘦、眼睛凹陷",
+   "张嘴呼吸或口鼻有黏液"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-reptile-respiratory",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "reptile"
+  ],
+  "entities": [
+   "口鼻有黏液",
+   "鼻子冒泡",
+   "呼吸有声音"
+  ],
+  "item": "爬宠呼吸道异常",
+  "level": "vet_soon",
+  "reason": "口鼻有黏液、呼吸有声音要尽快让兽医看",
+  "observe": [
+   "记录饲养温度和湿度",
+   "拍视频记录呼吸的样子"
+  ],
+  "redFlags": [
+   "张嘴呼吸、头一直仰着",
+   "完全不吃、不动"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ },
+ {
+  "id": "C-reptile-eye",
+  "library": "C",
+  "status": "draft",
+  "species": [
+   "reptile"
+  ],
+  "entities": [
+   "眼睛肿",
+   "眼睛睁不开",
+   "肿眼"
+  ],
+  "item": "爬宠眼睛肿",
+  "level": "vet_soon",
+  "reason": "眼睛肿睁不开会影响进食，要尽快让兽医看",
+  "observe": [
+   "拍照记录眼睛的样子",
+   "记录水温、晒背灯和进食情况"
+  ],
+  "redFlags": [
+   "两只眼睛都睁不开、完全不吃",
+   "眼睛周围有脓或出血"
+  ],
+  "sources": [],
+  "reviewer": null,
+  "reviewedAt": null,
+  "version": 1
+ }
+]

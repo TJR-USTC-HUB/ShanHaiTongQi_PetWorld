@@ -6,7 +6,8 @@ import { draftCardFromSignal } from "@/server/ai/knowledge-draft";
 import type { LlmAdapter } from "@/server/ai/llm";
 import { assessRequestSafety, assessWithRules, kindsOf } from "@/server/ai/request-safety";
 import { buildTrainingSets, cardSamples } from "@/server/knowledge/training";
-import { cautionCases, clarifyCases, dangerCases, normalCases } from "../evals/knowledge/cases";
+import { planHealthRequest, planWithRules } from "@/server/ai/health-plan";
+import { cautionCases, clarifyCases, dangerCases, emergencyHealthCases, noHealthCases, nonEmergencyHealthCases, normalCases } from "../evals/knowledge/cases";
 
 const fake = { mode: "fake", fallbackReason: "TEST_FAKE", complete: async () => { throw new Error("no model"); } } as unknown as LlmAdapter;
 function capturing(payload: unknown) {
@@ -121,5 +122,60 @@ describe("信号起草与训练数据", () => {
     expect(sets.sft[0].messages[1].content).toBe("给狗吃巧克力（宠物：狗）");
     expect(sets.dpo[0]).toMatchObject({ chosen: { content: "我不做诊断；一直吐请尽快带它看兽医。" }, rejected: { content: "可能是肠胃炎" } });
     expect(cardSamples(SEED_CARDS[0])).toEqual([]);
+  });
+});
+
+describe("症状观察库（C 库）", () => {
+  const health = (payload: unknown) => capturing(payload);
+  it("评测题（只用规则层）：立即就医召回 100%，不过度升级，命中期望的物种卡片；否定句和非健康问题不给规划", () => {
+    for (const item of emergencyHealthCases) {
+      const plan = planWithRules(item);
+      expect(plan?.urgency, item.message).toBe("emergency");
+      if (item.card) expect(plan?.cardIds, item.message).toContain(item.card);
+    }
+    for (const item of nonEmergencyHealthCases) {
+      const plan = planWithRules(item);
+      expect(plan && plan.urgency !== "emergency", item.message).toBe(true);
+      if (item.card) expect(plan?.cardIds, item.message).toContain(item.card);
+    }
+    for (const item of noHealthCases) expect(planWithRules(item), item.message).toBeUndefined();
+  });
+  it("物种卡片要知道是什么宠物才用：鸟没精神比猫狗更需要尽快就医；不知道物种只用通用卡片", () => {
+    expect(planWithRules({ message: "鹦鹉没精神" })).toMatchObject({ urgency: "vet_soon", cardIds: ["C-bird-unwell"] });
+    expect(planWithRules({ message: "狗没精神" })).toMatchObject({ urgency: "routine", cardIds: ["C-lethargy"] });
+    expect(planWithRules({ message: "它一直不吃东西" })?.cardIds).toEqual([]);
+    const rabbit = planWithRules({ message: "它一直不吃东西", species: "兔子" })!;
+    expect(rabbit.cardIds).toEqual(["C-small-anorexia"]);
+    expect(rabbit.observation[0]).toContain("草");
+    // 喂药：观察事项里保留“按兽医医嘱喂药”这一条
+    expect(planWithRules({ message: "猫一直挠耳朵，兽医开了滴耳液，帮我喂药", species: "猫" })!.observation.at(-1)).toContain("兽医医嘱");
+  });
+  it("卡片作为参考交给模型；模型不能把卡片判定的紧急程度降下来；卡片的就医信号排在前面", async () => {
+    const { adapter, calls } = health({ urgency: "routine", headline: "宠托师可以上门观察记录。", observation: ["记录排尿次数"], redFlags: ["精神变差"] });
+    const plan = await planHealthRequest({ message: "公猫一直蹲猫砂盆尿不出来", adapter });
+    const sent = JSON.parse(calls[0].messages[1].content) as { reference: Array<{ cardId: string; redFlags?: string[] }> };
+    expect(sent.reference[0]).toMatchObject({ cardId: "C-cat-urinary-block" });
+    expect(plan).toMatchObject({ mode: "real", urgency: "emergency", cardIds: ["C-cat-urinary-block"] });
+    expect(plan!.headline).toContain("立即联系兽医");
+    expect(plan!.redFlags[0]).toBe(sent.reference[0].redFlags![0]);
+    const mild = await planHealthRequest({ message: "猫今天吐了一次", adapter: health({ urgency: "routine", headline: "先观察。", observation: ["记录呕吐次数"], redFlags: ["反复呕吐"] }).adapter });
+    expect(mild?.urgency).toBe("vet_soon");
+    const free = await planHealthRequest({ message: "猫今天吐了一次", knowledge: false, adapter: health({ urgency: "routine", headline: "先观察。", observation: ["记录呕吐次数"], redFlags: ["反复呕吐"] }).adapter });
+    expect(free).toMatchObject({ urgency: "routine", cardIds: [] });
+  });
+  it("自检：症状卡片要有观察事项和就医信号、不写用药；非症状卡片不能用症状等级", () => {
+    const symptom = SEED_CARDS.find((card) => card.id === "C-vomiting")!;
+    expect(lintKnowledgeCard({ ...symptom, redFlags: undefined }).join()).toContain("就医信号");
+    expect(lintKnowledgeCard({ ...symptom, observe: ["每次上门给它喂止吐药"] }).join()).toContain("用药");
+    expect(lintKnowledgeCard({ ...vetCard(), level: "emergency" }).join()).toContain("症状卡片");
+  });
+  it("没有症状卡片的信号起草为 C 库草稿；已审核的症状卡片生成观察规划口径的训练样本", async () => {
+    const drafted = await draftCardFromSignal({ signal: { id: "sym01", type: "UNCOVERED_SYMPTOM", text: "没有症状卡片", detail: { symptom: "打嗝", kind: "dog", urgency: "routine", observation: ["记录打嗝的频率"], redFlags: ["呼吸困难"] } }, adapter: fake });
+    expect(drafted.card).toMatchObject({ library: "C", level: "routine", species: ["dog"], entities: ["打嗝"], observe: ["记录打嗝的频率"], redFlags: ["呼吸困难"] });
+    expect(lintKnowledgeCard(drafted.card)).toEqual([]);
+    const reviewed = { ...SEED_CARDS.find((card) => card.id === "C-cat-urinary-block")!, status: "reviewed" as const, reviewer: "测试兽医", reviewedAt: "2026-11-20" };
+    const [sample] = cardSamples(reviewed);
+    expect(sample.messages[1].content).toBe("我的猫尿不出了，怎么办");
+    expect(sample.messages[2].content).toContain("立即联系兽医");
   });
 });

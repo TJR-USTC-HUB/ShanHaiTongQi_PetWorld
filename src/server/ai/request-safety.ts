@@ -80,7 +80,7 @@ export function assessWithRules(input: { message: string; species?: string[]; ca
     // item 用主人说的那个词（布洛芬、干脆面），不用分组名，方便和模型的结果去重、写进禁忌
     const word = clauses.map((clause) => clause.match(pattern)?.[0]).find(Boolean) ?? card.item;
     if (notices.some((notice) => notice.item === word)) continue;
-    notices.push({ level: card.level, item: word, cardId: card.id, text: card.level === "danger"
+    notices.push({ level: card.level === "danger" ? "danger" : "caution", item: word, cardId: card.id, text: card.level === "danger"
       ? `不建议给${who}喂${word}：${card.reason}。所以喂食任务里不会安排它；如果已经误食，请尽快联系兽医。`
       : `不建议给${who}喂${word}：${card.reason}。喂食任务会按平时的主食安排。` });
   }

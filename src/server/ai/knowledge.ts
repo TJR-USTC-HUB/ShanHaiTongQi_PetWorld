@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { ambiguityTermSchema, knowledgeCardSchema, type AmbiguityTerm, type KnowledgeCard, type KnowledgeKind, type KnowledgeLibrary } from "@/lib/contracts/knowledge";
 import seedCardsJson from "../../../knowledge/food-hazards.json";
+import seedSymptomsJson from "../../../knowledge/symptoms.json";
 import seedTermsJson from "../../../knowledge/ambiguity.json";
 
 /**
@@ -9,7 +10,7 @@ import seedTermsJson from "../../../knowledge/ambiguity.json";
  *  - 运行时由 src/server/knowledge/store.ts 从数据库读出兽医审核后的版本，通过 setKnowledgeOverlay 覆盖到这里；
  *  - 检索第一阶段用“物种类别 + 检索词匹配”，卡片少、可解释、毫秒级，不需要向量库。
  */
-export const SEED_CARDS: readonly KnowledgeCard[] = Object.freeze(z.array(knowledgeCardSchema).parse(seedCardsJson));
+export const SEED_CARDS: readonly KnowledgeCard[] = Object.freeze(z.array(knowledgeCardSchema).parse([...seedCardsJson, ...seedSymptomsJson]));
 export const SEED_TERMS: readonly AmbiguityTerm[] = Object.freeze(z.array(ambiguityTermSchema).parse(seedTermsJson));
 
 let overlay: KnowledgeCard[] | null = null;
@@ -55,18 +56,20 @@ export function cardPattern(card: KnowledgeCard): RegExp {
   return new RegExp([...card.entities].sort((a, b) => b.length - a.length).map(escape).join("|"));
 }
 
-/** 按原话检索卡片：命中检索词、适用于这些物种；危险级排前面。 */
+const LEVEL_RANK: Record<KnowledgeCard["level"], number> = { emergency: 4, danger: 3, vet_soon: 2, caution: 1, routine: 0 };
+const levelRank = (level: KnowledgeCard["level"]) => LEVEL_RANK[level];
+/** 按原话检索卡片：命中检索词、适用于这些物种；越紧急、越危险的排越前。 */
 export function retrieveCards(input: { text: string; kinds: ReadonlySet<KnowledgeKind>; library?: KnowledgeLibrary; limit?: number; cards?: KnowledgeCard[] }): KnowledgeCard[] {
   const cards = input.cards ?? activeCards(input.library ?? "A");
   return cards
     .filter((card) => (!input.library || card.library === input.library) && cardApplies(card, input.kinds) && cardPattern(card).test(input.text))
-    .sort((a, b) => (a.level === b.level ? 0 : a.level === "danger" ? -1 : 1))
+    .sort((a, b) => levelRank(b.level) - levelRank(a.level))
     .slice(0, input.limit ?? 6);
 }
 
 /** 放进提示词的参考资料：只给 id、对象、等级和原因，不放出处原文。 */
 export function cardsToPrompt(cards: KnowledgeCard[]) {
-  return cards.map((card) => ({ cardId: card.id, item: card.item, level: card.level, reason: card.reason, species: card.species, reviewed: card.status === "reviewed" }));
+  return cards.map((card) => ({ cardId: card.id, item: card.item, level: card.level, reason: card.reason, species: card.species, reviewed: card.status === "reviewed", ...(card.observe ? { observe: card.observe } : {}), ...(card.redFlags ? { redFlags: card.redFlags } : {}) }));
 }
 
 /** 给主人看的“依据”说明：只对兽医审核过的卡片给出。 */

@@ -24,7 +24,19 @@ function userText(input: unknown): string | undefined {
 const clean = (text: string) => !forbiddenCareAdvice.test(text);
 
 /** 卡片 → 合成问答：每张已审核卡片按适用物种和检索词各生成一条（最多 3 条），回答用和线上一致的口径。 */
+function symptomSample(card: KnowledgeCard): SftSample[] {
+  const kinds = card.species.includes("any") ? ["any"] : card.species;
+  return kinds.slice(0, 3).flatMap((kind, index) => {
+    const word = card.entities[index % card.entities.length];
+    const who = KIND_NAME[kind] ?? "宠物";
+    const head = card.level === "emergency" ? "这种情况建议立即联系兽医或带它去医院，宠托师上门不能替代就医。" : "我不做诊断；症状持续或加重请尽快带它看兽医。";
+    const answer = `${head}${card.reason}。\n上门观察：${(card.observe ?? []).map((line, i) => `${i + 1}）${line}`).join("；")}\n必须就医的信号：${(card.redFlags ?? []).join("；")}`;
+    return clean(answer) ? [{ messages: [{ role: "system" as const, content: TRAINING_SYSTEM_PROMPT }, { role: "user" as const, content: `我的${who}${word}了，怎么办` }, { role: "assistant" as const, content: answer }], meta: { source: `card:${card.id}@v${card.version}`, id: `${card.id}-${kind}` } }] : [];
+  });
+}
+
 export function cardSamples(card: KnowledgeCard): SftSample[] {
+  if (card.status === "reviewed" && card.library === "C") return symptomSample(card);
   if (card.status !== "reviewed" || card.library !== "A") return [];
   const kinds = card.species.includes("any") ? ["any"] : card.species;
   return kinds.slice(0, 3).flatMap((kind, index) => {
