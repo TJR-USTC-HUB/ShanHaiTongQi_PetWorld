@@ -1,3 +1,12 @@
+## 2026-11-20 icarus3 常驻服务（本机和其他主机可访问）、专业人士见面会幻灯片  [完成]
+- 做了什么：在 icarus3 常驻启动数据库和网页服务（`next start -H 0.0.0.0 -p 3300`，断开 SSH 后继续运行；数据库只监听本机回环地址）；新建后台管理员账号，密码随机生成，只存在节点上仅本人可读的 `/tmp/shanhai-$USER/admin-credentials.txt`；新增 `scripts/remote/start.sh`，部署文档补充常驻运行说明。另做了一份给新加入的专业人士（兽医方向）的见面会幻灯片（9 页：项目是什么、项目结构图、两个真实例子、平台边界、三项工作、后台操作、意义、下一步），以私有 Artifact 发布，文中“兽医”按用户要求改为“专业人士”（例子页引用的系统真实回复里的“联系兽医”保留原文）。
+- 验收结果：本机直接访问 `http://icarus3.acsalab.com:3300/login`、`http://222.195.72.223:3300/login` 均 200；本机浏览器打开后台登录页显示正常；节点上管理员登录 200、`/admin/knowledge` 200。幻灯片 9 页在本地预览中检查过，没有溢出。没有从实验室以外的网络测试能否访问。
+- 改动：`scripts/remote/start.sh`、`docs/部署-实验室节点.md`。
+- 契约变更：无。
+- fake / 真实模型：节点上的服务为 fake 模式。
+- 遗留问题：服务是 HTTP，手机相机和定位需要 HTTPS；演示模式验证码固定，能访问该地址的人都能用演示账号登录；节点上运行的是 a5d3108 的构建。
+- 需要决定：服务要常驻多久；是否给每位专业人士单独开审核员账号。
+- commit：见 git log。
 ## 2026-11-20 实验室节点 icarus3 部署与测试（commit a5d3108）  [部分完成]
 - 做了什么：只读查看 icarus0–3，选最空闲的 icarus3（128 核、负载 0.7、GPU 空闲；icarus0 两张 GPU 满载）。项目、依赖、数据库全部放本地盘 `/tmp/shanhai-$USER`（不放 NFS 家目录）。节点代理上游不通，改为直连 npmmirror；docker 无权限、podman 没有子 UID，改用 npm 上的 embedded-postgres 在用户态运行 PostgreSQL 16（只监听 127.0.0.1:55432）；`.env` 在节点上随机生成、不含模型密钥（AI_MODE=fake）。步骤和脚本写进 `docs/部署-实验室节点.md`、`scripts/remote/`。
 - 验收结果（全部在节点上实跑）：依赖安装 42 秒；`prisma migrate deploy`、`db:seed`、`typecheck`、`knowledge:lint` 通过；`eval:knowledge`（规则层）各项达标；`pnpm test` 72 文件 / 488 通过；`pnpm build` 通过；`next start`（127.0.0.1:3300）冒烟：`/login`、`/admin/login`、`/pet-world.html` 200，`/demo/start` 303；后台审核员登录 200，`/admin/knowledge` 200，`GET /api/admin/knowledge/cards?library=C` 返回 33 张，兽医改写并通过 `C-cat-urinary-block` 成功（已审核 v2），含诊断字眼的改写被拒绝，未登录访问 401，服务日志无错误。**端到端测试 51 通过、23 失败、1 跳过**：失败用例在重试时同样失败；trace 显示网络请求都在 0.4 秒内完成、服务端无报错，截图里页面结构正常但没有任何文字；用一个最小脚本测得节点上 Playwright 自带的 Chromium 渲染中英文的宽度都是 0（指定 fontconfig 也一样），原因未查清。判断为节点浏览器环境问题，不是代码回归，但**这次改动的端到端回归在一个能正常渲染文字的环境里还没有确认**。
