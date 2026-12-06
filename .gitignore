@@ -1,6 +1,9 @@
 node_modules/
 .next/
 .next-e2e/
+.next-mobile-v2/
+.next-review-v2/
+.next-*/
 out/
 coverage/
 playwright-report/

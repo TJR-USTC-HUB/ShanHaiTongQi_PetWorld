@@ -1,5 +1,6 @@
 import config from "../../../config/llm.json";
 import { z } from "zod";
+import { buildAiKeyHubSignedRequest, loadAiKeyHubDevice, postWithHostOverride } from "./aikeyhub";
 
 export type LlmProvider = keyof typeof config.providers;
 export type LlmToolCall = { id: string; type: "function"; function: { name: string; arguments: string } };
@@ -165,17 +166,27 @@ export function createLlmAdapter(options: {
   const provider = selected as LlmProvider;
   const settings = config.providers[provider];
   const visionRoute = purpose === "vision" ? config.purposes.vision : undefined;
+  const envModel = purpose === "text" ? (env[`${provider.toUpperCase()}_MODEL`]?.trim() || env.LLM_MODEL?.trim()) : undefined;
   const metadata: LlmMetadata = {
     mode: "real",
     provider,
-    model: options.model ?? visionRoute?.model ?? settings.model,
+    model: options.model ?? visionRoute?.model ?? envModel ?? settings.model,
     supportsImages: visionRoute?.supports_images ?? settings.supports_images,
     supportsToolCalls: Boolean(settings.supports_tool_calls),
     supportsVision: Boolean(visionRoute?.supports_images ?? settings.supports_vision),
   };
-  const apiKey = env[settings.key_env]?.trim();
-  if (env.AI_MODE === "fake" || !apiKey) return fakeAdapter({ ...metadata, model: "fake", fallbackReason: env.AI_MODE === "fake" ? "AI_MODE_FAKE" : "MISSING_API_KEY" });
-  const secrets = Object.values(config.providers).map((p) => env[p.key_env]?.trim()).filter((value): value is string => Boolean(value));
+  const isAiKeyHub = provider === "aikeyhub";
+  const aiKeyHubDevice = isAiKeyHub ? loadAiKeyHubDevice(env[settings.key_env]) : undefined;
+  const apiKey = isAiKeyHub ? undefined : env[settings.key_env]?.trim();
+  if (env.AI_MODE === "fake" || (isAiKeyHub ? !aiKeyHubDevice : !apiKey)) {
+    return fakeAdapter({ ...metadata, model: "fake", fallbackReason: env.AI_MODE === "fake" ? "AI_MODE_FAKE" : "MISSING_API_KEY" });
+  }
+  const secrets = [
+    ...Object.entries(config.providers)
+      .filter(([name]) => name !== "aikeyhub")
+      .map(([, p]) => env[p.key_env]?.trim()),
+    aiKeyHubDevice?.privateKeyPem,
+  ].filter((value): value is string => Boolean(value));
   const scrub = (text: string) => secrets.reduce((clean, secret) => clean.split(secret).join("[REDACTED]"), text);
   const fetcher = options.fetch ?? globalThis.fetch;
   const hasImages = (request: LlmRequest) => request.messages.some((message) => Array.isArray(message.content) && message.content.some((part) => part.type === "image_url"));
@@ -209,9 +220,26 @@ export function createLlmAdapter(options: {
     };
     const startedAt = now();
     let response: Response;
-    try {
-      response = await fetcher(`${settings.base_url.replace(/\/$/, "")}/chat/completions`, { method: "POST", redirect: "error", headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` }, body: JSON.stringify(body), signal: AbortSignal.timeout(config.request_timeout_ms) });
-    } catch { throw new LlmError("LLM_NETWORK_ERROR"); }
+    const bodyText = JSON.stringify(body);
+    const signal = AbortSignal.timeout(config.request_timeout_ms);
+    if (isAiKeyHub && aiKeyHubDevice) {
+      const signed = buildAiKeyHubSignedRequest({
+        device: aiKeyHubDevice,
+        bodyText,
+        localUrl: env.AIKEYHUB_LOCAL_URL?.trim() || env.AIKEYHUB_BASE_URL?.trim(),
+        nowMs: startedAt,
+      });
+      try {
+        response = !options.fetch && signed.headers.host
+          ? await postWithHostOverride(signed.url, { headers: signed.headers, body: bodyText, signal })
+          : await fetcher(signed.url, { method: "POST", redirect: "error", headers: signed.headers, body: bodyText, signal });
+      } catch { throw new LlmError("LLM_NETWORK_ERROR"); }
+    } else {
+      const baseUrl = env[`${provider.toUpperCase()}_BASE_URL`]?.trim() || settings.base_url;
+      try {
+        response = await fetcher(`${baseUrl.replace(/\/$/, "")}/chat/completions`, { method: "POST", redirect: "error", headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` }, body: bodyText, signal });
+      } catch { throw new LlmError("LLM_NETWORK_ERROR"); }
+    }
     if (!response.ok) throw new LlmError("LLM_HTTP_ERROR", response.status);
     return { response, startedAt };
   }

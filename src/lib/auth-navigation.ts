@@ -1,5 +1,13 @@
+/** Retired phone pages keep bookmarks working in the current mobile shell. */
+export const legacyMobileViews = {
+  "/assistant": "publish",
+  "/me": "profile",
+  "/pets": "archive",
+  "/calendar": "archive",
+} as const;
+
 /** A login may only return to a normal page on this application. */
-export function safeLoginReturn(value: string | null | undefined, fallback = "/onboarding"): string {
+export function safeLoginReturn(value: string | null | undefined, fallback = "/mobile"): string {
   if (!value || !value.startsWith("/") || value.startsWith("//")) return fallback;
   let decoded = value;
   try {
@@ -16,10 +24,15 @@ export function safeLoginReturn(value: string | null | undefined, fallback = "/o
     const url = new URL(value, "http://petworld.local");
     const decodedUrl = new URL(decoded, "http://petworld.local");
     if (url.origin !== "http://petworld.local" || decodedUrl.origin !== "http://petworld.local" || /^\/(?:login|api)(?:\/|$)/i.test(decodedUrl.pathname)) return fallback;
+    const view = legacyMobileViews[decodedUrl.pathname as keyof typeof legacyMobileViews];
+    if (view) {
+      url.pathname = "/mobile";
+      url.searchParams.set("view", view);
+    }
     return `${url.pathname}${url.search}${url.hash}`;
   } catch { return fallback; }
 }
 
 export function loginHref(returnTo: string): string {
-  return `/login?next=${encodeURIComponent(safeLoginReturn(returnTo, "/assistant"))}`;
+  return `/login?next=${encodeURIComponent(safeLoginReturn(returnTo, "/mobile"))}`;
 }

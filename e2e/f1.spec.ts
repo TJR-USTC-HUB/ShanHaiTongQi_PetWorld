@@ -17,9 +17,9 @@ test("宠物档案白名单通过 API 生效，旧页面重定向", async ({ pag
   expect(body).not.toHaveProperty("profile");
   expect(body).not.toHaveProperty("secretNote");
   await page.goto(`/pet/${pet.id}/profile`);
-  await expect(page).toHaveURL(/\/pets$/);
+  await expect(page).toHaveURL(/\/mobile\?view=archive$/);
   await page.goto(`/p/${pet.slug}`);
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
 });
 
 test("跨宠物权限由服务端拒绝", async ({ page }) => {

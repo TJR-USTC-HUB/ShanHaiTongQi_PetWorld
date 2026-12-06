@@ -32,7 +32,7 @@ export async function POST(request: NextRequest) {
       if (!provider) return jsonOk({ mode: "owner", registrationRequired: true, redirectTo: "/sitter/me" });
     }
     const response = jsonOk({ mode: input });
-    response.cookies.set(COOKIE, input, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 60 * 60 * 24 * 7 });
+    response.cookies.set(COOKIE, input, { httpOnly: true, sameSite: "lax", secure: (process.env.APP_URL ?? "").startsWith("https://"), path: "/", maxAge: 60 * 60 * 24 * 7 });
     return response;
   } catch (error) { return handleError(error); }
 }

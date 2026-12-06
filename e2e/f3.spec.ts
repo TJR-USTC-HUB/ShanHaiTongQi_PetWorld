@@ -4,14 +4,14 @@ import { loginDemoViaForm } from "./support/demo-login";
 async function loginDemo(page: Page, key: string) {
   await loginDemoViaForm(page, key as "A" | "B" | "C" | "ADMIN");
   await page.request.post("/api/auth/demo", { data: { demoKey: key } });
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
 }
 async function loginFresh(page: Page) {
   await page.goto("/login");
   await page.getByLabel("手机号").fill(`137${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码").fill("246810");
   await page.getByRole("button", { name: "进入山海同栖" }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
 }
 
 test("E04：照护者申请进入人工审核并收到补充材料决定", async ({ page }) => {
@@ -55,21 +55,24 @@ test("E04：照护者申请进入人工审核并收到补充材料决定", async
 test("E07：旧服务方路径重定向且旧预约接口返回 404", async ({ page }) => {
   await loginDemo(page, "B");
   await page.goto("/service/provider/unknown");
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
   const response = await page.request.post("/api/bookings", { data: {} });
   expect(response.status()).toBe(404);
 });
 
-test("首次切换宠托师身份进入新资料页并可返回主人端", async ({ page }) => {
+test("首次切换宠托师可填写资料，兼容资料入口可返回主人端", async ({ page }) => {
   await page.goto("/login");
   const phone = `138${String(Date.now()).slice(-8)}`;
   await page.getByLabel("手机号").fill(phone);
   await page.getByLabel("验证码").fill("246810");
   await page.getByRole("button", { name: "进入山海同栖" }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
   await page.getByRole("button", { name: "切换身份" }).click();
-  await page.getByRole("button", { name: "宠托师" }).click();
+  await expect(page).toHaveURL(/\/mobile\?view=tasks$/);
+  await expect(page.getByRole("heading", { name: "完善宠托师资料" })).toBeVisible();
+  await page.goto("/sitter/me");
   await expect(page).toHaveURL(/\/sitter\/me$/);
-  await page.getByRole("link", { name: "返回主人端" }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await page.getByRole("button", { name: "返回主人端" }).click();
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
+  await expect(page.locator("#role-pill")).toHaveText("主人");
 });

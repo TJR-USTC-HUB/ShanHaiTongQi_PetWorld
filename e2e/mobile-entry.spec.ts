@@ -1,6 +1,55 @@
 import { expect, test } from "@playwright/test";
 import sharp from "sharp";
 
+test("手机端未登录跳转保留公网来源和手机端返回路径", async ({ request }) => {
+  const response = await request.get("/mobile", {
+    maxRedirects: 0,
+    headers: {
+      "x-forwarded-host": "review.example.com",
+      "x-forwarded-proto": "https",
+    },
+  });
+  expect(response.status()).toBe(307);
+  expect(response.headers().location).toBe("/login?next=%2Fmobile");
+  expect(response.headers()["cache-control"]).toBe("private, no-store");
+  const profile = await request.get("/mobile?view=profile", { maxRedirects: 0 });
+  expect(profile.status()).toBe(307);
+  expect(profile.headers().location).toBe("/login?next=%2Fmobile%3Fview%3Dprofile");
+});
+
+test("旧手机页面统一进入手账手机端，登录与刷新保留对应功能", async ({ page }) => {
+  expect((await page.request.post("/api/auth/demo", { data: { demoKey: "A" } })).ok()).toBe(true);
+  expect((await page.request.post("/api/auth/view-mode", { data: { mode: "owner" } })).ok()).toBe(true);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  for (const [legacy, view, title] of [
+    ["/assistant", "publish", "跟小栖说一声"],
+    ["/me", "profile", "我的手账屋"],
+    ["/pets", "archive", "小鱼干存折"],
+    ["/calendar", "archive", "小鱼干存折"],
+  ]) {
+    await page.goto(legacy);
+    await expect(page).toHaveURL(new RegExp(`/mobile\\?view=${view}$`));
+    await expect(page.locator("#main-content")).toContainText(title);
+    await expect(page.locator("#app-nav")).toContainText("发需求");
+    await expect(page.locator(".app-frame .bottom-nav")).toHaveCount(0);
+  }
+  await page.goto("/me");
+  await page.reload();
+  await expect(page.locator("#main-content")).toContainText("我的手账屋");
+  await page.getByRole("button", { name: "切换身份", exact: true }).click();
+  await expect(page.locator("#role-pill")).toHaveText("宠托师");
+  await page.goto("/me");
+  await expect(page).toHaveURL(/\/mobile\?view=sitterProfile$/);
+  await expect(page.locator("#role-pill")).toHaveText("宠托师");
+  await expect(page.locator("#app-nav")).toContainText("任务线");
+  await expect(page.locator("#main-content")).not.toContainText("正在加载资料");
+  await page.getByRole("button", { name: "切换身份", exact: true }).click();
+  await expect(page.locator("#role-pill")).toHaveText("主人");
+  expect(errors).toEqual([]);
+});
+
 test("正式手机端沿用线稿并持久切换主人和宠托师", async ({ page }) => {
   const login = await page.request.post("/api/auth/demo", { data: { demoKey: "A" } });
   expect(login.ok()).toBe(true);

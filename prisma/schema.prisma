@@ -314,26 +314,29 @@ enum AgentInteractionStatus {
 }
 
 model User {
-  id                String             @id @default(cuid())
-  phone             String?            @unique
-  displayName       String
-  role              UserRole           @default(USER)
-  demoKey           String?            @unique
-  avatarUrl         String?
+  id                 String              @id @default(cuid())
+  phone              String?             @unique
+  displayName        String
+  role               UserRole            @default(USER)
+  demoKey            String?             @unique
+  avatarUrl          String?
   /// 演示用模拟余额（分）。只在站内记账，不是真实资金。
-  walletCents       Int                @default(50000)
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @updatedAt
-  walletEntries     WalletEntry[]
-  pets              Pet[]              @relation("PetOwner")
-  sessions          Session[]
-  ownedOrdersV13    Order[]            @relation("OrderOwner")
-  sitterOrdersV13   Order[]            @relation("OrderSitter")
-  visitsV13         VisitV13[]         @relation("VisitSitter")
-  agentSessions     AgentSession[]
-  notificationsV13  NotificationV13[]
-  agentInteractions AgentInteraction[] @relation("AgentInteractionActor")
-  serviceAddresses  ServiceAddress[]
+  walletCents        Int                 @default(50000)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  walletEntries      WalletEntry[]
+  pets               Pet[]               @relation("PetOwner")
+  sessions           Session[]
+  ownedOrdersV13     Order[]             @relation("OrderOwner")
+  sitterOrdersV13    Order[]             @relation("OrderSitter")
+  visitsV13          VisitV13[]          @relation("VisitSitter")
+  agentSessions      AgentSession[]
+  notificationsV13   NotificationV13[]
+  agentInteractions  AgentInteraction[]  @relation("AgentInteractionActor")
+  serviceAddresses   ServiceAddress[]
+  petCaretakerRoles  PetCaretaker[]
+  oauthIdentities    OAuthIdentity[]
+  idempotencyRecords IdempotencyRecord[]
 
   @@schema("public")
 }
@@ -479,24 +482,39 @@ model Pet {
   serviceRequests ServiceRequest[]
   posts           Post[]
   ordersV13       Order[]          @relation("OrderPet")
+  profileVersion  Int              @default(1)
+  shareSnapshots  ShareSnapshot[]
+  conflictInbox   ConflictInbox[]
+  petCaretakers   PetCaretaker[]
+  pocketTwin      PetPocketTwin?
 
   @@index([ownerId])
   @@schema("public")
 }
 
 model CareEntry {
-  id         String   @id @default(cuid())
-  petId      String
-  type       String
-  value      String?
-  unit       String?
-  note       String?
-  occurredAt DateTime
-  createdBy  String
-  createdAt  DateTime @default(now())
-  pet        Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  id           String           @id @default(cuid())
+  petId        String
+  type         String
+  value        String?
+  unit         String?
+  note         String?
+  occurredAt   DateTime
+  createdBy    String
+  createdAt    DateTime         @default(now())
+  pet          Pet              @relation(fields: [petId], references: [id], onDelete: Cascade)
+  reviewStatus CareReviewStatus @default(DRAFT)
+  source       CareSource       @default(MANUAL)
+  sourceRefId  String?
+  supersedesId String?
+  shareable    Boolean          @default(false)
+  confirmedBy  String?
+  confirmedAt  DateTime?
+  supersedes   CareEntry?       @relation("CareEntrySupersedes", fields: [supersedesId], references: [id], onDelete: SetNull)
+  supersededBy CareEntry[]      @relation("CareEntrySupersedes")
 
   @@index([petId, occurredAt])
+  @@index([petId, type, occurredAt])
   @@schema("public")
 }
 
@@ -527,6 +545,7 @@ model PetEvent {
 
   @@unique([petId, type, refType, refId])
   @@index([petId, occurredAt])
+  @@index([refType, refId])
   @@schema("public")
 }
 
@@ -1021,6 +1040,7 @@ model Order {
   agentContext           OrderAgentContext?
   complaints             Complaint[]
   walletEntries          WalletEntry[]
+  shareSnapshots         ShareSnapshot[]
 
   @@index([ownerId, status])
   @@index([providerId, status])
@@ -1695,6 +1715,334 @@ model AnswerReview {
   reviewedAt    DateTime?
   createdAt     DateTime           @default(now())
 
+  @@index([status, createdAt])
+  @@schema("public")
+}
+
+// V5 Phase 1: additive pet identity and reserved OAuth persistence.
+
+enum CareReviewStatus {
+  DRAFT
+  CONFIRMED
+  REJECTED
+  SUPERSEDED
+  EXPIRED
+
+  @@schema("public")
+}
+
+enum CareSource {
+  MANUAL
+  AI_EXTRACT
+  IMPORT
+  SYSTEM
+  SERVICE_REPORT
+
+  @@schema("public")
+}
+
+enum ConflictKind {
+  PROFILE_FIELD
+  CARE_PATTERN
+  ALLERGY
+  MED_DOSAGE
+  DUPLICATE
+  LOW_CONFIDENCE
+
+  @@schema("public")
+}
+
+enum ConflictStatus {
+  OPEN
+  ADOPTED
+  MODIFIED
+  DISMISSED
+
+  @@schema("public")
+}
+
+enum CaretakerRole {
+  FAMILY
+  SITTER
+  MERCHANT_STAFF
+
+  @@schema("public")
+}
+
+enum CaretakerStatus {
+  INVITED
+  ACTIVE
+  EXPIRED
+  REVOKED
+
+  @@schema("public")
+}
+
+enum OAuthProvider {
+  ZHIHU
+  WECHAT
+
+  @@schema("public")
+}
+
+model ShareSnapshot {
+  id          String    @id @default(cuid())
+  petId       String
+  orderId     String?
+  createdBy   String
+  contentHash String
+  payload     Json
+  revokedAt   DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime  @default(now())
+  pet         Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+  order       Order?    @relation(fields: [orderId], references: [id], onDelete: SetNull)
+
+  @@index([petId, createdAt])
+  @@index([orderId, revokedAt])
+  @@schema("public")
+}
+
+model ConflictInbox {
+  id              String         @id @default(cuid())
+  petId           String
+  kind            ConflictKind
+  fieldKey        String
+  dedupeHash      String
+  currentValue    Json?
+  proposedValue   Json
+  source          String
+  occurrenceCount Int            @default(1)
+  status          ConflictStatus @default(OPEN)
+  resolvedBy      String?
+  resolvedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  pet             Pet            @relation(fields: [petId], references: [id], onDelete: Cascade)
+
+  @@unique([petId, fieldKey, dedupeHash])
+  @@index([petId, status])
+  @@schema("public")
+}
+
+model PetCaretaker {
+  id        String          @id @default(cuid())
+  petId     String
+  userId    String
+  role      CaretakerRole
+  status    CaretakerStatus @default(INVITED)
+  expiresAt DateTime?
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  pet       Pet             @relation(fields: [petId], references: [id], onDelete: Cascade)
+  user      User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([petId, userId, status])
+  @@index([expiresAt, status])
+  @@schema("public")
+}
+
+model IdempotencyRecord {
+  id           String   @id @default(cuid())
+  userId       String
+  key          String
+  route        String
+  requestHash  String
+  statusCode   Int
+  responseBody Json?
+  createdAt    DateTime @default(now())
+  expiresAt    DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, key])
+  @@index([expiresAt])
+  @@schema("public")
+}
+
+model OAuthIdentity {
+  id             String        @id @default(cuid())
+  provider       OAuthProvider
+  providerUserId String
+  userId         String
+  displayName    String?
+  avatarUrl      String?
+  scope          String?
+  rawProfile     Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerUserId])
+  @@index([userId, provider])
+  @@schema("public")
+}
+
+// Independent mobile-v2 companion data. Existing orders/evidence stay immutable.
+model PetPocketTwin {
+  id                  String   @id @default(cuid())
+  petId               String   @unique
+  mode                String   @default("POCKET")
+  appearancePrompt    String?
+  activeStickerId     String?
+  keepsakeEnabledAt   DateTime?
+  remindersMuted      Boolean  @default(false)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+  pet                 Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  assets              PetPocketAsset[]
+  stickers            PetMomentSticker[]
+  voices              PetVoiceClip[]
+  postcards           PetCarePostcard[]
+  letters             PetKeepsakeLetter[]
+  messages            PetPocketMessage[]
+  jobs                PetPocketJob[]
+
+  @@schema("public")
+}
+
+model PetPocketAsset {
+  id                String   @id @default(cuid())
+  twinId            String
+  kind              String
+  label             String
+  storageKey        String   @unique
+  mimeType          String
+  byteLength        Int
+  sha256            String
+  durationMs        Int?
+  sourceType        String
+  sourceRefId       String?
+  sourceOrderId     String?
+  sourceAssetId     String?
+  sourceEvidenceIds String[] @default([])
+  metadata          Json     @default("{}")
+  createdAt         DateTime @default(now())
+  twin              PetPocketTwin @relation(fields: [twinId], references: [id], onDelete: Cascade)
+  sourceAsset       PetPocketAsset? @relation("PocketSource", fields: [sourceAssetId], references: [id], onDelete: SetNull)
+  derivatives       PetPocketAsset[] @relation("PocketSource")
+
+  @@index([twinId, kind, createdAt])
+  @@index([twinId, sha256])
+  @@schema("public")
+}
+
+model PetCarePostcard {
+  id                 String   @id @default(cuid())
+  twinId             String
+  sourceType         String
+  sourceRefId        String
+  orderId            String?
+  title              String
+  storyText          String
+  assetIds           String[] @default([])
+  modelMode          String
+  modelProvider      String?
+  profileVersion     Int
+  status             String   @default("UNREAD")
+  collectedAt        DateTime?
+  createdAt          DateTime @default(now())
+  twin               PetPocketTwin @relation(fields: [twinId], references: [id], onDelete: Cascade)
+  stickers           PetMomentSticker[]
+  voices             PetVoiceClip[]
+
+  @@unique([twinId, sourceType, sourceRefId])
+  @@index([twinId, status, createdAt])
+  @@schema("public")
+}
+
+model PetMomentSticker {
+  id              String   @id @default(cuid())
+  twinId          String
+  postcardId      String
+  title           String
+  code            String
+  posterAssetId   String
+  motionAssetId   String?
+  exportAssetId   String?
+  sourceAssetIds  String[] @default([])
+  isAccepted      Boolean  @default(false)
+  deletedAt       DateTime?
+  createdAt       DateTime @default(now())
+  twin            PetPocketTwin @relation(fields: [twinId], references: [id], onDelete: Cascade)
+  postcard        PetCarePostcard @relation(fields: [postcardId], references: [id], onDelete: Cascade)
+
+  @@index([twinId, isAccepted, createdAt])
+  @@schema("public")
+}
+
+model PetVoiceClip {
+  id              String   @id @default(cuid())
+  twinId          String
+  postcardId      String
+  label           String
+  moodTag         String   @default("general")
+  assetId         String
+  sourceAssetId   String
+  durationMs      Int
+  startMs         Int      @default(0)
+  isAccepted      Boolean  @default(false)
+  confirmedAt     DateTime?
+  deletedAt       DateTime?
+  createdAt       DateTime @default(now())
+  twin            PetPocketTwin @relation(fields: [twinId], references: [id], onDelete: Cascade)
+  postcard        PetCarePostcard @relation(fields: [postcardId], references: [id], onDelete: Cascade)
+
+  @@index([twinId, isAccepted, createdAt])
+  @@schema("public")
+}
+
+model PetKeepsakeLetter {
+  id              String   @id @default(cuid())
+  twinId          String
+  ownerContent    String
+  replyContent    String
+  citedPostcardId String?
+  modelMode       String
+  modelProvider   String?
+  requestKey      String
+  createdAt       DateTime @default(now())
+  twin            PetPocketTwin @relation(fields: [twinId], references: [id], onDelete: Cascade)
+
+  @@unique([twinId, requestKey])
+  @@index([twinId, createdAt])
+  @@schema("public")
+}
+
+model PetPocketMessage {
+  id              String   @id @default(cuid())
+  twinId          String
+  userContent     String
+  answer          String
+  emotionCode     String
+  modelMode       String
+  modelProvider   String?
+  citedPostcardId String?
+  requestKey      String
+  createdAt       DateTime @default(now())
+  twin            PetPocketTwin @relation(fields: [twinId], references: [id], onDelete: Cascade)
+
+  @@unique([twinId, requestKey])
+  @@index([twinId, createdAt])
+  @@schema("public")
+}
+
+model PetPocketJob {
+  id          String   @id @default(cuid())
+  twinId      String
+  kind        String
+  status      String   @default("QUEUED")
+  input       Json
+  result      Json?
+  errorCode   String?
+  attempts    Int      @default(0)
+  requestKey  String
+  startedAt   DateTime?
+  finishedAt  DateTime?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  twin        PetPocketTwin @relation(fields: [twinId], references: [id], onDelete: Cascade)
+
+  @@unique([twinId, requestKey])
   @@index([status, createdAt])
   @@schema("public")
 }

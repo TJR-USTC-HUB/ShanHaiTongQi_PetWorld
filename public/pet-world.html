@@ -2282,10 +2282,10 @@
       }
       document.body.setAttribute('data-role', appState.role);
       renderNav();
-      navigateTo('home');
+      navigateTo(window.PetWorldNavigation?.initialView() || 'home');
       fetch('/api/auth/view-mode', { credentials: 'same-origin', cache: 'no-store' })
         .then(response => response.ok ? response.json() : null)
-        .then(result => { if (result?.data?.mode === 'sitter' || sessionStorage.getItem('petworld_sitter_registration') === '1') setRole('sitter'); })
+        .then(result => { if (result?.data?.mode === 'sitter' || sessionStorage.getItem('petworld_sitter_registration') === '1') setRole('sitter', true); })
         .catch(() => {});
     });
   </script>
@@ -2298,5 +2298,6 @@
   <script src="/pet-world-sitter.js" defer></script>
   <script src="/pet-world-companion-state.js" defer></script>
   <script src="/pet-world-companion.js" defer></script>
+  <script src="/pet-world-navigation.js" defer></script>
 </body>
 </html>

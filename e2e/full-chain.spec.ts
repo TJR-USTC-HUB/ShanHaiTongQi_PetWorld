@@ -20,7 +20,7 @@ async function loginFreshOwner(page: Page) {
   await page.getByLabel("手机号", { exact: true }).fill(`138${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码", { exact: true }).fill("246810");
   await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
 }
 
 async function capture(page: Page, taskId: string, role: "BEFORE" | "AFTER" | "SINGLE", key: string) {
@@ -160,7 +160,7 @@ test("阶段订单补交后工单解决并更新主人进度", async ({ browser 
     await login(owner, "A");
     await login(sitter, "C");
     const stage = await stagePrisma.order.findFirst({ where: { requestId: { startsWith: "stage-demo:" }, status: "IN_PROGRESS" }, select: { id: true } });
-    test.skip(!stage, "未运行 pnpm demo:seed-stages，跳过阶段订单检查");
+    expect(stage, "E2E 启动脚本必须准备独立测试库的补证阶段资料").toBeTruthy();
     const detail = await json<{ order: { visitsV13: Array<{ tasks: Array<{ id: string; code: string; issues: Array<{ id: string; status: string }> }> }>; eventsV13: Array<{ eventType: string }> } }>(await sitter.request.get(`/api/orders/${stage!.id}`), "读取阶段订单");
     const water = detail.order.visitsV13[0]?.tasks.find((task) => task.code === "WATER");
     const issue = water?.issues.find((item) => item.status !== "RESOLVED");

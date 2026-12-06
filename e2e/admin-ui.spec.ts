@@ -6,11 +6,13 @@ test("用户会话不能进入独立人工后台；管理员可审核并查看�
   expect(username).toBeTruthy();
   expect(password).toBeTruthy();
 
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/login");
   await page.getByLabel("手机号").fill(`137${String(Date.now()).slice(-8)}`);
-  await page.getByLabel("验证码").fill("246810");
-  await page.getByRole("button", { name: "进入山海同栖" }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await page.getByLabel("验证码").fill(process.env.DEV_OTP_CODE ?? "246810");
+  await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
+  await expect(page).toHaveURL(/\/mobile$/);
+  await expect(page.locator("#main-content")).toContainText("山海同栖");
   const create = await page.request.post("/api/provider-applications", { data: {
     serviceTypes: ["home_feeding"], species: ["猫"], districts: ["海淀区"],
     priceText: "测试报价 80 元/次", bio: "人工后台浏览器测试申请。", linkedPublicPetIds: [],

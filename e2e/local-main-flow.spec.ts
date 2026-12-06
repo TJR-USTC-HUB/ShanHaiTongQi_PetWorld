@@ -6,7 +6,7 @@ async function newOwner(page: Page) {
   await page.getByLabel("手机号", { exact: true }).fill(`139${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码", { exact: true }).fill("246810");
   await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
 }
 
 test("真实界面完成建档、补充资料、后端报价和同版本双方确认", async ({ browser }, testInfo) => {
@@ -18,7 +18,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
   try {
     await newOwner(owner);
     await owner.goto("/assistant");
-    const composer = owner.getByPlaceholder("说说宠物和这次照护需求");
+    const composer = owner.locator("#chat-input");
     await composer.fill("我有两只猫：小雪是白色猫，怕生；小墨是黑色猫，亲人。");
     await owner.getByRole("button", { name: "发送", exact: true }).click();
     await expect(owner.getByRole("button", { name: "确认这只宠物", exact: true })).toHaveCount(2);
@@ -29,17 +29,26 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
 
     await composer.fill("给小雪安排猫咪上门照护，2030-01-02 09:00到10:00，海淀区，预算80元。");
     await owner.getByRole("button", { name: "发送", exact: true }).click();
-    const proposal = owner.locator("section.ui-card").filter({ has: owner.getByRole("heading", { name: "照护方案", exact: true }) });
-    await expect(proposal).toContainText("待补充：服务地点");
-    await proposal.getByRole("link", { name: /选择或更换服务地址/ }).click();
+    const proposal = owner.locator("section.scrap-card").filter({ has: owner.getByRole("heading", { name: "照护方案 · 需求草稿", exact: true }) });
+    await expect(proposal).toContainText("待补充：服务地址");
+    await owner.getByRole("link", { name: /管理常用地址/ }).click();
     await owner.getByRole("button", { name: "新增地址", exact: true }).click();
     const addressDetail = `测试路 ${Date.now().toString(36)} 室`;
     await owner.getByLabel("服务区域").selectOption("海淀区");
     await owner.getByLabel("详细地址").fill(addressDetail);
     await owner.getByRole("button", { name: "保存地址", exact: true }).click();
     await owner.locator(".address-book .ui-card").filter({ hasText: addressDetail }).getByRole("button", { name: "使用此地址" }).click();
-    await expect(owner).toHaveURL(/\/assistant\?conversationId=/);
+    await expect(owner).toHaveURL(/\/mobile\?/);
+    expect(new URL(owner.url()).searchParams.get("view")).toBe("publish");
+    const conversationId = new URL(owner.url()).searchParams.get("conversationId");
+    expect(conversationId).toBeTruthy();
     await owner.getByRole("button", { name: "确认需求并建单", exact: true }).click();
+    await expect(owner.getByRole("heading", { name: "一页小小的约定" })).toBeVisible({ timeout: 30_000 });
+    const conversationState = await owner.request.get(`/api/conversations/${conversationId}`);
+    expect(conversationState.ok()).toBe(true);
+    const createdOrderId = (await conversationState.json()).data.conversation.orderId as string;
+    expect(createdOrderId).toBeTruthy();
+    await owner.goto(`/orders/${createdOrderId}`);
     await expect(owner.getByRole("heading", { name: "补充本次照护资料" })).toBeVisible({ timeout: 30_000 });
     await owner.getByLabel("疫苗情况", { exact: true }).fill("主人已提供疫苗记录，服务方接单时核对");
     await owner.getByLabel("饮水类型", { exact: true }).fill("瓶装饮用水");
@@ -60,7 +69,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
     expect(selected.ok()).toBeTruthy();
     const orderId = (await selected.json()).data.order.id as string;
     const orderPath = `/orders/${encodeURIComponent(orderId)}`;
-    await expect(owner).toHaveURL(/\/assistant\?conversationId=/);
+    await expect(owner).toHaveURL(/\/orders\//);
     await expect(owner.getByText("主人预算：¥80.00", { exact: true })).toBeVisible();
     await expect(owner.getByText("服务方报价：¥30.00", { exact: true })).toBeVisible();
     const ownerConfirm = owner.getByRole("button", { name: "确认报价与照护方案", exact: true });
@@ -72,7 +81,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
     await expect(owner.getByText(/主人已确认，等待服务方确认，方案尚未生效/)).toBeVisible();
 
     await loginDemoViaForm(provider, "C");
-    await expect(provider).toHaveURL(/\/assistant$/);
+    await expect(provider).toHaveURL(/\/mobile(?:\?view=publish)?$/);
     await provider.goto(orderPath);
     await expect(provider.getByText(/本次投喂40g/)).toBeVisible();
     await expect(provider.getByText(/不强行抱起/).first()).toBeVisible();

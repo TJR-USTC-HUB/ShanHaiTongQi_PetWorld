@@ -7,9 +7,9 @@ test("主人从我的进入地址簿，保存后刷新可复用，编辑不丢�
   const after = `中关村路 18 号 3 单元 ${suffix}室`;
   await page.goto("/me");
   await loginDemoViaForm(page, "A", { goto: false });
-  await expect(page).toHaveURL(/\/me$/);
-  await page.getByRole("link", { name: "管理服务地址" }).click();
-  await expect(page).toHaveURL(/\/addresses$/);
+  await expect(page).toHaveURL(/\/mobile\?view=profile$/);
+  await page.getByRole("link", { name: /已保存.*管理/ }).click();
+  await expect(page).toHaveURL(/\/addresses(?:\?|$)/);
   await page.getByRole("button", { name: "新增地址" }).click();
   await page.getByLabel("服务区域").selectOption("海淀区");
   await page.getByLabel("详细地址").fill(before);
@@ -31,7 +31,7 @@ test("主人从我的进入地址簿，保存后刷新可复用，编辑不丢�
 test("选用保存的地址后返回对话，会话只留区级信息和不透明引用", async ({ page }) => {
   await page.goto("/login");
   await loginDemoViaForm(page, "ADMIN", { goto: false });
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
   const created = await page.request.post("/api/conversations", { data: {} });
   expect(created.ok(), `会话接口状态 ${created.status()}`).toBe(true);
   const conversationId: string = (await created.json()).data.conversation.conversationId;
@@ -42,7 +42,9 @@ test("选用保存的地址后返回对话，会话只留区级信息和不透�
   await page.getByLabel("详细地址").fill(detail);
   await page.getByRole("button", { name: "保存地址" }).click();
   await page.locator(".address-book .ui-card").filter({ hasText: detail }).getByRole("button", { name: "使用此地址" }).click();
-  await expect(page).toHaveURL(new RegExp(`/assistant\\?conversationId=${conversationId}$`));
+  await expect(page).toHaveURL(/\/mobile\?/);
+  expect(new URL(page.url()).searchParams.get("conversationId")).toBe(conversationId);
+  expect(new URL(page.url()).searchParams.get("view")).toBe("publish");
   const state = await page.request.get(`/api/conversations/${encodeURIComponent(conversationId)}`);
   expect(state.ok()).toBe(true);
   const payload = (await state.json()).data.conversation;

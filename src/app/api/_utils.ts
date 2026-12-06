@@ -12,6 +12,7 @@ import { OrderError } from "@/server/orders/state-machine";
 import { AdminAuthError } from "@/server/admin/auth";
 import { AdminReviewError } from "@/server/admin/reviews";
 import { ProviderReportError } from "@/server/admin/report-storage";
+import { V5ApiError, v5JsonError } from "@/lib/auth/guard";
 
 export function jsonOk<T>(data: T, init?: ResponseInit) { return NextResponse.json(success(data), init); }
 export function jsonError(code: ErrorCode, message: string, status: number) { return NextResponse.json(failure(code, message), { status }); }
@@ -19,7 +20,8 @@ export function jsonError(code: ErrorCode, message: string, status: number) { re
 export function jsonIntegrationError(code: string, message: string, status: number, traceId = crypto.randomUUID()) {
   return NextResponse.json({ error: { code, message }, data: null, trace_id: traceId }, { status, headers: { "cache-control": "no-store" } });
 }
-export function handleError(error: unknown) {
+export function handleError(error: unknown, traceId?: string) {
+  if (error instanceof V5ApiError) return v5JsonError(error, traceId ?? crypto.randomUUID());
   // request.json() can reject for an empty, truncated or malformed JSON body.
   // Never log or echo its message: runtimes may include raw request text.
   if (error instanceof SyntaxError && /\bJSON\b/i.test(error.message)) return jsonError("INVALID_INPUT", "请求内容不是有效的 JSON，请重新提交", 400);

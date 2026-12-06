@@ -105,7 +105,7 @@
 
   async function api(path, options) {
     const response = await fetch(path, { cache: "no-store", credentials: "same-origin", ...options });
-    if (response.status === 401) { location.assign("/login?next=%2Fmobile"); throw new Error("请先登录"); }
+    if (response.status === 401) { location.assign(`/login?next=${encodeURIComponent(window.PetWorldEntry || "/mobile")}`); throw new Error("请先登录"); }
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new Error(body?.error?.message || `请求失败 (${response.status})`);
     return body?.data || {};
@@ -172,6 +172,7 @@
   /** silent：已经读过一次数据后的刷新（点按钮之后）不再换成“加载中”页面，数据到了原地更新，滚动位置和已填内容保留。 */
   async function reload(silent = false) {
     const quiet = silent && Boolean(owner.user);
+    const requestedPet = !owner.user ? new URL(location.href).searchParams.get("petId") : null;
     if (!quiet) { owner.loading = true; owner.error = ""; renderCurrentPage(); } else owner.error = "";
     try {
       await window.PetWorldDistricts.ready;
@@ -183,6 +184,7 @@
       if (pets.status === "rejected") throw pets.reason;
       if (conversation.status === "rejected") { owner.pinnedConversationId = ""; throw conversation.reason; }
       owner.pets = pets.value.pets || [];
+      if (requestedPet && owner.pets.some((pet) => pet.id === requestedPet)) owner.selectedPetId = requestedPet;
       if (!owner.pets.some((pet) => pet.id === owner.selectedPetId)) owner.selectedPetId = owner.pets[0]?.id || "";
       owner.conversation = conversation.value.conversation;
       owner.messages = conversation.value.messages || [];
@@ -198,7 +200,7 @@
       const orderId = orderFromUrl || owner.selectedOrderId || owner.conversation?.orderId || owner.orders[0]?.id;
       if (orderId) await loadOrder(orderId);
       else { owner.order = null; owner.candidates = []; owner.reportDetails = null; }
-      if (orderFromUrl) appState.currentPage = "progress";
+      if (orderFromUrl && appState.role === "owner") appState.currentPage = new URL(location.href).searchParams.get("view") === "report" ? "report" : "progress";
     } catch (cause) { owner.error = cause instanceof Error ? cause.message : "手账暂时打不开"; }
     finally { owner.loading = false; applyRoleChrome(); updateTabHighlight(); renderCurrentPage(); }
   }
@@ -916,10 +918,19 @@
   }
   window.ownerToggleAllOrders = () => { owner.showAllOrders = !owner.showAllOrders; renderCurrentPage(); };
 
+  const profileAccountActions = () => `<section class="scrap-card p-3.5"><button onclick="ownerLogout(this)" class="w-full text-base text-[#B5442E] py-2">退出登录</button></section>`;
+  window.ownerLogout = async function (button) {
+    button.disabled = true;
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      if (!response.ok) throw new Error("退出没有完成，请重试");
+      location.replace("/login");
+    } catch (error) { owner.error = error instanceof Error ? error.message : "退出没有完成，请重试"; button.disabled = false; renderCurrentPage(); }
+  };
   renderProfilePage = function () {
     if (owner.loading) return loadingCard("正在加载我的手账");
     const isCat = appState.companionType === "cat";
-    return `<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl">我的手账屋</h1><p class="text-base text-[#9A8578]">管理毛孩子、常用地址与订单</p></header>${errorCard()}<div class="role-card p-3.5 flex items-center justify-between"><div><p class="text-base font-bold">切换到宠托师身份</p><p class="text-sm text-[#5C87A8]">接单、任务线、现场证据</p></div><button onclick="toggleRole()" class="text-[15px] text-white bg-[#5C87A8] px-3 py-1.5 rounded-full">去接单 →</button></div><div class="scrap-card p-4 flex items-center justify-between"><div class="flex items-center gap-3"><span class="text-2xl">${window.petWorldIcon("owner", "owner-profile-house", 24)}</span><div><h2 class="font-hand text-lg">${h(owner.user?.displayName || "当前用户")}</h2><p class="text-base text-[#9A8578]">${owner.pets.length} 只宠物 · ${owner.orders.length} 笔订单</p></div></div></div><div class="scrap-card p-4" data-wallet><h3 class="font-hand text-lg">演示余额</h3><p class="font-hand text-2xl text-[#E8674A] mt-1">${owner.wallet ? money(owner.wallet.balanceCents) : "读取中"}</p><p class="text-sm text-[#9A8578] mt-1">${h(owner.wallet?.notice || "模拟余额（演示）：只在站内记账，不涉及真实支付")}</p></div><div class="scrap-card-apricot p-4"><h3 class="font-hand text-lg">选择你的手账陪伴伙伴</h3><div class="grid grid-cols-2 gap-2.5 mt-2"><button onclick="switchCompanion('cat')" class="p-2.5 rounded-xl border-2 text-left ${isCat ? "border-[#E8674A]" : "border-transparent"}">${window.petWorldIcon("owner", "owner-pet-cat", 20)} 小栖</button><button onclick="switchCompanion('dog')" class="p-2.5 rounded-xl border-2 text-left ${!isCat ? "border-[#E8674A]" : "border-transparent"}">${window.petWorldIcon("owner", "owner-pet-dog", 20)} 阿浪</button></div></div><div class="scrap-card p-3.5 space-y-2.5 text-base"><div class="flex justify-between border-b border-dashed py-1"><span>${window.petWorldIcon("owner", "owner-address-pin", 16)} 常用上门地址</span><a href="/addresses?next=%2Fmobile" class="text-[#E8674A]">${owner.addresses.length} 个已保存 · 管理 →</a></div>${owner.addresses.slice(0, 2).map((address) => `<p class="text-[#5A4638]">${h(address.label)} · ${h(address.city)}${h(address.district)}${h(address.detail)}</p>`).join("")}</div>${profileOrderCards()}</div>`;
+    return `<div class="space-y-3.5 pt-1"><header class="px-1"><h1 class="font-hand text-xl">我的手账屋</h1><p class="text-base text-[#9A8578]">管理毛孩子、常用地址与订单</p></header>${errorCard()}<div class="role-card p-3.5 flex items-center justify-between"><div><p class="text-base font-bold">切换到宠托师身份</p><p class="text-sm text-[#5C87A8]">接单、任务线、现场证据</p></div><button onclick="toggleRole()" class="text-[15px] text-white bg-[#5C87A8] px-3 py-1.5 rounded-full">去接单 →</button></div><div class="scrap-card p-4 flex items-center justify-between"><div class="flex items-center gap-3"><span class="text-2xl">${window.petWorldIcon("owner", "owner-profile-house", 24)}</span><div><h2 class="font-hand text-lg">${h(owner.user?.displayName || "当前用户")}</h2><p class="text-base text-[#9A8578]">${owner.pets.length} 只宠物 · ${owner.orders.length} 笔订单</p></div></div></div><div class="scrap-card p-4" data-wallet><h3 class="font-hand text-lg">演示余额</h3><p class="font-hand text-2xl text-[#E8674A] mt-1">${owner.wallet ? money(owner.wallet.balanceCents) : "读取中"}</p><p class="text-sm text-[#9A8578] mt-1">${h(owner.wallet?.notice || "模拟余额（演示）：只在站内记账，不涉及真实支付")}</p></div><div class="scrap-card-apricot p-4"><h3 class="font-hand text-lg">选择你的手账陪伴伙伴</h3><div class="grid grid-cols-2 gap-2.5 mt-2"><button onclick="switchCompanion('cat')" class="p-2.5 rounded-xl border-2 text-left ${isCat ? "border-[#E8674A]" : "border-transparent"}">${window.petWorldIcon("owner", "owner-pet-cat", 20)} 小栖</button><button onclick="switchCompanion('dog')" class="p-2.5 rounded-xl border-2 text-left ${!isCat ? "border-[#E8674A]" : "border-transparent"}">${window.petWorldIcon("owner", "owner-pet-dog", 20)} 阿浪</button></div></div><div class="scrap-card p-3.5 space-y-2.5 text-base"><div class="flex justify-between border-b border-dashed py-1"><span>${window.petWorldIcon("owner", "owner-address-pin", 16)} 常用上门地址</span><a href="/addresses?next=%2Fmobile" class="text-[#E8674A]">${owner.addresses.length} 个已保存 · 管理 →</a></div>${owner.addresses.slice(0, 2).map((address) => `<p class="text-[#5A4638]">${h(address.label)} · ${h(address.city)}${h(address.district)}${h(address.detail)}</p>`).join("")}</div>${profileOrderCards()}${profileAccountActions()}</div>`;
   };
 
   const originalNavigate = navigateTo;
@@ -945,8 +956,8 @@
   window.addEventListener("DOMContentLoaded", () => {
     window.addEventListener("popstate", () => {
       const orderId = new URL(location.href).searchParams.get("orderId");
-      if (!orderId) { appState.currentPage = "profile"; renderCurrentPage(); return; }
-      appState.currentPage = "progress";
+      if (!orderId) { appState.currentPage = window.PetWorldNavigation?.currentView() || "profile"; renderCurrentPage(); return; }
+      appState.currentPage = window.PetWorldNavigation?.currentView() || "progress";
       void act(async () => { await loadOrder(orderId); });
     });
     document.getElementById("main-content")?.addEventListener("click", (event) => {

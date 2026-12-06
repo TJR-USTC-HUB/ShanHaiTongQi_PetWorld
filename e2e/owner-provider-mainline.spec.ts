@@ -41,24 +41,26 @@ test("主人和宠托师通过页面点击完成撮合单主线", async ({ brows
     const pet = (await (await owner.request.post("/api/pets", { data: { name: "页面链路猫", species: "猫", profile: { personality: "怕生", feeding: { amountG: 40 }, careNotes: "保持安静" } } })).json()).data.pet as { id: string; name: string };
     const conversation = (await (await owner.request.post("/api/conversations", { data: { fresh: true } })).json()).data.conversation as { conversationId: string };
 
-    await owner.goto(`/assistant?conversationId=${conversation.conversationId}`);
-    await expect(owner).toHaveURL(new RegExp(`/assistant\\?conversationId=${conversation.conversationId}`));
-    await owner.locator('textarea[placeholder="说说宠物和这次照护需求"]').fill(`请为${pet.name}安排猫咪上门照护，2030-01-02 09:00到10:00，海淀区，预算80元。`);
+    await owner.goto(`/mobile?view=publish&conversationId=${conversation.conversationId}`);
+    expect(new URL(owner.url()).searchParams.get("conversationId")).toBe(conversation.conversationId);
+    await owner.locator('#chat-input').fill(`请为${pet.name}安排猫咪上门照护，2030-01-02 09:00到10:00，海淀区，预算80元。`);
     await owner.getByRole("button", { name: "发送" }).click();
-    const draft = owner.locator("section.ui-card").filter({ has: owner.getByRole("heading", { name: "照护方案", exact: true }) });
+    const draft = owner.locator("section.scrap-card").filter({ has: owner.getByRole("heading", { name: "照护方案 · 需求草稿", exact: true }) });
     await expect(draft).toBeVisible({ timeout: 15_000 });
-    await expect(draft).toContainText("待补充：服务地点");
+    await expect(draft).toContainText("待补充：服务地址");
     const address = await owner.request.post("/api/addresses", { data: { label: "家", district: "海淀区", detail: "测试路一号楼 101 室", isDefault: true } });
     expect(address.ok(), await address.text()).toBeTruthy();
-    await draft.getByRole("link", { name: /选择或更换服务地址/ }).click();
+    await owner.getByRole("link", { name: /管理常用地址/ }).click();
     await owner.getByRole("button", { name: "使用此地址" }).click();
-    await expect(owner).toHaveURL(new RegExp(`/assistant\\?conversationId=${conversation.conversationId}`));
-    await owner.locator("section.ui-card").filter({ has: owner.getByRole("heading", { name: "照护方案", exact: true }) }).getByRole("button", { name: "确认需求并建单" }).click();
-    await expect(owner.getByRole("heading", { name: /照护方案 v\d+/ })).toBeVisible({ timeout: 30_000 });
+    await expect(owner).toHaveURL(/\/mobile\?/);
+    expect(new URL(owner.url()).searchParams.get("conversationId")).toBe(conversation.conversationId);
+    await owner.getByTestId("create-order").click();
+    await expect(owner.getByRole("heading", { name: "一页小小的约定" })).toBeVisible({ timeout: 30_000 });
     const conversationState = await owner.request.get(`/api/conversations/${conversation.conversationId}`);
     expect(conversationState.ok(), await conversationState.text()).toBeTruthy();
     const orderId = ((await conversationState.json()).data.conversation as { orderId?: string }).orderId;
     expect(orderId).toBeTruthy();
+    await owner.goto(`/orders/${orderId}`);
 
     await owner.getByLabel("疫苗情况").fill("主人已提供疫苗记录，接单时核对");
     await owner.getByLabel("饮水类型").fill("常温饮用水");

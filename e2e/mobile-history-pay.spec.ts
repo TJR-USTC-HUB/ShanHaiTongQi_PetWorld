@@ -12,7 +12,7 @@ async function loginFreshOwner(page: Page) {
   await page.getByLabel("手机号", { exact: true }).fill(`136${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码", { exact: true }).fill("246810");
   await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-  await expect(page).toHaveURL(/\/assistant$/);
+  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
 }
 const navigate = (page: Page, target: string) => page.evaluate((name) => (window as unknown as { navigateTo: (page: string) => void }).navigateTo(name), target);
 

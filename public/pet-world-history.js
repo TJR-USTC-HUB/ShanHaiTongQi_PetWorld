@@ -50,7 +50,7 @@
     try {
       const response = await fetch(`/api/me/history?mode=${state.mode}`, { credentials: 'same-origin', cache: 'no-store' });
       const body = await response.json().catch(() => null);
-      if (response.status === 401) throw new Error('请先登录');
+      if (response.status === 401) { location.replace(`/login?next=${encodeURIComponent(location.pathname + location.search)}`); return; }
       if (!response.ok) throw new Error(body && body.error && body.error.message || '历史会话暂时打不开');
       const data = body && body.data || {};
       state.items = state.mode === 'sitter' ? (data.orders || []).map(order => ({ id: order.id, orderId: order.id, title: order.title, updatedAt: order.updatedAt, priceCents: order.priceCents })) : (data.sessions || []).filter(session => !session.empty);

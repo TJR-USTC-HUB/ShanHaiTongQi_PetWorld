@@ -30,7 +30,7 @@ export function authCookieOptions(expiresAt: Date) {
   // on the local HTTP dev server. Keep the binding/verifier cookies usable for
   // the fake gateway and local integration flow while retaining HTTPS-only
   // transport in deployed environments.
-  return { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production", expires: expiresAt, path: "/" };
+  return { httpOnly: true, sameSite: "lax" as const, secure: process.env.NODE_ENV === "production" || (process.env.APP_URL ?? "").startsWith("https://"), expires: expiresAt, path: "/" };
 }
 
 export async function createAuthIntent(input?: { returnRouteKey?: string }) {

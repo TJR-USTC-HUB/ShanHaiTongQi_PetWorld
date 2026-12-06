@@ -11,7 +11,7 @@ export async function POST(request: NextRequest) {
     const { admin, token, expiresAt } = await authenticateAdmin({ ...input, ip: request.headers.get("x-real-ip") });
     const response = jsonOk({ admin }, { headers: { "cache-control": "no-store" } });
     response.cookies.set(ADMIN_SESSION_COOKIE, token, {
-      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", expires: expiresAt, path: "/",
+      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" || (process.env.APP_URL ?? "").startsWith("https://"), expires: expiresAt, path: "/",
     });
     return response;
   } catch (error) { return handleError(error); }

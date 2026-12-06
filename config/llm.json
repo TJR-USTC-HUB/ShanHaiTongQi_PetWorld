@@ -51,6 +51,16 @@
       "response_format": false,
       "token_limit_parameter": "max_tokens",
       "request_defaults": {}
+    },
+    "aikeyhub": {
+      "base_url": "http://127.0.0.1:9410",
+      "model": "deepseek-flash",
+      "supports_images": false,
+      "supports_tool_calls": true,
+      "supports_vision": false,
+      "key_env": "AIKEYHUB_DEVICE_FILE",
+      "token_limit_parameter": "max_tokens",
+      "request_defaults": { "thinking": { "type": "disabled" } }
     }
   }
 }
