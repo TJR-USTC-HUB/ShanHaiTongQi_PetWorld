@@ -95,7 +95,7 @@
     stage?.destroy();stage=null;
     const night=ui.screen==='keepsake'&&data()?.twin.keepsakeEnabledAt;
     shell.classList.toggle('night',Boolean(night)); document.body.toggleAttribute('data-night',Boolean(night));
-    if (!pet()) { root.innerHTML=`<div class="page"><div class="empty"><img src="${ART}avatar-desk-idle.jpg" alt="暖色书桌场景示意"><h1>先认识你家的毛孩子</h1><p>确认它的档案后，就能拥有自己的口袋空间。</p><br><a class="primary" href="/mobile-v2?view=publish">和小栖聊聊，建立档案</a></div></div>`;return; }
+    if (!pet()) { root.innerHTML=`<div class="page"><div class="empty"><img src="${ART}avatar-desk-idle.jpg" alt="暖色书桌场景示意"><h1>先认识你家的毛孩子</h1><p>确认它的档案后，就能拥有自己的口袋空间。</p><br><a class="primary" href="/mobile/publish">和小栖聊聊，建立档案</a></div></div>`;return; }
     if (!data()) {root.innerHTML='<div class="pocket-loading" role="status">正在读取这只宠物的真实记录…</div>';return;}
     root.innerHTML=ui.screen==='postcard'?postcardPage():ui.screen==='scrapbook'?scrapbookPage():night?keepsakePage():pocketPage();
     mountStage(); drawWaves(); updateTimer(); schedulePoll();

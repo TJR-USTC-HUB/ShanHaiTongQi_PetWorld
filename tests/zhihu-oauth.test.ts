@@ -192,6 +192,20 @@ describe("知乎 OAuth", () => {
     );
   });
 
+  it("fetchZhihuOfficialProfile 拒绝仅含昵称无唯一 ID 或业务错误码的响应，防止同名用户串号", async () => {
+    configureOAuth();
+    vi.stubEnv("ZHIHU_ACCESS_SECRET", "test-access-secret");
+    const fetcherNoId = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ Code: 0, Data: { name: "重名用户" } }))
+      .mockResolvedValueOnce(Response.json({ Code: 0, Data: { Items: [] } }));
+    await expect(fetchZhihuOfficialProfile("tok-a", fetcherNoId)).resolves.toBeNull();
+
+    const fetcherBizErr = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ Code: 40001, Data: { id: "err-id", name: "错误体" } }))
+      .mockResolvedValueOnce(Response.json({ Code: 0, Data: { Items: [] } }));
+    await expect(fetchZhihuOfficialProfile("tok-b", fetcherBizErr)).resolves.toBeNull();
+  });
+
   it("上游失败时不返回原始接口响应", async () => {
     configureOAuth();
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: "private" }, { status: 401 }));

@@ -220,24 +220,24 @@ function extractZhihuProfileFromRecord(source: Record<string, unknown>): ZhihuPr
   const rawUrl = source.url ?? source.Url;
   let urlTokenFromUrl = "";
   if (typeof rawUrl === "string" && URL.canParse(rawUrl)) {
-    const segs = new URL(rawUrl).pathname.split("/").filter(Boolean);
-    urlTokenFromUrl = segs[segs.length - 1] ?? "";
+    const parsedUrl = new URL(rawUrl);
+    if (parsedUrl.hostname === "www.zhihu.com" || parsedUrl.hostname.endsWith(".zhihu.com")) {
+      const m = parsedUrl.pathname.match(/^\/(?:people|org)\/([^/]+)/);
+      if (m?.[1]) urlTokenFromUrl = decodeURIComponent(m[1]).trim();
+    }
   }
   const rawId = source.id ?? source.user_id ?? source.open_id ?? source.uid
     ?? source.url_token ?? source.UrlToken ?? (urlTokenFromUrl || undefined);
   const id = typeof rawId === "number" && Number.isSafeInteger(rawId)
     ? String(rawId)
     : typeof rawId === "string" ? rawId.trim() : "";
+  // 严禁仅凭 displayName 哈希充当唯一标识，避免同名知乎用户登录到同一账号
+  if (!id) return null;
   const rawName = source.name ?? source.Fullname ?? source.fullname ?? source.nickname;
   const displayName = typeof rawName === "string" && rawName.trim() ? rawName.trim().slice(0, 64) : undefined;
   const rawAvatar = source.avatar_url ?? source.AvatarUrl ?? source.avatarUrl;
   const avatarUrl = typeof rawAvatar === "string" && parseHttpsUrl(rawAvatar) ? rawAvatar : undefined;
-  if (!id && !displayName) return null;
-  return {
-    id: id || `name_${createHash("sha256").update(displayName!).digest("hex").slice(0, 20)}`,
-    displayName,
-    avatarUrl,
-  };
+  return { id, displayName, avatarUrl };
 }
 
 export async function fetchZhihuOfficialProfile(
@@ -266,7 +266,9 @@ export async function fetchZhihuOfficialProfile(
     });
     if (res.ok) {
       const body = asRecord(await res.json());
-      const source = asRecord(body?.data) ?? asRecord(body?.Data) ?? asRecord(body?.user) ?? body;
+      const bizCode = body?.Code ?? body?.code;
+      const bizOk = bizCode === undefined || bizCode === 0 || bizCode === 20000 || bizCode === "0" || bizCode === "20000";
+      const source = bizOk ? (asRecord(body?.data) ?? asRecord(body?.Data) ?? asRecord(body?.user) ?? body) : undefined;
       if (source) {
         const parsed = extractZhihuProfileFromRecord(source);
         if (parsed) return parsed;

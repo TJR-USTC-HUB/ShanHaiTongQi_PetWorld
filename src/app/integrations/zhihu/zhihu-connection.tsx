@@ -39,7 +39,8 @@ export default function ZhihuConnection() {
     finally { setBusy(false); }
   }
   return <main className="auth-page"><Card className="auth-card">
-    <a href="/mobile-v2?view=profile">← 返回手机端</a>
+    {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+    <a href="/mobile/me">← 返回手机端</a>
     <div className="brand-mark">山海同栖 · 知乎连接</div><h1>连接你的知乎资料</h1>
     <p>授权后按需读取自己的公开创作、关注与收藏。资料不会自动加入宠物档案，也不会分享给服务方。</p>
     {error && <StatusCard type="error" title="本次操作未完成" description={error} />}

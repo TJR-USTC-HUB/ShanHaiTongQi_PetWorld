@@ -53,6 +53,11 @@
     const url = new URL(location.href);
     url.pathname = `/mobile/${section}`;
     url.searchParams.delete('view');
+    url.searchParams.delete('confirm');
+    url.searchParams.delete('reopen');
+    if (section !== 'service' && section !== 'sitter') {
+      url.searchParams.delete('orderId');
+    }
     const target = `${url.pathname}${url.search}`;
     if (`${location.pathname}${location.search}` !== target) {
       history[replace ? 'replaceState' : 'pushState']({ section }, '', target);

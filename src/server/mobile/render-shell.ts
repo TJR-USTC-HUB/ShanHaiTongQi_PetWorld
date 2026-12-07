@@ -33,11 +33,12 @@ const legacyViewToSection: Record<string, MobileSection> = {
 
 export function sectionFromLegacyView(view?: string | null): MobileSection {
   if (!view) return "home";
-  return legacyViewToSection[view.toLowerCase()] ?? "home";
+  const key = view.toLowerCase();
+  return Object.hasOwn(legacyViewToSection, key) ? legacyViewToSection[key] : "home";
 }
 
 export function isMobileSection(value: string): value is MobileSection {
-  return value in sectionToInitial;
+  return Object.hasOwn(sectionToInitial, value);
 }
 
 export function buildMobileSectionUrl(section: MobileSection, searchParams: URLSearchParams): string {
