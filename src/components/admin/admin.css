@@ -1,5 +1,13 @@
-.admin-app { min-height: 100dvh; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: 64px minmax(0, 1fr); background: var(--bg); font-size: 14px; }
-.admin-app h1, .admin-login-page h1 { margin: 0; font-size: 25px; }
+.admin-app { min-height: 100dvh; display: grid; grid-template-columns: 220px minmax(0, 1fr); grid-template-rows: 64px minmax(0, 1fr); background: var(--bg); font-size: 14px; font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif; }
+.admin-record-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.admin-record-check { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.admin-record-check input { width: auto; min-height: auto; accent-color: var(--trust); }
+.admin-record-pagination { margin-top: 16px; }
+.admin-record-collections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-top: 20px; }
+.admin-record-collections .admin-list { max-height: 320px; overflow: auto; }
+.admin-nav[href="/admin/pets"]::before, .admin-nav[href="/admin/users"]::before { background: var(--text-muted); mask: url('/icons/admin/admin-order-manage.default.svg') center / contain no-repeat; }
+.admin-nav.active[href="/admin/pets"]::before, .admin-nav.active[href="/admin/users"]::before { background: var(--brand-strong); }
+.admin-app h1, .admin-login-page h1 { margin: 0; font-size: 25px; font-family: "ZCOOL KuaiLe", "Noto Sans SC", sans-serif; font-weight: 400; }
 .admin-app h2 { font-size: 18px; }
 .admin-app h3 { margin: 0; font-size: 15px; }
 .admin-app p { margin: 0; }

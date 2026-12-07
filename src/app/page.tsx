@@ -1,10 +1,8 @@
-import { redirect } from "next/navigation";
 import { AppCover } from "@/components/cover/AppCover";
 import { getCurrentUser } from "@/server/auth/session";
 
-/** 未登录访客先看封面，上滑进入登录；已登录用户直接进入手机端（/mobile → 线稿手账）。 */
+/** 进入网站展示全屏暖纸开屏动画并自动跳转（已登录进首页，未登录进登录页）。 */
 export default async function HomePage() {
   const user = await getCurrentUser();
-  if (user) redirect("/mobile/home");
-  return <AppCover signedIn={false} displayName={null} />;
+  return <AppCover signedIn={Boolean(user)} displayName={user?.displayName ?? null} />;
 }

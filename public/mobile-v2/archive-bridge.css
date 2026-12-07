@@ -1,27 +1,145 @@
-.pocket-entry{display:flex;align-items:center;gap:14px;text-decoration:none;color:#3e2c21;background:#fff8ef;border:1px solid #eadbca;border-radius:18px;padding:15px;margin:16px 0;box-shadow:0 4px 0 #eaddce50;}
-.pocket-entry>span:first-child{font-size:28px;line-height:1;width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:#ffe9d2;color:#b9531a;flex-shrink:0;}
-.pocket-entry strong{display:block;font-size:17px;}
-.pocket-entry small{display:block;font-size:12px;color:#8e796c;margin-top:4px;}
-.pocket-entry>span:last-child{margin-left:auto;color:#b9531a;}
-/* 与 P1 对齐的暖手账二栏分段 Tab */
-.archive-seg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#f0e6d8;border:1px solid #e7d8c6;border-radius:14px;}
-.archive-seg-tab{display:flex;align-items:center;justify-content:center;min-height:36px;border-radius:10px;font-size:13px;font-weight:600;color:#7a6f66;text-decoration:none;border:0;background:transparent;}
-.archive-seg-tab.active{background:#fffdf9;color:#b9531a;box-shadow:0 2px 6px rgba(118,99,73,.1);}
-/* 为档案管理留足底部安全区，避免被左下角阿浪浮窗遮挡 */
-.pocket-archive-manage{margin:18px 0 156px;padding:15px;border:1px dashed #d6c5b1;border-radius:16px;color:#7a6f66;font-size:14px;background:#fffdf9;}
-.pocket-archive-manage summary{cursor:pointer;font-weight:600;color:#5a4638;}
-.pocket-archive-manage a{display:block;color:#b9531a;padding-top:14px;text-decoration:none;min-height:44px;}
-.pocket-history-links{margin-top:18px;padding:15px;background:#fffdf9;border:1px solid #eadbca;border-radius:16px;}
-.pocket-history-links h3{font-size:17px;margin:0 0 10px;}
-.pocket-history-links a{display:flex;justify-content:space-between;gap:12px;padding:12px 0;color:#7a6f66;border-top:1px dashed #eadbca;font-size:14px;text-decoration:none;}
-.pocket-history-links a span:last-child{color:#b9531a;}
-/* 新用户（含首次知乎一键登录）暖纸手账引导卡 */
-.pocket-onboarding-card{background:#fff8ef;border:1px solid #eadbca;border-radius:18px;padding:16px;margin:8px 0 14px;box-shadow:0 4px 0 #eaddce50;}
-.pocket-onboarding-head{display:flex;align-items:flex-start;gap:12px;margin-bottom:12px;}
-.pocket-onboarding-head>span{width:40px;height:40px;border-radius:12px;background:#ffe9d2;color:#b9531a;display:grid;place-items:center;font-size:20px;flex-shrink:0;}
-.pocket-onboarding-head strong{display:block;font-size:16px;color:#3e2c21;}
-.pocket-onboarding-head small{display:block;font-size:12px;color:#7a6f66;margin-top:4px;line-height:1.5;}
-.pocket-onboarding-actions{display:flex;gap:8px;flex-wrap:wrap;}
-.pocket-btn-primary{flex:1;min-width:160px;min-height:42px;border-radius:12px;background:#e8674a;color:#fff;font-size:13px;font-weight:600;border:0;padding:8px 12px;cursor:pointer;}
-.pocket-btn-primary:disabled{opacity:.6;cursor:wait;}
-.pocket-btn-secondary{min-height:42px;border-radius:12px;background:#fffdf9;color:#5a4638;border:1px solid #d6c5b1;font-size:13px;font-weight:600;padding:8px 14px;cursor:pointer;}
+/* ================= V2/V2.1 暖纸手账统一样式（零 Emoji + 小鱼干抠图 + 长条猫气泡 + 我的页） ================= */
+.v2-ico{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex-shrink:0;display:inline-block;vertical-align:middle}
+.v2-ico-sm{width:13px;height:13px}
+.v2-ico-lg{width:20px;height:20px}
+
+.pocket-entry{display:flex;align-items:center;gap:14px;text-decoration:none;color:#3e2c21;background:#fff8ef;border:1px solid #eadbca;border-radius:18px;padding:15px;margin:16px 0;box-shadow:0 4px 0 #eaddce50}
+.pocket-entry>span:first-child{font-size:28px;line-height:1;width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:#ffe9d2;color:#b9531a;flex-shrink:0}
+.pocket-entry strong{display:block;font-size:17px}
+.pocket-entry small{display:block;font-size:12px;color:#8e796c;margin-top:4px}
+.pocket-entry>span:last-child{margin-left:auto;color:#b9531a}
+
+/* 左口袋陪伴 / 右档案与记录 分段 Tab */
+.archive-seg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#f2e8dc;border:1px solid #e7d8c6;border-radius:14px;margin-bottom:10px}
+.archive-seg-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border-radius:10px;font-size:13px;font-weight:600;color:#7a6f66;text-decoration:none;border:0;background:transparent;cursor:pointer}
+.archive-seg-tab.active{background:#fffdf9;color:#4a3a2e;box-shadow:0 2px 6px rgba(118,99,73,.12)}
+
+/* 小[鱼干图]干存折标题 */
+.v2-fish-title-row{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 0;margin-bottom:6px}
+.v2-fish-title{font-family:'ZCOOL KuaiLe','Noto Sans SC',cursive;font-size:24px;color:#3b2b21;display:inline-flex;align-items:center;gap:2px;margin:0;line-height:1.2}
+.fish-cutout-inline{height:21px;width:auto;display:inline-block;vertical-align:middle;margin:0 1px;transform:rotate(-5deg) translateY(-1px);filter:drop-shadow(0 2px 3px rgba(122,82,46,.18))}
+
+/* 同级排列 + 悬浮不撑开切换菜单 */
+.v2-archive-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;position:relative;z-index:25;margin-bottom:8px}
+.v2-level-label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#7f6c5d;white-space:nowrap}
+.v2-switcher-wrap{position:relative}
+.v2-switcher-btn{display:inline-flex;align-items:center;gap:6px;background:#fffdf9;border:1px solid #e5d5c3;border-radius:999px;padding:5px 11px;font-size:12px;color:#4a3a2e;font-weight:600;box-shadow:0 3px 10px rgba(95,68,45,.06);cursor:pointer;max-width:190px}
+.v2-switcher-btn .v2-sw-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.v2-switcher-btn .v2-sw-count{color:#e8674a;flex-shrink:0}
+.v2-switcher-menu{position:absolute;top:calc(100% + 6px);right:0;width:196px;background:rgba(255,253,249,.98);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #e5d5c3;border-radius:14px;padding:6px;box-shadow:0 14px 28px rgba(74,58,46,.18);z-index:45;display:none}
+.v2-switcher-menu.open{display:block}
+.v2-switcher-item{display:flex;align-items:center;justify-content:space-between;width:100%;padding:8px 10px;border:0;border-radius:9px;background:transparent;font-size:12.5px;color:#4a3a2e;text-align:left;cursor:pointer}
+.v2-switcher-item.active{background:#fce8df;color:#c94f35;font-weight:700}
+
+/* 紧凑手机端宠物档案卡（右上服务历史 + 右下口袋图标） */
+.v2-pet-card{background:linear-gradient(165deg,#fffdf9 0%,#fff6ec 100%);border:1.5px solid #ebd9c6;border-radius:20px;padding:13px 13px 12px;position:relative;box-shadow:0 8px 22px rgba(110,78,52,.08)}
+.v2-pet-tape{position:absolute;top:-7px;left:24px;width:46px;height:13px;border-radius:2px;background:repeating-linear-gradient(45deg,rgba(109,154,122,.28),rgba(109,154,122,.28) 5px,rgba(233,243,236,.5) 5px,rgba(233,243,236,.5) 10px);transform:rotate(-3deg)}
+.v2-history-corner{position:absolute;top:11px;right:12px;display:inline-flex;align-items:center;gap:3px;padding:3px 9px;border-radius:999px;border:0;background:rgba(252,232,223,.78);color:#c94f35;font-size:11.5px;font-weight:600;cursor:pointer}
+.v2-pet-top{display:flex;align-items:center;gap:11px;padding-right:76px}
+.v2-pet-avatar{width:56px;height:56px;border-radius:15px;overflow:hidden;border:2px solid #fff;box-shadow:0 4px 10px rgba(90,62,38,.12);background:#fff8ef;position:relative;flex-shrink:0;display:flex;align-items:center;justify-content:center;color:#9a7b64}
+.v2-pet-avatar img{width:100%;height:100%;object-fit:cover}
+.v2-pet-avatar-btn{position:absolute;bottom:0;left:0;right:0;background:rgba(54,40,30,.58);color:#fff;font-size:9px;text-align:center;padding:2px 0;border:0;cursor:pointer}
+.v2-pet-name-row{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.v2-pet-name{font-family:'ZCOOL KuaiLe','Noto Sans SC',cursive;font-size:19px;color:#3b2b21;margin:0}
+.v2-pet-species{font-size:10.5px;color:#b87a30;background:#fdf2e3;padding:2px 7px;border-radius:999px;font-weight:600}
+.v2-meta-pills{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
+.v2-meta-pill{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:#7f6c5d;background:#fff;border:1px solid #efe3d4;padding:2px 7px;border-radius:8px}
+.v2-pet-divider{border:0;border-top:1px dashed #e7d7c5;margin:10px 0 9px}
+.v2-info-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.v2-info-tile{background:rgba(255,255,255,.88);border:1px solid #f0e4d6;border-radius:11px;padding:7px 8px}
+.v2-info-tile.full{grid-column:1 / -1}
+.v2-info-k{display:flex;align-items:center;gap:4px;font-size:10.5px;color:#9a8578;margin-bottom:2px}
+.v2-info-v{font-size:12px;color:#3b2b21;font-weight:500;line-height:1.38}
+.v2-pet-footer{margin-top:10px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.v2-pet-actions{display:flex;gap:6px;flex-wrap:wrap}
+.v2-btn-chip{display:inline-flex;align-items:center;gap:4px;background:#fff;border:1px solid #e6d6c5;color:#4a3a2e;font-size:11.5px;font-weight:600;padding:6px 10px;border-radius:10px;cursor:pointer}
+.v2-pocket-corner-wrap{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+.v2-pocket-corner-tip{font-size:10.5px;color:#9a8578;white-space:nowrap}
+.v2-pocket-corner{width:36px;height:36px;border-radius:12px;background:linear-gradient(135deg,#f8e3d6,#fceee4);border:1.5px solid #ecc6b2;color:#c94f35;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 4px 10px rgba(214,90,53,.14)}
+
+/* 双建档按钮 */
+.v2-dual-create{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:10px}
+.v2-btn-outline{height:42px;border-radius:14px;background:#fffdf9;border:1.5px solid #e3d1be;color:#4a3a2e;font-size:13px;font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.v2-btn-solid{height:42px;border-radius:14px;border:0;background:linear-gradient(135deg,#f0815b,#df623c);color:#fff;font-size:13px;font-weight:600;box-shadow:0 6px 14px rgba(226,102,63,.25);display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+
+/* 档案管理折叠与明信片 */
+.pocket-archive-manage{margin:14px 0 140px;padding:13px 14px;border:1px dashed #d6c5b1;border-radius:15px;color:#7a6f66;font-size:13px;background:#fffdf9}
+.pocket-archive-manage summary{cursor:pointer;font-weight:600;color:#5a4638}
+.pocket-archive-manage a{display:block;color:#b9531a;padding-top:12px;text-decoration:none;min-height:40px}
+.pocket-history-links{margin-top:12px;padding:13px 14px;background:#fffdf9;border:1px solid #eadbca;border-radius:15px}
+.pocket-history-links h3{font-size:15px;margin:0 0 8px}
+.pocket-history-links a{display:flex;justify-content:space-between;gap:10px;padding:10px 0;color:#7a6f66;border-top:1px dashed #eadbca;font-size:13px;text-decoration:none}
+.pocket-history-links a span:last-child{color:#b9531a}
+
+.pocket-onboarding-card{background:#fff8ef;border:1px solid #eadbca;border-radius:18px;padding:15px;margin:8px 0 12px;box-shadow:0 4px 0 #eaddce50}
+.pocket-onboarding-head{display:flex;align-items:flex-start;gap:11px;margin-bottom:11px}
+.pocket-onboarding-head>span{width:38px;height:38px;border-radius:12px;background:#ffe9d2;color:#b9531a;display:grid;place-items:center;flex-shrink:0}
+.pocket-onboarding-head strong{display:block;font-size:15px;color:#3e2c21}
+.pocket-onboarding-head small{display:block;font-size:12px;color:#7a6f66;margin-top:3px;line-height:1.5}
+.pocket-onboarding-actions{display:flex;gap:8px;flex-wrap:wrap}
+.pocket-btn-primary{flex:1;min-width:150px;min-height:40px;border-radius:12px;background:#e8674a;color:#fff;font-size:13px;font-weight:600;border:0;padding:8px 12px;cursor:pointer}
+.pocket-btn-primary:disabled{opacity:.6;cursor:wait}
+.pocket-btn-secondary{min-height:40px;border-radius:12px;background:#fffdf9;color:#5a4638;border:1px solid #d6c5b1;font-size:13px;font-weight:600;padding:8px 14px;cursor:pointer}
+
+/* ================= 我的页面（V2 紧凑手账布局，零 Emoji） ================= */
+.v2-me-hero{background:linear-gradient(145deg,#fffdf9 0%,#fff2e6 100%);border:1.5px solid #ecdac8;border-radius:20px;padding:14px 14px 12px;box-shadow:0 8px 20px rgba(105,75,50,.07)}
+.v2-me-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.v2-me-avatar{width:48px;height:48px;border-radius:50%;background:linear-gradient(135deg,#f3cdb6,#e69d78);border:2px solid #fff;color:#fff;display:flex;align-items:center;justify-content:center;overflow:hidden;box-shadow:0 4px 10px rgba(214,90,53,.18);flex-shrink:0}
+.v2-me-avatar img{width:100%;height:100%;object-fit:cover}
+.v2-sitter-pill{background:#eaf2f9;border:1px solid #c9dff2;color:#36658f;font-size:11.5px;font-weight:600;padding:6px 11px;border-radius:999px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap;cursor:pointer}
+.v2-me-stats{margin-top:12px;padding-top:10px;border-top:1px dashed #ead8c6;display:grid;grid-template-columns:repeat(3,1fr);text-align:center}
+.v2-stat-v{font-size:16px;font-weight:700;color:#3b2b21}
+.v2-stat-v.coral{color:#c94f35}
+.v2-stat-l{font-size:10.5px;color:#9a8578;margin-top:2px}
+.v2-me-grid{background:#fffdf9;border:1px solid #ece0d1;border-radius:18px;padding:12px 8px;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;text-align:center;box-shadow:0 5px 15px rgba(105,75,50,.05)}
+.v2-grid-btn{display:flex;flex-direction:column;align-items:center;gap:5px;border:0;background:transparent;text-decoration:none;cursor:pointer;padding:2px}
+.v2-grid-ico{width:38px;height:38px;border-radius:12px;display:flex;align-items:center;justify-content:center}
+.v2-grid-lbl{font-size:11.5px;color:#3b2b21;font-weight:600}
+.v2-grid-sub{font-size:10px;color:#9a8578;margin-top:-2px}
+.v2-comp-card{background:#fffdf9;border:1px solid #ece0d1;border-radius:17px;padding:11px 12px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.v2-comp-pills{display:flex;gap:6px}
+.v2-comp-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px 4px 5px;border-radius:999px;font-size:12px;border:1.5px solid #eadfce;background:#fdfaf5;color:#7f6c5d;cursor:pointer}
+.v2-comp-pill.active{border-color:#e8674a;background:#fce8df;color:#c94f35;font-weight:700}
+.v2-comp-pill img{width:22px;height:22px;border-radius:50%;object-fit:cover}
+.v2-me-list{background:#fffdf9;border:1px solid #ece0d1;border-radius:18px;padding:2px 13px;box-shadow:0 5px 15px rgba(105,75,50,.05)}
+.v2-me-row{display:flex;align-items:center;justify-content:space-between;width:100%;padding:11px 0;border:0;border-bottom:1px solid #f4ece1;background:transparent;font-size:13px;color:#3b2b21;text-decoration:none;cursor:pointer;text-align:left}
+.v2-me-row:last-child{border-bottom:0}
+.v2-me-row-l{display:inline-flex;align-items:center;gap:9px;font-weight:500}
+.v2-me-row-r{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#9a8578}
+
+/* ================= 对话页水彩背景 + 抽象长条猫气泡 + 向右密集猫爪进度条 ================= */
+.v2-publish-wrap{min-height:calc(100% - 8px);margin:-4px -16px 0;padding:8px 14px 86px;background:url('/mobile-v2/assets/chat-watercolor-bg.jpg') center bottom / cover no-repeat;border-radius:16px;position:relative}
+.longcat-row{display:flex;align-items:flex-end;align-self:flex-start;max-width:96%;position:relative;padding-bottom:14px;padding-top:18px}
+.longcat-tail{width:24px;height:34px;margin-right:-4px;margin-bottom:10px;flex-shrink:0;z-index:1}
+.longcat-body{position:relative;z-index:2;background:rgba(255,249,239,.97);border:2px solid #8c6548;border-radius:18px 16px 16px 18px;padding:10px 14px;font-size:13px;line-height:1.52;color:#4a3a2e;box-shadow:0 5px 14px rgba(105,75,50,.08);min-width:128px;word-break:break-word}
+.longcat-body::after{content:"";position:absolute;inset:3.5px;border:1.2px dashed rgba(212,166,126,.55);border-radius:13px;pointer-events:none}
+.longcat-head{position:absolute;top:-22px;right:-11px;width:48px;height:36px;z-index:4;pointer-events:none}
+.longcat-legs-l{position:absolute;left:10px;bottom:-15px;width:34px;height:17px;z-index:3;pointer-events:none}
+.longcat-legs-r{position:absolute;right:10px;bottom:-15px;width:34px;height:17px;z-index:3;pointer-events:none}
+.longcat-stripes{position:absolute;top:0;left:24px;width:32px;height:7px;pointer-events:none;z-index:3}
+.paw-progress-inner{display:flex;align-items:center;gap:5px;padding:3px 6px}
+.paw-step-svg{width:16px;height:16px;transform:rotate(90deg);opacity:.22;animation:paw-walk 1.4s infinite ease-in-out}
+.paw-step-svg:nth-child(even){transform:rotate(90deg) translateX(2px)}
+.paw-step-svg:nth-child(1){animation-delay:0s}
+.paw-step-svg:nth-child(2){animation-delay:.16s}
+.paw-step-svg:nth-child(3){animation-delay:.32s}
+.paw-step-svg:nth-child(4){animation-delay:.48s}
+.paw-step-svg:nth-child(5){animation-delay:.64s}
+.paw-step-svg:nth-child(6){animation-delay:.80s}
+.paw-step-svg:nth-child(7){animation-delay:.96s}
+@keyframes paw-walk{0%,100%{opacity:.2;fill:#d8c3b2}35%,65%{opacity:1;fill:#f0714f}}
+
+/* 草稿轻量触发按钮 + 右下角迷你地址胶囊 + 手账弹窗 */
+.v2-draft-trigger{display:inline-flex;align-items:center;gap:8px;background:rgba(255,253,249,.95);border:1.5px solid #e9b59d;border-radius:14px;padding:8px 13px;box-shadow:0 6px 16px rgba(214,90,53,.12);font-size:12px;color:#4a3a2e;font-weight:600;cursor:pointer;margin-left:16px}
+.v2-draft-dot{width:8px;height:8px;border-radius:50%;background:#f0714f;flex-shrink:0}
+.v2-mini-addr-dock{display:flex;justify-content:flex-end;margin-top:8px}
+.v2-mini-addr-pill{display:inline-flex;align-items:center;gap:5px;background:rgba(255,253,249,.93);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border:1px solid #e4d2bf;border-radius:999px;padding:5px 11px;font-size:11.5px;color:#5a4638;font-weight:500;box-shadow:0 5px 14px rgba(84,58,38,.10);cursor:pointer}
+.v2-modal-backdrop{position:fixed;inset:0;z-index:80;background:rgba(54,40,30,.42);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);display:flex;align-items:flex-end;justify-content:center;padding:12px}
+.v2-modal-sheet{width:min(100%,410px);max-height:82vh;overflow-y:auto;background:#fffdf9;border:1.5px solid #e6d4c0;border-radius:24px;padding:18px 16px 20px;box-shadow:0 18px 42px rgba(54,40,30,.24)}
+.v2-modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.v2-modal-title{font-family:'ZCOOL KuaiLe','Noto Sans SC',cursive;font-size:19px;color:#3b2b21;margin:0}
+.v2-modal-close{border:1px solid #e6d5c3;background:#fdf6ee;color:#5a4638;font-size:12px;padding:4px 11px;border-radius:999px;cursor:pointer}
+.v2-field-stack{display:flex;flex-direction:column;gap:9px}
+.v2-field-stack label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#7f6c5d}
+.v2-field-stack input,.v2-field-stack textarea,.v2-field-stack select{width:100%;border:1.5px solid #eadfce;border-radius:11px;background:#fcf8f2;padding:8px 10px;font-size:13px;color:#3b2b21;outline:none}
+.v2-field-stack input:focus,.v2-field-stack textarea:focus{border-color:#e8674a}

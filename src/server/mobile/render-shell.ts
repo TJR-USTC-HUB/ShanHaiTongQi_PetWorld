@@ -65,7 +65,6 @@ export async function renderMobileShell(request: NextRequest, section: MobileSec
   const shell = await readFile(join(process.cwd(), "public", "pet-world.html"), "utf8");
   const html = shell
     .replace('<script src="https://cdn.tailwindcss.com"></script>', '<link rel="stylesheet" href="/mobile-v2/shell.css">')
-    .replace(/<link[^>]+href="https:\/\/fonts\.(?:googleapis|gstatic)\.com[^>]*>/g, "")
     .replace(
       "</head>",
       `<link rel="stylesheet" href="/mobile-v2/archive-bridge.css"><script>window.PetWorldEntry="/mobile";window.__MOBILE_ROUTE_CONFIG__=${boot};</script></head>`,

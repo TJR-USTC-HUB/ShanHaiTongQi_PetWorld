@@ -510,11 +510,15 @@
     .menu-icon{display:inline-flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:4px;width:30px;height:24px;padding:0 6px;margin:-2px 2px 0 -8px;background:transparent;border:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
     .menu-icon .bar-long,.menu-icon .bar-short{display:block;height:2px;border-radius:2px;background:#5A4638}
     .menu-icon .bar-long{width:17px}.menu-icon .bar-short{width:10px}
-    .history-overlay{position:absolute;inset:0;z-index:60;background:rgba(59,43,33,.38);opacity:0;pointer-events:none;transition:opacity .2s}
+    .history-overlay{position:absolute;inset:0;z-index:60;background:rgba(54,40,30,.32);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);opacity:0;pointer-events:none;transition:opacity .22s ease}
     .history-overlay.open{opacity:1;pointer-events:auto}
-    .history-drawer{position:absolute;top:0;bottom:0;left:0;width:84%;max-width:330px;z-index:61;background:#FFFDF9;border-right:1.5px solid #6B4F3A;box-shadow:6px 0 0 rgba(90,70,56,.12);transform:translateX(-102%);transition:transform .22s ease;display:flex;flex-direction:column}
+    .history-drawer{position:absolute;top:0;bottom:0;left:0;width:84%;max-width:336px;z-index:61;background:#FFFDF9 url('/mobile-v2/assets/drawer-watercolor-bg.jpg') center bottom / cover no-repeat;border-right:1.5px solid rgba(235,218,200,.95);box-shadow:12px 0 34px rgba(54,40,30,.22);transform:translateX(-104%);transition:transform .24s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column;overflow:hidden}
     .history-drawer.open{transform:translateX(0)}
-    .history-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:10px 4px;border-bottom:1px dashed rgba(154,133,120,.45);background:transparent}
+    .history-drawer-wash{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(255,252,247,.92) 0%,rgba(255,249,242,.80) 48%,rgba(255,244,234,.28) 74%,rgba(255,244,234,.06) 100%);z-index:0}
+    .history-drawer-frosted{position:absolute;top:0;left:0;right:0;height:60%;pointer-events:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);mask-image:linear-gradient(180deg,#000 62%,transparent 100%);z-index:0}
+    .history-drawer-head,.history-drawer-body{position:relative;z-index:2}
+    .history-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:11px 12px;margin-bottom:9px;border:1px solid rgba(235,218,200,.95);border-radius:15px;background:rgba(255,253,249,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 4px 12px rgba(90,62,38,.06)}
+    .history-row.current{border-color:rgba(232,103,74,.55);background:rgba(255,248,242,.92)}
     .history-row.current .history-title{color:#E8674A}
     .role-pill{
       font-size:9px; font-weight:700; padding:1px 6px; border-radius:99px;
@@ -642,11 +646,13 @@
     <!-- 历史会话抽屉 -->
     <div id="history-overlay" class="history-overlay" onclick="closeHistory()"></div>
     <aside id="history-drawer" class="history-drawer" aria-label="历史会话" aria-hidden="true">
-      <div class="flex items-center justify-between px-4 pt-4 pb-2">
-        <div><h2 class="font-hand text-lg text-[#3B2B21]">历史会话</h2><p id="history-sub" class="text-[10px] text-[#9A8578]">每次任务的内容和时间</p></div>
-        <button onclick="closeHistory()" aria-label="关闭历史会话" class="text-xs bg-[#FDEBDA] px-2.5 py-1 rounded-full">关闭</button>
+      <div class="history-drawer-wash" aria-hidden="true"></div>
+      <div class="history-drawer-frosted" aria-hidden="true"></div>
+      <div class="history-drawer-head flex items-center justify-between px-4 pt-4 pb-3">
+        <div><h2 class="font-hand text-xl text-[#3B2B21]">历史会话</h2><p id="history-sub" class="text-[11px] text-[#7F6C5D]">每次任务的内容和时间</p></div>
+        <button onclick="closeHistory()" aria-label="关闭历史会话" class="text-xs bg-[#FFFDF9]/90 border border-[#E6D5C3] text-[#4A3A2E] px-3 py-1 rounded-full shadow-xs">关闭</button>
       </div>
-      <div id="history-list" class="flex-1 overflow-y-auto px-4 pb-6"></div>
+      <div id="history-list" class="history-drawer-body flex-1 overflow-y-auto px-4 pb-8"></div>
     </aside>
 
     <!-- 页面主内容滚动区 -->

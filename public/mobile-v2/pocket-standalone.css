@@ -14,3 +14,13 @@ body[data-night]{background:#161c2b}.pocket-shell.night{background:var(--night);
 /* Fix bottom whitespace on mobile & prevent bottom-nav clipping in desktop 1280x800 frame */
 .page{min-height:calc(100dvh - 42px);display:flex;flex-direction:column}.bottom-nav{margin-top:auto}
 @media(max-width:600px){.page{min-height:100dvh}}
+
+/* V2 手账字体与 5 键「换场景」样式 */
+body[data-pocket-standalone]{font-family:'Noto Sans SC',-apple-system,BlinkMacSystemFont,sans-serif}
+body[data-pocket-standalone] .page-title,body[data-pocket-standalone] h1,body[data-pocket-standalone] .sheet-head h2{font-family:'ZCOOL KuaiLe','Noto Sans SC',cursive}
+.tools.tools-5{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.tools.tools-5 .tool{padding:9px 2px;font-size:11px}
+.scene-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.scene-option{display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:14px;border:1.5px solid #e7d8c6;background:#fffdf9;cursor:pointer;text-align:center;font-size:12px;color:#4a3a2e;font-weight:600}
+.scene-option.active{border-color:#e8674a;background:#fce8df;color:#c94f35}
+.scene-option img{width:100%;height:88px;object-fit:cover;border-radius:10px}

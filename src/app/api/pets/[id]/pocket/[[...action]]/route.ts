@@ -8,6 +8,8 @@ import { prisma } from "@/server/db";
 import { interactWithPocket } from "@/server/pocket/interaction";
 import { pocketStream } from "@/server/pocket/stream";
 import { processKeepsakeRebuild } from "@/server/pocket/keepsake";
+import { changePocketScene, POCKET_PRESET_SCENES } from "@/server/pocket/scenes";
+import { jsonRecord } from "@/server/pet-profile";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -37,7 +39,11 @@ export async function GET(request: Request, context: Context) {
   try {
     const user = await requireCurrentUser();
     const { id, action = [] } = await context.params;
-    if (!action.length) return v5JsonOk(await pocketState(id, user.id), traceId);
+    if (!action.length) {
+      const pet = await assertOwner(id, user.id);
+      const prefs = jsonRecord(pet.publicPrefs);
+      return v5JsonOk({ ...await pocketState(id, user.id), activeSceneUrl: prefs.pocketSceneUrl ?? null, activeSceneLabel: prefs.pocketSceneLabel ?? null, presetScenes: POCKET_PRESET_SCENES }, traceId);
+    }
     if (action[0] === "jobs" && action.length === 2) return v5JsonOk(await jobForOwner(id, user.id, action[1]), traceId);
     if (action[0] === "assets" && action.length === 2) {
       const result = await pocketAssetForOwner(id, user.id, action[1]);
@@ -64,6 +70,7 @@ async function mutate(request: Request, context: Context) {
     const user = await requireCurrentUser();
     const { id, action = [] } = await context.params;
     const key = requireRequestKey(request);
+    if (action[0] === "scene" && action.length === 1 && request.method === "POST") return v5JsonOk(await changePocketScene(request, id, user.id, key), traceId);
     if (action[0] === "upload" && action.length === 1 && request.method === "POST") {
       const length = Number(request.headers.get("content-length") || 0);
       if (length > MAX_POCKET_BYTES + 1024 * 1024) throw new V5ApiError("FILE_TOO_LARGE", "文件不能超过 40MB", 413);
