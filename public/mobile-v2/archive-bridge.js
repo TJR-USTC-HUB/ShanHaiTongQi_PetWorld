@@ -32,9 +32,15 @@
     return (m && sectionToView[m[1].toLowerCase()]) || window.__MOBILE_ROUTE_CONFIG__ || null;
   }
 
-  // Override PetWorldNavigation.currentView so owner bootstrap respects /mobile/<section>
+  // Override PetWorldNavigation.initialView & currentView so bootstrap respects /mobile/<section>
   if (window.PetWorldNavigation) {
+    const origInitialView = window.PetWorldNavigation.initialView;
     const origCurrentView = window.PetWorldNavigation.currentView;
+    window.PetWorldNavigation.initialView = function () {
+      const cfg = routeConfigFromLocation();
+      if (cfg && cfg.role === 'owner') return cfg.view;
+      return typeof origInitialView === 'function' ? origInitialView() : 'home';
+    };
     window.PetWorldNavigation.currentView = function () {
       const cfg = routeConfigFromLocation();
       if (cfg && cfg.role === 'owner') return cfg.view;
@@ -54,11 +60,11 @@
   }
 
   function applyRouteFromPath() {
-    const m = location.pathname.match(/^\/mobile\/([a-z]+)\/?$/i);
-    const cfg = (m && sectionToView[m[1].toLowerCase()]) || window.__MOBILE_ROUTE_CONFIG__;
+    const cfg = routeConfigFromLocation();
     if (!cfg) return;
-    if (cfg.role === 'sitter' && appState.role !== 'sitter' && typeof toggleRole === 'function') {
-      toggleRole();
+    if (cfg.role === 'sitter') {
+      if (typeof setRole === 'function') setRole('sitter', true);
+      else { appState.role = 'sitter'; appState.currentPage = 'tasks'; }
     } else if (cfg.role === 'owner') {
       appState.role = 'owner';
       appState.currentPage = cfg.view || 'home';
