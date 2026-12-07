@@ -18,7 +18,7 @@ export default function LoginPage() {
       .catch(() => {});
   }, []);
 
-  const finishLogin = () => { window.location.replace(safeLoginReturn(new URLSearchParams(window.location.search).get("next"), "/mobile")); };
+  const finishLogin = () => { window.location.replace(safeLoginReturn(new URLSearchParams(window.location.search).get("next"), "/mobile/home")); };
   async function submit() {
     setBusy(true); setError("");
     try {
@@ -46,7 +46,7 @@ export default function LoginPage() {
           variant="secondary"
           disabled={!zhihuEnabled || busy}
           onClick={() => {
-            const next = safeLoginReturn(new URLSearchParams(window.location.search).get("next"), "/mobile");
+            const next = safeLoginReturn(new URLSearchParams(window.location.search).get("next"), "/mobile/home");
             window.location.href = `/api/auth/zhihu/start?mode=login&next=${encodeURIComponent(next)}`;
           }}
           style={{ width: "100%" }}

@@ -17,7 +17,7 @@ export async function GET(request: Request) {
   try {
     const reqUrl = new URL(request.url);
     const mode = reqUrl.searchParams.get("mode");
-    const nextPath = safeLoginReturn(reqUrl.searchParams.get("next"), "/mobile");
+    const nextPath = safeLoginReturn(reqUrl.searchParams.get("next"), "/mobile/home");
     const state = randomBytes(32).toString("hex");
     const url = buildZhihuAuthorizeUrl(state);
     const user = await getCurrentUser();

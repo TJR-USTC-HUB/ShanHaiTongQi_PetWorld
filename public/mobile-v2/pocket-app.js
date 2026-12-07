@@ -1,7 +1,7 @@
 /* Independent P1–P4 application. Business facts remain in authenticated APIs. */
 (() => {
   'use strict';
-  const BASE = '/mobile-v2/pocket', ART = '/mobile-v2/assets/';
+  const BASE = window.POCKET_BASE || '/mobile/pocket', ART = '/mobile-v2/assets/';
   const root = document.getElementById('pocket-main'), shell = document.getElementById('pocket-shell');
   const cache = new Map(), pending = new Map(), audio = new window.PocketAudio();
   const petModes = new Map(JSON.parse(document.getElementById('pocket-pet-modes')?.textContent || '[]').map((mode) => [mode.petId, mode]));
@@ -14,7 +14,7 @@
   const voices = () => (data()?.voices || []).filter((v) => v.isAccepted);
   const stickers = () => (data()?.stickers || []).filter((s) => s.isAccepted);
   const date = (d) => new Date(d).toLocaleDateString('zh-CN', { month: '2-digit', day: '2-digit' });
-  const archive = () => `/mobile-v2?view=archive&petId=${encodeURIComponent(ui.petId)}`;
+  const archive = () => `/mobile/archive?petId=${encodeURIComponent(ui.petId)}`;
   const endpoint = (path = '', id = ui.petId) => `/api/pets/${encodeURIComponent(id)}/pocket${path}`;
   const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${({back:'<path d="m14 6-6 6 6 6"/>', paw:'<ellipse cx="12" cy="16" rx="5" ry="4"/><ellipse cx="5" cy="9" rx="2" ry="2.5"/><ellipse cx="10" cy="5" rx="2" ry="2.5"/><ellipse cx="16" cy="6" rx="2" ry="2.5"/><ellipse cx="20" cy="11" rx="2" ry="2.5"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6h5"/>',sound:'<path d="m10 5-5 4H2v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',chat:'<rect x="3" y="4" width="18" height="14" rx="5"/><path d="m8 18-2 4 7-4M8 10h.01M12 10h.01M16 10h.01"/>',mail:'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 6 9 7 9-7"/>',fish:'<path d="M3 12c4-8 11-8 15 0-4 8-11 8-15 0m15 0 4-5v10zM9 10h.01"/>',home:'<path d="m3 10 9-7 9 7M5 9v12h14V9M10 21v-8h4v8"/>',play:'<path d="m9 5 10 7-10 7z"/>',mic:'<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M6 10v1a6 6 0 0 0 12 0v-1M12 17v5m-4 0h8"/>',book:'<path d="M12 6C9 3 3 4 3 4v16s6-1 9 2c3-3 9-2 9-2V4s-6-1-9 2zm0 0v16"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'})[name] || ''}</svg>`;
   const btn = (action, text, cls = '', extra = '') => `<button type="button" data-action="${action}" class="${cls}" ${extra}>${text}</button>`;
@@ -55,7 +55,7 @@
     finally { ui.busy = false; render(); if (ui.sheet) renderSheet(); }
   }
   function top(title, right = '') { return `<header class="sub-top">${btn('back', icon('back'), 'icon-btn', 'aria-label="返回口袋空间"')}<h1>${h(title)}</h1>${right}</header>`; }
-  function nav() { return `<nav class="bottom-nav" aria-label="手机端导航">${[['home','home','首页'],['progress','mail','服务'],['publish','paw','发需求'],['archive','fish','档案'],['profile','home','我的']].map(([view,i,label]) => `<a href="/mobile-v2?view=${view}&petId=${encodeURIComponent(ui.petId)}" class="${view === 'archive' ? 'current' : view === 'publish' ? 'publish' : ''}">${icon(i)}<span>${label}</span></a>`).join('')}</nav>`; }
+  function nav() { return `<nav class="bottom-nav" aria-label="手机端导航">${[['home','home','首页'],['service','mail','服务'],['publish','paw','发需求'],['archive','fish','档案'],['me','home','我的']].map(([section,i,label]) => `<a href="/mobile/${section}${ui.petId ? `?petId=${encodeURIComponent(ui.petId)}` : ''}" class="${section === 'archive' ? 'current' : section === 'publish' ? 'publish' : ''}">${icon(i)}<span>${label}</span></a>`).join('')}</nav>`; }
   function sourceText() { const s = stickers().find((s) => s.id === data()?.twin.activeStickerId); return s ? (asset(s.posterAssetId)?.sourceType === 'GENERATED' ? 'AI 专属形象 · 原影像可回查' : '来自已收藏的真实影像') : '陪伴场景示意 · 可设置自己的专属片刻'; }
   function stageSpec(night = false, motionId = '') {
     const exact = stickers().find((s) => { const a = asset(s.motionAssetId || s.posterAssetId); return a?.emotion === ui.mood && a?.renderStyle === (night ? 'KEEPSAKE' : 'POCKET'); });

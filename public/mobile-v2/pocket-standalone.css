@@ -11,3 +11,5 @@ body[data-night]{background:#161c2b}.pocket-shell.night{background:var(--night);
 
 /* Fit the reference composition at compact phone heights. */
 .pocket-top{min-height:48px}.pet-bar{margin-bottom:10px}.tool{min-height:66px}.tools{margin:10px 0 14px}.quiet-line{margin-top:12px}.night .stage-media{background:#111a2a}.sub-top h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Fix bottom whitespace on 390x844 mobile viewport: pin bottom-nav to bottom edge */
+.page{min-height:100dvh;display:flex;flex-direction:column}.bottom-nav{margin-top:auto}

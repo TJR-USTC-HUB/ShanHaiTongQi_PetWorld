@@ -9,6 +9,7 @@ import {
   buildZhihuAuthorizeUrl,
   exchangeZhihuCodeForProfile,
   exchangeZhihuCodeForToken,
+  fetchZhihuOfficialProfile,
   isZhihuOAuthConfigured,
 } from "@/server/auth/zhihu-oauth";
 import { prisma } from "@/server/db";
@@ -158,6 +159,37 @@ describe("知乎 OAuth", () => {
       headers: { Authorization: "Bearer test-token" },
       redirect: "error",
     }));
+  });
+
+  it("fetchZhihuOfficialProfile 使用官方三头请求 https://openapi.zhihu.com/user 并解析真实昵称与头像", async () => {
+    configureOAuth();
+    vi.stubEnv("ZHIHU_ACCESS_SECRET", "test-access-secret");
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      Response.json({
+        Code: 0,
+        Data: {
+          name: "LHL",
+          url: "https://www.zhihu.com/people/lhl-real-token",
+          avatar_url: "https://picx.zhimg.com/v2-avatar.jpg",
+        },
+      }),
+    );
+    const profile = await fetchZhihuOfficialProfile("oauth-tok-123", fetcher);
+    expect(profile).toEqual({
+      id: "lhl-real-token",
+      displayName: "LHL",
+      avatarUrl: "https://picx.zhimg.com/v2-avatar.jpg",
+    });
+    expect(fetcher).toHaveBeenCalledWith(
+      "https://openapi.zhihu.com/user",
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({
+          Authorization: "Bearer test-access-secret",
+          "X-OAuth-Token": "oauth-tok-123",
+        }),
+      }),
+    );
   });
 
   it("上游失败时不返回原始接口响应", async () => {
