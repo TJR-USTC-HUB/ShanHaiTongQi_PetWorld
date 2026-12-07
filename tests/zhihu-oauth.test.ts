@@ -14,11 +14,13 @@ import {
 import { prisma } from "@/server/db";
 import { runIdempotent } from "@/server/idempotency";
 import { buildShareSnapshotPayload, redactSensitivePayload } from "@/server/privacy/redaction";
-import { requireCurrentUser } from "@/server/auth/session";
+import { createSession, getCurrentUser, requireCurrentUser } from "@/server/auth/session";
 
 vi.mock("@/server/auth/session", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/server/auth/session")>(),
+  getCurrentUser: vi.fn(async () => ({ id: "test-user" })),
   requireCurrentUser: vi.fn(async () => ({ id: "test-user" })),
+  createSession: vi.fn(async () => ({ token: "new-session-token", expiresAt: new Date(Date.now() + 86400_000) })),
 }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "test-session" }) }) }));
 
@@ -36,7 +38,9 @@ afterEach(() => {
 });
 
 function configureOAuth() {
+  vi.mocked(getCurrentUser).mockResolvedValue({ id: "test-user" } as Awaited<ReturnType<typeof getCurrentUser>>);
   vi.mocked(requireCurrentUser).mockResolvedValue({ id: "test-user" } as Awaited<ReturnType<typeof requireCurrentUser>>);
+  vi.mocked(createSession).mockResolvedValue({ token: "new-session-token", expiresAt: new Date(Date.now() + 86400_000) });
   vi.stubEnv("APP_URL", "https://pets.example/");
   vi.stubEnv("ZHIHU_OAUTH_APP_ID", "test-client");
   vi.stubEnv("ZHIHU_OAUTH_APP_KEY", "test-secret");
@@ -58,7 +62,7 @@ describe("知乎 OAuth", () => {
     vi.stubEnv("ZHIHU_OAUTH_REDIRECT_URI", "https://pets.example/api/auth/zhihu/callback");
     const statusResponse = await status();
     const body = await statusResponse.json();
-    expect(body.data).toEqual({ enabled: true, loginEnabled: false, redirectUriConfigured: true });
+    expect(body.data).toEqual({ enabled: true, loginEnabled: true, redirectUriConfigured: true });
     expect(JSON.stringify(body)).not.toContain("test-secret");
   });
 

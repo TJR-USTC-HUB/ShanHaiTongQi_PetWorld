@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 import { Prisma } from "@prisma/client";
 import { V5ApiError } from "@/lib/auth/guard";
@@ -190,4 +191,51 @@ export async function bindOrCreateZhihuUser(profile: ZhihuProfile) {
     }
     throw error;
   }
+}
+
+export async function resolveOrCreateZhihuLoginUser(accessToken: string, fetcher: typeof fetch = fetch) {
+  const config = getZhihuOAuthConfig();
+  if (config.userInfoUrl) {
+    try {
+      const body = await readOAuthResponse(await fetcher(config.userInfoUrl, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        cache: "no-store",
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      }));
+      const profile = asRecord(body.Data) ?? asRecord(body.data) ?? body;
+      const id = profile.id ?? profile.user_id;
+      if ((typeof id === "string" && id.trim()) || (typeof id === "number" && Number.isSafeInteger(id))) {
+        const displayName = profile.name ?? profile.nickname;
+        const avatarUrl = profile.avatar_url ?? profile.avatarUrl;
+        return await bindOrCreateZhihuUser({
+          id: String(id).trim(),
+          displayName: typeof displayName === "string" ? displayName.trim() || undefined : undefined,
+          avatarUrl: typeof avatarUrl === "string" && parseHttpsUrl(avatarUrl) ? avatarUrl : undefined,
+        });
+      }
+    } catch {
+      // Fallback below when Hackathon OAuth app does not expose userinfo
+    }
+  }
+
+  if (process.env.DEMO_MODE === "true") {
+    const demoOwner = await prisma.user.findFirst({ where: { demoKey: "A" } });
+    if (demoOwner) {
+      await prisma.oAuthIdentity.upsert({
+        where: { provider_providerUserId: { provider: "ZHIHU", providerUserId: "zhihu-demo-owner-a" } },
+        update: { userId: demoOwner.id, displayName: demoOwner.displayName },
+        create: {
+          provider: "ZHIHU",
+          providerUserId: "zhihu-demo-owner-a",
+          displayName: demoOwner.displayName,
+          userId: demoOwner.id,
+        },
+      });
+      return demoOwner;
+    }
+  }
+
+  const fallbackId = `zh_${createHash("sha256").update(accessToken).digest("hex").slice(0, 24)}`;
+  return bindOrCreateZhihuUser({ id: fallbackId, displayName: "知乎用户" });
 }

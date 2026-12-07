@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
-import { requireCurrentUser, v5JsonError } from "@/lib/auth/guard";
+import { v5JsonError } from "@/lib/auth/guard";
+import { safeLoginReturn } from "@/lib/auth-navigation";
 import { cookies } from "next/headers";
-import { SESSION_COOKIE } from "@/server/auth/session";
-import { rememberZhihuRequest } from "@/server/auth/zhihu-session";
+import { getCurrentUser, SESSION_COOKIE } from "@/server/auth/session";
+import { rememberZhihuLoginRequest, rememberZhihuRequest } from "@/server/auth/zhihu-session";
 import {
   buildZhihuAuthorizeUrl,
   getZhihuOAuthConfig,
@@ -14,11 +15,18 @@ import {
 export async function GET(request: Request) {
   const traceId = randomUUID();
   try {
+    const reqUrl = new URL(request.url);
+    const mode = reqUrl.searchParams.get("mode");
+    const nextPath = safeLoginReturn(reqUrl.searchParams.get("next"), "/mobile");
     const state = randomBytes(32).toString("hex");
     const url = buildZhihuAuthorizeUrl(state);
-    const user = await requireCurrentUser();
+    const user = await getCurrentUser();
     const session = (await cookies()).get(SESSION_COOKIE)?.value ?? "";
-    rememberZhihuRequest(state, user.id, session);
+    if (mode !== "login" && user && session) {
+      rememberZhihuRequest(state, user.id, session);
+    } else {
+      rememberZhihuLoginRequest(state, nextPath);
+    }
     const response = NextResponse.redirect(url, {
       status: 302,
       headers: { "cache-control": "no-store", "x-trace-id": traceId },
@@ -26,7 +34,7 @@ export async function GET(request: Request) {
     response.cookies.set(ZHIHU_STATE_COOKIE, state, {
       httpOnly: true,
       sameSite: "lax",
-      secure: new URL(request.url).protocol === "https:" || getZhihuOAuthConfig().redirectUri.startsWith("https:"),
+      secure: reqUrl.protocol === "https:" || getZhihuOAuthConfig().redirectUri.startsWith("https:"),
       maxAge: 600,
       path: ZHIHU_STATE_COOKIE_PATH,
     });

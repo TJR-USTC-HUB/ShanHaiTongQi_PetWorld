@@ -11,7 +11,7 @@ export async function createSession(userId: string) {
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
   await prisma.session.create({ data: { userId, tokenHash: hashToken(token), expiresAt } });
   (await cookies()).set(SESSION_COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" || (process.env.APP_URL ?? "").startsWith("https://"), expires: expiresAt, path: "/" });
-  return { expiresAt };
+  return { token, expiresAt };
 }
 export async function destroySession() {
   const jar = await cookies(); const token = jar.get(SESSION_COOKIE)?.value;

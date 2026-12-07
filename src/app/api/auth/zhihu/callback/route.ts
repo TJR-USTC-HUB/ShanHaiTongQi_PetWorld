@@ -1,11 +1,18 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { V5ApiError, v5JsonError } from "@/lib/auth/guard";
-import { requireCurrentUser, SESSION_COOKIE } from "@/server/auth/session";
-import { consumeZhihuRequest, saveZhihuGrant, ZHIHU_CONNECTION_COOKIE } from "@/server/auth/zhihu-session";
+import { createSession, requireCurrentUser, SESSION_COOKIE } from "@/server/auth/session";
+import {
+  consumeZhihuLoginRequest,
+  consumeZhihuRequest,
+  hasZhihuLoginRequest,
+  saveZhihuGrant,
+  ZHIHU_CONNECTION_COOKIE,
+} from "@/server/auth/zhihu-session";
 import {
   exchangeZhihuCodeForToken,
   getZhihuOAuthConfig,
+  resolveOrCreateZhihuLoginUser,
   ZHIHU_STATE_COOKIE,
   ZHIHU_STATE_COOKIE_PATH,
 } from "@/server/auth/zhihu-oauth";
@@ -25,7 +32,20 @@ export async function GET(request: NextRequest) {
   try {
     const code = params.get("authorization_code") || params.get("code");
     if (!code) throw new V5ApiError("INVALID_OAUTH_CODE", "缺少知乎授权码，请重新发起登录", 400);
-    {
+    if (hasZhihuLoginRequest(state)) {
+      const pendingLogin = consumeZhihuLoginRequest(state);
+      const token = await exchangeZhihuCodeForToken(code);
+      const user = await resolveOrCreateZhihuLoginUser(token.accessToken);
+      const created = await createSession(user.id);
+      const grant = saveZhihuGrant(user.id, created.token, token);
+      response = new NextResponse(null, { status: 302, headers: {
+        location: pendingLogin.nextPath, "cache-control": "no-store", "x-trace-id": traceId,
+        "referrer-policy": "no-referrer",
+      } });
+      response.cookies.set(ZHIHU_CONNECTION_COOKIE, grant.key, {
+        httpOnly: true, sameSite: "lax", secure: true, expires: new Date(grant.expiresAt), path: ZHIHU_STATE_COOKIE_PATH,
+      });
+    } else {
       const user = await requireCurrentUser();
       const session = request.cookies.get(SESSION_COOKIE)?.value ?? "";
       consumeZhihuRequest(state, user.id, session);

@@ -3,20 +3,37 @@ import { V5ApiError } from "@/lib/auth/guard";
 
 export const ZHIHU_CONNECTION_COOKIE = "zhihu_connection";
 type Pending = { userId: string; sessionHash: string; expiresAt: number };
+type LoginPending = { nextPath: string; expiresAt: number };
 type Grant = Pending & { accessToken: string };
-type Memory = { pending: Map<string, Pending>; grants: Map<string, Grant> };
+type Memory = { pending: Map<string, Pending>; loginPending: Map<string, LoginPending>; grants: Map<string, Grant> };
 const globalMemory = globalThis as typeof globalThis & { zhihuSessionMemory?: Memory };
-const memory = globalMemory.zhihuSessionMemory ??= { pending: new Map(), grants: new Map() };
+const memory = globalMemory.zhihuSessionMemory ??= { pending: new Map(), loginPending: new Map(), grants: new Map() };
+if (!memory.loginPending) memory.loginPending = new Map();
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 function prune() {
-  for (const map of [memory.pending, memory.grants]) {
+  for (const map of [memory.pending, memory.loginPending, memory.grants]) {
     for (const [key, value] of map) if (value.expiresAt <= Date.now()) map.delete(key);
   }
 }
-function capacity(map: Map<string, Pending>) {
+function capacity(map: Map<string, { expiresAt: number }>) {
   prune();
   if (map.size >= 2000) throw new V5ApiError("ZHIHU_BUSY", "授权请求较多，请稍后重试", 503);
+}
+export function rememberZhihuLoginRequest(state: string, nextPath: string) {
+  capacity(memory.loginPending);
+  memory.loginPending.set(hash(state), { nextPath: nextPath || "/mobile", expiresAt: Date.now() + 600_000 });
+}
+export function hasZhihuLoginRequest(state: string) {
+  prune();
+  return memory.loginPending.has(hash(state));
+}
+export function consumeZhihuLoginRequest(state: string): LoginPending {
+  prune();
+  const key = hash(state), pending = memory.loginPending.get(key);
+  if (!pending) throw new V5ApiError("INVALID_OAUTH_STATE", "知乎登录状态已过期，请重新发起登录", 400);
+  memory.loginPending.delete(key);
+  return pending;
 }
 export function rememberZhihuRequest(state: string, userId: string, session: string) {
   if (!userId || !session) throw new V5ApiError("INVALID_OAUTH_SESSION", "请先登录后连接知乎", 401);

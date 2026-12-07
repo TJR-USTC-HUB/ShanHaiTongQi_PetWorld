@@ -40,15 +40,18 @@ export default function LoginPage() {
           <label className="form-label">验证码<Input value={code} onChange={(e) => setCode(e.target.value)} placeholder="演示验证码 246810" inputMode="numeric" autoComplete="one-time-code" /></label>
           <Button type="submit" disabled={busy || !phone || !code}>{busy ? "正在进入" : "进入山海同栖"}</Button>
         </form>
-        <div className="divider">第三方账号（预留）</div>
+        <div className="divider">{zhihuEnabled ? "知乎一键登录" : "第三方账号"}</div>
         <Button
           type="button"
           variant="secondary"
           disabled={!zhihuEnabled || busy}
-          onClick={() => { window.location.href = "/api/auth/zhihu/start"; }}
+          onClick={() => {
+            const next = safeLoginReturn(new URLSearchParams(window.location.search).get("next"), "/mobile");
+            window.location.href = `/api/auth/zhihu/start?mode=login&next=${encodeURIComponent(next)}`;
+          }}
           style={{ width: "100%" }}
         >
-          {zhihuEnabled ? "使用知乎账号登录" : "知乎资料：请先登录，再前往“我的”连接"}
+          {zhihuEnabled ? "使用知乎账号一键登录" : "知乎资料：请先登录，再前往“我的”连接"}
         </Button>
       </Card>
     </main>
