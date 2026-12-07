@@ -29,7 +29,14 @@
 
   function routeConfigFromLocation() {
     const m = location.pathname.match(/^\/mobile\/([a-z]+)\/?$/i);
-    return (m && sectionToView[m[1].toLowerCase()]) || window.__MOBILE_ROUTE_CONFIG__ || null;
+    if (m) {
+      const section = m[1].toLowerCase();
+      if (section === 'service' && new URLSearchParams(location.search).get('view') === 'report') {
+        return { view: 'report', role: 'owner' };
+      }
+      if (sectionToView[section]) return sectionToView[section];
+    }
+    return window.__MOBILE_ROUTE_CONFIG__ || null;
   }
 
   // Override PetWorldNavigation.initialView & currentView so bootstrap respects /mobile/<section>
@@ -52,7 +59,11 @@
     const section = appState.role === 'sitter' ? 'sitter' : (viewToSection[appState.currentPage] || 'home');
     const url = new URL(location.href);
     url.pathname = `/mobile/${section}`;
-    url.searchParams.delete('view');
+    if (appState.currentPage === 'report') {
+      url.searchParams.set('view', 'report');
+    } else {
+      url.searchParams.delete('view');
+    }
     url.searchParams.delete('confirm');
     url.searchParams.delete('reopen');
     if (section !== 'service' && section !== 'sitter') {
@@ -88,12 +99,8 @@
       .catch(() => cache.set(current.id, {}));
   }
 
-  function entry(current) {
-    const info = cache.get(current.id);
-    const caption = info?.stats
-      ? `已收藏 ${info.stats.stickers} 个名场面 · ${info.stats.voices} 段原声${info.stats.unread ? ` · ${info.stats.unread} 封新明信片` : ''}`
-      : '摸摸头、一起专注，把日常留下来';
-    return `<a class="pocket-entry" href="${href()}"><span aria-hidden="true">♧</span><span><strong>${h(current.name)}的口袋陪伴</strong><small>${h(caption)}</small></span><span aria-hidden="true">↗</span></a>`;
+  function segTabs(current) {
+    return `<div class="archive-seg-tabs" role="tablist" aria-label="档案视图切换"><a href="${href()}" role="tab" aria-selected="false" class="archive-seg-tab">口袋陪伴</a><button type="button" role="tab" aria-selected="true" class="archive-seg-tab active">档案与记录</button></div>`;
   }
 
   function onboardingCard() {
@@ -107,7 +114,7 @@
         </div>
       </div>
       <div class="pocket-onboarding-actions">
-        <button type="button" class="pocket-btn-primary" data-seed-sample ${seeding ? 'disabled' : ''}>${seeding ? '正在导入奶糖…' : '一键导入示例宠物（奶糖）'}</button>
+        <button type="button" class="pocket-btn-primary" data-seed-sample ${seeding ? 'disabled' : ''}>${seeding ? '正在导入奶牛…' : '一键导入示例宠物（奶牛）'}</button>
         <button type="button" class="pocket-btn-secondary" onclick="navigateTo('archive')">手动创建宠物</button>
       </div>
     </section>`;
@@ -135,20 +142,27 @@
 
   const origArchive = renderArchivePage;
   renderArchivePage = function () {
-    const html = origArchive(), current = pet();
-    if (!current || owner.loading) return html;
+    const rawHtml = origArchive(), current = pet();
+    if (!current || owner.loading) return rawHtml;
     load(current);
     const info = cache.get(current.id);
+    const html = rawHtml.includes('</details>')
+      ? rawHtml.replace('</details>', `</details>${segTabs(current)}`)
+      : `${segTabs(current)}${rawHtml}`;
     const cards = (info?.orders || []).map((order) => {
       const card = info.postcards.find((p) => p.orderId === order.id);
       const url = card ? href(`/postcards/${encodeURIComponent(card.id)}`) : href('', `&orderId=${encodeURIComponent(order.id)}`);
       return `<a href="${url}"><span>${new Date(order.updatedAt).toLocaleDateString('zh-CN')} · 已完成照护</span><span>${card ? '看明信片 ✉' : '制作明信片 →'}</span></a>`;
     }).join('');
-    return `${html}${entry(current)}${cards ? `<section class="pocket-history-links"><h3>照护明信片</h3>${cards}</section>` : ''}<details class="pocket-archive-manage"><summary>档案管理（导出 / 星海时光馆）</summary><a href="/api/pets/${encodeURIComponent(current.id)}/pocket/export" download>导出照护档案与服务记录</a><a href="${href('', info?.twin?.keepsakeEnabledAt ? '&reopen=1' : '&confirm=1')}">${info?.twin?.keepsakeEnabledAt ? '✦ 回到星海时光馆' : `✦ 如果${h(current.name)}去了喵星 / 汪星…`}</a></details>`;
+    return `${html}${cards ? `<section class="pocket-history-links"><h3>照护明信片</h3>${cards}</section>` : ''}<details class="pocket-archive-manage"><summary>档案管理（导出 / 星海时光馆）</summary><a href="/api/pets/${encodeURIComponent(current.id)}/pocket/export" download>导出照护档案与服务记录</a><a href="${href('', info?.twin?.keepsakeEnabledAt ? '&reopen=1' : '&confirm=1')}">${info?.twin?.keepsakeEnabledAt ? '✦ 回到星海时光馆' : `✦ 如果${h(current.name)}去了喵星 / 汪星…`}</a></details>`;
   };
 
   const origNavigate = navigateTo;
   navigateTo = function (page) {
+    if (page === 'archive' && appState.role === 'owner' && pet()) {
+      location.assign(href());
+      return;
+    }
     origNavigate(page);
     syncUrl(false);
   };
@@ -159,6 +173,26 @@
       origToggle();
       syncUrl(false);
     };
+  }
+
+  function updateHomeArchiveCard(current) {
+    const sub = document.querySelector('[data-home-archive-sub]');
+    const badge = document.querySelector('[data-home-archive-badge]');
+    if (!sub || !current) return;
+    const info = cache.get(current.id);
+    if (info?.stats) {
+      sub.textContent = `${current.name} · 已收藏 ${info.stats.stickers} 个名场面`;
+      if (badge) {
+        if (info.stats.unread > 0) {
+          badge.textContent = `收到 ${info.stats.unread} 封明信片 ✉`;
+          badge.classList.remove('hidden');
+        } else {
+          badge.classList.add('hidden');
+        }
+      }
+    } else {
+      sub.textContent = `${current.name} · 点击进入口袋陪伴`;
+    }
   }
 
   const previous = renderCurrentPage;
@@ -185,9 +219,7 @@
     }
     if (!current) return;
     load(current);
-    if (!container.querySelector('.pocket-entry')) {
-      container.insertAdjacentHTML('beforeend', entry(current));
-    }
+    updateHomeArchiveCard(current);
   };
 
   window.addEventListener('popstate', () => {

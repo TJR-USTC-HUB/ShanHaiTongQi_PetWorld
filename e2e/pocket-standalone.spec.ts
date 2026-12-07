@@ -21,14 +21,14 @@ async function loginPet(page: Page): Promise<Pet> {
   return pets.find((p: Pet) => p.name === name);
 }
 
-test("独立P1与原档案分开，聊天SSE、焦点循环、番茄钟与370宽适配", async ({ page }) => {
+test("独立P1与档案记录分段Tab互切，聊天SSE、焦点循环、番茄钟与370宽适配", async ({ page }) => {
   const pet = await loginPet(page);
   await page.setViewportSize({ width: 370, height: 718 });
-  await page.goto(`/mobile-v2?view=archive&petId=${pet.id}`);
+  await page.goto(`/mobile/archive?petId=${pet.id}`);
   await expect(page.getByRole("heading", { name: "小鱼干存折" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "口袋陪伴" })).toHaveCount(0);
-  await page.getByRole("link", { name: new RegExp(`${pet.name}的口袋陪伴`) }).click();
-  await expect(page).toHaveURL(/\/mobile-v2\/pocket\?/);
+  await expect(page.getByRole("tab", { name: "档案与记录" })).toBeVisible();
+  await page.getByRole("tab", { name: "口袋陪伴" }).click();
+  await expect(page).toHaveURL(/\/mobile\/pocket\?/);
   await expect(page.getByLabel("选择口袋空间的宠物")).toHaveValue(pet.id);
   const stage = page.getByRole("region", { name: `${pet.name}的口袋陪伴舞台` });
   await expect(stage.getByRole("img", { name: "暖色书桌陪伴示意" })).toBeVisible();
@@ -65,7 +65,7 @@ test("独立P1与原档案分开，聊天SSE、焦点循环、番茄钟与370宽
 
 test("照片P2到P3收藏待机可刷新，P4双确认、原声空态、信件与多宠隔离", async ({ page }) => {
   const pet = await loginPet(page);
-  await page.goto(`/mobile-v2/pocket?petId=${pet.id}`);
+  await page.goto(`/mobile/pocket?petId=${pet.id}`);
   await page.getByRole("button", { name: "留一份真实记录", exact: true }).click();
   const upload = page.getByRole("dialog", { name: "留一份真实记录" });
   await upload.getByLabel("上传日常照片或视频").setInputFiles(photo);
@@ -127,7 +127,7 @@ test("视频真实波形、明确确认原声、GIF导出与删除保留原片",
   try {
     // A synthetic codec fixture is used only in the isolated test database.
     execFileSync(ffmpeg!, ["-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-i", photo, "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=24000", "-t", "4", "-vf", "scale=320:-2", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", file], { windowsHide: true, timeout: 30_000 });
-    const pet = await loginPet(page); await page.goto(`/mobile-v2/pocket?petId=${pet.id}`);
+    const pet = await loginPet(page); await page.goto(`/mobile/pocket?petId=${pet.id}`);
     await page.getByRole("button", { name: "留一份真实记录", exact: true }).click();
     const upload = page.getByRole("dialog", { name: "留一份真实记录" });
     await upload.getByLabel("上传日常照片或视频").setInputFiles({ name: "codec-fixture.mp4", mimeType: "video/mp4", buffer: await readFile(file) });

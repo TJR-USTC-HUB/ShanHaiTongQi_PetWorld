@@ -87,7 +87,7 @@
     /* 375x812 移动端视口容器 —— 更像一本被灯光打亮的手账本 */
     .phone-frame {
       width: 375px;
-      height: 812px;
+      height: min(812px, calc(100dvh - 24px));
       max-width: 100vw;
       max-height: 100vh;
       background-color: var(--bg-paper);
@@ -650,7 +650,7 @@
     </aside>
 
     <!-- 页面主内容滚动区 -->
-    <main id="main-content" class="flex-1 overflow-y-auto no-scrollbar px-4 pt-1 pb-28 relative z-10">
+    <main id="main-content" class="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-1 pb-40 relative z-10">
       <!-- 动态渲染当前页面视图 -->
     </main>
 

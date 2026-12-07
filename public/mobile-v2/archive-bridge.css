@@ -3,8 +3,12 @@
 .pocket-entry strong{display:block;font-size:17px;}
 .pocket-entry small{display:block;font-size:12px;color:#8e796c;margin-top:4px;}
 .pocket-entry>span:last-child{margin-left:auto;color:#b9531a;}
+/* 与 P1 对齐的暖手账二栏分段 Tab */
+.archive-seg-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:#f0e6d8;border:1px solid #e7d8c6;border-radius:14px;}
+.archive-seg-tab{display:flex;align-items:center;justify-content:center;min-height:36px;border-radius:10px;font-size:13px;font-weight:600;color:#7a6f66;text-decoration:none;border:0;background:transparent;}
+.archive-seg-tab.active{background:#fffdf9;color:#b9531a;box-shadow:0 2px 6px rgba(118,99,73,.1);}
 /* 为档案管理留足底部安全区，避免被左下角阿浪浮窗遮挡 */
-.pocket-archive-manage{margin:18px 0 148px;padding:15px;border:1px dashed #d6c5b1;border-radius:16px;color:#7a6f66;font-size:14px;background:#fffdf9;}
+.pocket-archive-manage{margin:18px 0 156px;padding:15px;border:1px dashed #d6c5b1;border-radius:16px;color:#7a6f66;font-size:14px;background:#fffdf9;}
 .pocket-archive-manage summary{cursor:pointer;font-weight:600;color:#5a4638;}
 .pocket-archive-manage a{display:block;color:#b9531a;padding-top:14px;text-decoration:none;min-height:44px;}
 .pocket-history-links{margin-top:18px;padding:15px;background:#fffdf9;border:1px solid #eadbca;border-radius:16px;}

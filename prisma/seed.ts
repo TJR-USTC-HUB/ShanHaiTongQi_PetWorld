@@ -1,6 +1,7 @@
 import { PrismaClient, ProviderStatus, ProviderType, UserRole } from "@prisma/client";
 import { recordPetEvent } from "../src/server/pets/events";
 import { DEMO_PHONES } from "../src/lib/demo-accounts";
+import { seedNainiuDemoForUser } from "../src/server/pocket/demo-nainiu";
 
 const prisma = new PrismaClient();
 /** 演示用“全能宠托师”：服务半径近似不限，报价阶梯最后一档覆盖任意距离（价格同最后一档），保证任何订单都能看到并接单。 */
@@ -33,7 +34,8 @@ export async function seedDemo() {
   const unboundExample = await prisma.providerProfile.findFirst({ where: { userId: null, type: ProviderType.business } });
   const unboundData = { userId: null, type: ProviderType.business, businessName: "未开通在线接单示例店", serviceTypes: ["CAT_HOME_VISIT"], species: ["猫"], districts: ["朝阳区"], priceText: "示例资料", bio: "该商家暂未开通在线接单（示例资料）", status: ProviderStatus.approved, linkedPublicPetIds: [], isExample: true, isListed: true, latitude: 39.93, longitude: 116.45, serviceRadiusM: 3000, demoFlag: true };
   if (unboundExample) await prisma.providerProfile.update({ where: { id: unboundExample.id }, data: unboundData }); else await prisma.providerProfile.create({ data: unboundData });
-  console.log("Seeded demo users A, B, C, Admin; two test cats and three bound demo providers plus one unbound catalog example.");
+  await seedNainiuDemoForUser(a.id, { slug: "nainiu-demo", reuseExistingPet: true, createCompletedOrder: true });
+  console.log("Seeded demo users A, B, C, Admin; naitang/tuanzi/nainiu cats and three bound demo providers plus one unbound catalog example.");
 }
 
 if (process.argv[1]?.endsWith("/prisma/seed.ts") || process.argv[1]?.endsWith("\\prisma\\seed.ts")) {

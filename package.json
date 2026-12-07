@@ -25,6 +25,7 @@
     "demo:reset": "tsx scripts/demo-reset.ts",
     "demo:run": "tsx scripts/demo-run.ts",
     "demo:seed-stages": "tsx scripts/demo-seed-stages.ts",
+    "demo:seed-nainiu": "tsx scripts/seed-nainiu-demo.ts",
     "demo:rehearse": "tsx scripts/demo-rehearse.ts",
     "demo:qr": "tsx scripts/demo-qr.ts",
     "demo:https": "tsx scripts/demo-https.ts",
