@@ -27,6 +27,21 @@
     sitter: { view: 'tasks', role: 'sitter' },
   };
 
+  function routeConfigFromLocation() {
+    const m = location.pathname.match(/^\/mobile\/([a-z]+)\/?$/i);
+    return (m && sectionToView[m[1].toLowerCase()]) || window.__MOBILE_ROUTE_CONFIG__ || null;
+  }
+
+  // Override PetWorldNavigation.currentView so owner bootstrap respects /mobile/<section>
+  if (window.PetWorldNavigation) {
+    const origCurrentView = window.PetWorldNavigation.currentView;
+    window.PetWorldNavigation.currentView = function () {
+      const cfg = routeConfigFromLocation();
+      if (cfg && cfg.role === 'owner') return cfg.view;
+      return typeof origCurrentView === 'function' ? origCurrentView() : 'home';
+    };
+  }
+
   function syncUrl(replace = false) {
     const section = appState.role === 'sitter' ? 'sitter' : (viewToSection[appState.currentPage] || 'home');
     const url = new URL(location.href);
