@@ -281,7 +281,7 @@ body[data-night] .sh-tour-reopen {
   border: 1px solid #eadbca;
   border-radius: 18px;
   padding: 15px;
-  margin: 12px 0;
+  margin: 12px 0 76px;
   box-shadow: 0 4px 0 rgba(234, 221, 206, 0.32);
   cursor: pointer;
 }
