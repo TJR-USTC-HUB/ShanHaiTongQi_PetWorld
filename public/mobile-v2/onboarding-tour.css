@@ -1,6 +1,5 @@
-/* 独立外挂式新手引导层样式（零 emoji 暖手账线条风，支持深夜星海自动适配） */
+/* 独立外挂式新手引导层样式（零 emoji 暖手账线条风，支持深夜星海自动适配与桌面侧栏停靠） */
 .sh-tour-highlight {
-  position: relative !important;
   z-index: 48 !important;
   outline: 2.5px solid #e8742a !important;
   outline-offset: 3px !important;
@@ -27,24 +26,32 @@ body[data-night] .sh-tour-highlight {
   left: 50%;
   transform: translateX(-50%);
   width: min(calc(100vw - 24px), 356px);
-  z-index: 95;
+  z-index: 10050;
   background: rgba(255, 253, 249, 0.97);
   color: #3e2c21;
   border: 1.5px solid #e6c9a8;
-  border-radius: 18px;
-  padding: 13px 14px 12px;
-  box-shadow: 0 14px 36px rgba(62, 44, 33, 0.2), 0 3px 0 rgba(214, 190, 162, 0.45);
+  border-radius: 16px;
+  padding: 10px 12px 10px;
+  box-shadow: 0 14px 36px rgba(62, 44, 33, 0.22), 0 3px 0 rgba(214, 190, 162, 0.45);
   backdrop-filter: blur(10px);
   font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
-  line-height: 1.5;
+  line-height: 1.45;
 }
 
 .sh-tour-card.pos-bottom {
   bottom: calc(82px + env(safe-area-inset-bottom, 0px));
 }
 
+.sh-tour-card.pos-bottom-tight {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
 .sh-tour-card.pos-top {
   top: calc(58px + env(safe-area-inset-top, 0px));
+}
+
+.sh-tour-card.pos-top-tight {
+  top: calc(10px + env(safe-area-inset-top, 0px));
 }
 
 body[data-night] .sh-tour-card {
@@ -110,8 +117,8 @@ body[data-night] .sh-tour-skip {
 }
 
 .sh-tour-title {
-  margin: 0 0 4px;
-  font-size: 15px;
+  margin: 0 0 3px;
+  font-size: 14.5px;
   font-weight: 700;
   color: #2a2420;
 }
@@ -122,9 +129,9 @@ body[data-night] .sh-tour-title {
 
 .sh-tour-desc {
   margin: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   color: #6b594c;
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 body[data-night] .sh-tour-desc {
@@ -134,7 +141,7 @@ body[data-night] .sh-tour-desc {
 .sh-tour-dots {
   display: flex;
   gap: 5px;
-  margin: 10px 0 9px;
+  margin: 8px 0 8px;
 }
 
 .sh-tour-dots span {
@@ -220,12 +227,12 @@ body[data-night] .sh-tour-btn.primary {
   color: #2f2111;
 }
 
-/* 顶部轻入口「重看教程」小胶囊（引导未展开时出现） */
+/* 顶部轻入口「重看教程」小胶囊（引导未展开时出现，低于弹窗遮罩） */
 .sh-tour-reopen {
   position: fixed;
   top: calc(52px + env(safe-area-inset-top, 0px));
   right: max(12px, calc(50% - 178px));
-  z-index: 44;
+  z-index: 90;
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -321,6 +328,29 @@ body[data-night] .sh-tour-reopen {
   color: #b9531a;
   font-size: 18px;
   margin-left: auto;
+}
+
+@media (min-width: 940px) {
+  /* 桌面宽屏下将引导浮卡与重看胶囊停靠在居中手机框右侧留白区，零遮挡手机内容与弹窗 */
+  .sh-tour-card,
+  .sh-tour-card.pos-top,
+  .sh-tour-card.pos-top-tight,
+  .sh-tour-card.pos-bottom,
+  .sh-tour-card.pos-bottom-tight {
+    left: calc(50% + 236px);
+    right: auto;
+    top: 84px;
+    bottom: auto;
+    transform: none;
+    width: min(296px, calc(50vw - 248px));
+  }
+
+  .sh-tour-reopen,
+  body[data-pocket-standalone] .sh-tour-reopen {
+    top: 24px;
+    left: calc(50% + 236px);
+    right: auto;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -96,7 +96,7 @@
       return null;
     }
 
-    // 检查是否正在打开星海时光馆二次确认弹窗
+    // 检查是否正在打开星海时光馆二次确认弹窗或四维溯源弹窗
     const confirmDialog = firstVisible(['[role="dialog"][aria-label="点亮星海时光馆"]']);
     if (confirmDialog) {
       const errEl = confirmDialog.querySelector('.sheet-error');
@@ -106,6 +106,7 @@
           title: '提示：请切换至「奶牛」体验星海时光馆',
           desc: '当前宠物有进行中的照护订单，系统按规范暂不允许开启。可关闭弹窗，在顶部宠物下拉栏切换至无未完成订单的「奶牛」再开启。',
           hint: '点右上角关闭后切换宠物即可',
+          preferPos: 'top-tight',
           target: confirmDialog.querySelector('[data-action="close"]'),
           primaryLabel: '我知道了',
           onPrimary: () => confirmDialog.querySelector('[data-action="close"]')?.click(),
@@ -117,7 +118,22 @@
         title: '确认点亮「星海时光馆」',
         desc: '星海时光馆采用温和的两步确认机制，开启后历史照片、明信片与原声都会完整保留，且随时可以暂切回日常口袋视图。',
         hint: '点击高亮的确认按钮进入深夜夜灯舞台',
+        preferPos: 'top-tight',
         target: confirmBtn,
+      };
+    }
+
+    const sourcesDialog = firstVisible(['[role="dialog"][aria-label="每一份记忆，都有来处"]']);
+    if (sourcesDialog) {
+      return {
+        step: 6,
+        title: '四维真实溯源，每份回忆都有来处',
+        desc: '这里分外观照片、习惯动作、微表情互动与主人确认原声四个维度留存真实来源。体验完毕即可点击「完成教程」结束本次导览。',
+        hint: '体验完毕后点击「完成教程」即可',
+        preferPos: 'top-tight',
+        target: null,
+        primaryLabel: '完成教程',
+        onPrimary: () => completeTour(),
       };
     }
 
@@ -132,6 +148,7 @@
           title: '一键导入示例猫咪「奶牛」',
           desc: '点击高亮按钮，系统会自动为「奶牛」创建宠物档案、照护明信片、名场面表情包与真实原声，让你 60 秒体验全部亮点。',
           hint: '点击按钮自动导入并进入下一步',
+          preferPos: 'bottom',
           target: seedBtn,
         };
       }
@@ -139,23 +156,31 @@
       if (archiveCard) {
         return {
           step: 2,
-          title: '进入「口袋陪伴」空间',
-          desc: '点击「毛孩子档案」卡片，立即打开奶牛的随身口袋空间，体验摸摸头、25 分钟专注陪伴与一键换场景。',
-          hint: '点击高亮卡片进入口袋陪伴',
+          title: '打开「毛孩子档案」进入口袋陪伴',
+          desc: '点击「毛孩子档案」卡片，随后即可切入奶牛的口袋陪伴空间，体验摸摸头、25 分钟专注陪伴与一键换场景。',
+          hint: '点击高亮卡片继续第 2 步',
+          preferPos: 'bottom',
           target: archiveCard,
         };
       }
       return null;
     }
 
-    // 2) P4 星海时光馆主舞台
-    if (page === 'keepsake' || firstVisible(['.night-page'])) {
-      const sourcePill = firstVisible(['.night-page .source-pill', '.night-page .hold-talk']);
+    // 2) P4 星海时光馆主舞台（兼容 V5 .keepsake-immersive 与 main .night-page）
+    if (page === 'keepsake' || firstVisible(['.keepsake-immersive', '.night-page'])) {
+      const sourcePill = firstVisible([
+        '.keepsake-immersive [data-action="sources"]',
+        '.night-page .source-pill',
+        '[data-action="sources"]',
+        '.keepsake-immersive .ks-talk-btn',
+        '.night-page .hold-talk',
+      ]);
       return {
         step: 6,
         title: '沉浸式 1:1「星海时光馆」',
-        desc: '由历次服务实拍重建的深夜夜灯舞台：点顶部「溯源」查看形态、动作、表情、声音四维来源，还可点习惯动作、按住说话；右上角菜单可随时暂切回日常视图。',
+        desc: '由历次服务实拍重建的深夜夜灯舞台：点顶部高亮的「记忆溯源」查看形态、动作、表情、声音四维来源，还可点习惯动作、按住说话；右上角菜单可随时暂切回日常视图。',
         hint: '体验完毕后点击「完成教程」即可',
+        preferPos: 'top',
         target: sourcePill,
         primaryLabel: '完成教程',
         onPrimary: () => completeTour(),
@@ -168,15 +193,16 @@
       return {
         step: 3,
         title: '拆看照护明信片，收入手账',
-        desc: '上方是第一视角手账小剧场（点右下拍立得可回查实拍原图），下方可试听并勾选确认真实原声，再点底部按钮一键收入表情包手账。',
+        desc: '上方是第一视角手账小剧场（点右下拍立得可回查实拍原图），下方可试听并勾选确认真实原声，再点底部高亮按钮前往名场面表情包与原声手账。',
         hint: '点击高亮主按钮前往表情包与原声手账',
+        preferPos: 'top-tight',
         target: collectBtn,
       };
     }
 
     // 4) P3 名场面表情包与原声手账
     if (page === 'scrapbook') {
-      if (!st.visitedScrapbook) {
+      if (!st.visitedScrapbook || (st.step || 1) < 4) {
         st.visitedScrapbook = true;
         st.step = Math.max(st.step || 4, 4);
         saveState(st);
@@ -187,30 +213,40 @@
         title: '名场面表情包与原声手账',
         desc: '这里汇总了奶牛的专属贴纸（支持保存微信表情、设为口袋待机）与真实声音小盒，右上角还能一键生成故事分享卡。看完后点返回准备看档案页。',
         hint: '点击高亮的返回按钮回到口袋页',
+        preferPos: 'bottom-tight',
         target: backBtn,
       };
     }
 
-    // 5) P1 口袋陪伴主页
+    // 5) P1 口袋陪伴主页（兼容 V5 .pocket-immersive 与 main .archive-seg-tabs）
     if (page === 'pocket') {
       if (firstVisible(['.pocket-loading'])) return null;
-      // 如果已经逛完 P3 表情包，引导切换到顶部「档案与记录」Tab
-      if (st.visitedScrapbook || st.step >= 5) {
-        const recordsTab = firstVisible(['.archive-seg-tabs a[role="tab"]']);
-        if (recordsTab) {
-          return {
-            step: 5,
-            title: '切到「档案与记录」查看存折',
-            desc: '点击顶部分段 Tab 中的「档案与记录」，浏览完整的「小鱼干存折」、已完成照护历史，并在底部解锁星海时光馆入口。',
-            hint: '点击高亮的「档案与记录」Tab',
-            target: recordsTab,
-          };
-        }
+      // 已经逛完 P3 表情包，绝不回退第 2 步：引导切换到顶部「档案与记录」
+      if (st.visitedScrapbook || (st.step || 1) >= 5) {
+        const recordsTab = firstVisible([
+          '.archive-seg-tabs a[role="tab"]',
+          '.imm-topbar a[href^="/mobile/archive"]:not(.imm-glass-icon)',
+          '.imm-topbar a.imm-glass[href^="/mobile/archive"]',
+          '.pocket-top a[href^="/mobile/archive"]',
+          'a[href^="/mobile/archive"]',
+        ]);
+        if (!recordsTab) return null;
+        return {
+          step: 5,
+          title: '切到「档案与记录」查看存折',
+          desc: '点击顶部的「档案与记录」，浏览完整的「小鱼干存折」、已完成照护历史，并在档案详情底部解锁星海时光馆入口。',
+          hint: '点击高亮的「档案与记录」入口',
+          preferPos: 'bottom-tight',
+          target: recordsTab,
+        };
       }
       // 尚未看明信片：先介绍 P1 互动，高亮明信片入口
       const postcardTrigger = firstVisible([
+        '.imm-unread-badge[data-action="latest"]',
         '.stage-badge[data-action="latest"]',
+        '.imm-mini-card[data-action="latest"]',
         '.postcard-teaser[data-action="latest"]',
+        '.imm-mini-card[data-action="upload"]',
         '.postcard-teaser[data-action="upload"]',
       ]);
       return {
@@ -218,14 +254,51 @@
         title: '体验口袋陪伴，拆开照护明信片',
         desc: '可以先点舞台摸摸奶牛、试试下方「一起专注」或「换场景」；接着点击高亮的照护明信片，查看照护实拍生成的小剧场。',
         hint: '点击高亮的明信片入口进入第 3 步',
+        preferPos: 'bottom-tight',
         target: postcardTrigger,
       };
     }
 
-    // 6) 档案与记录（/mobile/archive）
+    // 6) 档案与记录（/mobile/archive）：兼容第 2 步中转、V5 档案详情弹窗与 main 底部折叠栏
     if (page === 'archive' || view === 'archive') {
       const owner = window.petWorldOwner;
       if (owner && owner.loading) return null;
+
+      // 刚从首页点「毛孩子档案」进入且尚未体验 P1-P3：引导切去「口袋陪伴」
+      if (!st.visitedScrapbook && (st.step || 1) < 5) {
+        const pocketTab = firstVisible([
+          '.archive-seg-tabs a[href^="/mobile/pocket"]',
+          '.archive-seg-tabs a[role="tab"]',
+        ]);
+        if (pocketTab) {
+          return {
+            step: 2,
+            title: '进入「口袋陪伴」沉浸空间',
+            desc: '点击顶部分段 Tab 中的「口袋陪伴」，立即打开奶牛的随身口袋空间，体验互动并拆看第一封照护明信片。',
+            hint: '点击高亮的「口袋陪伴」Tab',
+            preferPos: 'bottom',
+            target: pocketTab,
+          };
+        }
+      }
+
+      // V5 档案详情弹窗已打开：直接高亮底部「星海时光馆 ›」
+      const v5KeepsakeLink = firstVisible([
+        '.v3-modal-card .v3-detail-links a[href*="confirm=1"]',
+        '.v3-modal-card .v3-detail-links a[href*="reopen=1"]',
+      ]);
+      if (v5KeepsakeLink) {
+        return {
+          step: 6,
+          title: '打开「星海时光馆」',
+          desc: '点击下方高亮链接，经过温和的二次确认后，即可体验由历次真实影像重建的 1:1 高保真星海时光馆。',
+          hint: '点击高亮入口前往星海时光馆',
+          preferPos: 'top-tight',
+          target: v5KeepsakeLink,
+        };
+      }
+
+      // 兼容 main 分支底部「档案管理」折叠栏
       const details = document.querySelector('details.pocket-archive-manage');
       if (details) {
         if (!details.open) {
@@ -235,6 +308,7 @@
             title: '浏览档案，展开底部「档案管理」',
             desc: '这里保留了「小鱼干存折」档案卡与照护服务历史。星海时光馆平时深藏在页底不打扰，点击展开下方「档案管理」即可看到入口。',
             hint: '点击高亮的「档案管理」折叠栏',
+            preferPos: 'top',
             target: summary,
           };
         }
@@ -244,7 +318,21 @@
           title: '打开「星海时光馆」',
           desc: '点击下方高亮链接，经过温和的二次确认后，即可体验由历次真实影像重建的 1:1 高保真星海时光馆。',
           hint: '点击高亮入口前往星海时光馆',
+          preferPos: 'top',
           target: keepsakeLink,
+        };
+      }
+
+      // V5 档案主卡：引导轻触打开「档案详情」弹窗以找到星海时光馆入口
+      const v5Card = firstVisible(['article.v3-id-card']);
+      if (v5Card) {
+        return {
+          step: 5,
+          title: '打开「奶牛」档案详情',
+          desc: '这里保留了「小鱼干存折」完整档案与照护历史。导出档案与「星海时光馆」入口平时温和收纳在详情底部，轻触这张档案卡即可看到。',
+          hint: '点击高亮档案卡打开详情弹窗',
+          preferPos: 'bottom',
+          target: v5Card,
         };
       }
       return null;
@@ -375,11 +463,17 @@
 
     // 智能决定浮卡放顶部还是底部，永不遮挡目标按钮
     let posClass = 'pos-bottom';
-    if (cfg.target && isVisible(cfg.target)) {
+    if (cfg.preferPos) {
+      posClass = `pos-${cfg.preferPos}`;
+    } else if (cfg.target && isVisible(cfg.target)) {
       const rect = cfg.target.getBoundingClientRect();
       if (rect.top > window.innerHeight * 0.46) {
         posClass = 'pos-top';
+      } else if (document.body.hasAttribute('data-pocket-standalone') && !document.querySelector('.bottom-nav')) {
+        posClass = 'pos-bottom-tight';
       }
+    } else if (document.body.hasAttribute('data-pocket-standalone') && !document.querySelector('.bottom-nav')) {
+      posClass = 'pos-bottom-tight';
     }
 
     let card = document.getElementById('sh-tour-card');
@@ -449,6 +543,14 @@
       const st = loadState();
       if (st?.active) {
         st.step = 2;
+        saveState(st);
+      }
+    }
+    if (currentPageKind() === 'scrapbook' && el.closest('[data-action="back"]')) {
+      const st = loadState();
+      if (st?.active) {
+        st.visitedScrapbook = true;
+        st.step = Math.max(st.step || 5, 5);
         saveState(st);
       }
     }
