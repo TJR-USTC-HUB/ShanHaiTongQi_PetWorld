@@ -1,0 +1,330 @@
+/* 独立外挂式新手引导层样式（零 emoji 暖手账线条风，支持深夜星海自动适配） */
+.sh-tour-highlight {
+  position: relative !important;
+  z-index: 48 !important;
+  outline: 2.5px solid #e8742a !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px rgba(232, 116, 42, 0.22), 0 8px 22px rgba(185, 83, 26, 0.18) !important;
+  animation: sh-tour-pulse 1.8s ease-in-out infinite !important;
+}
+
+body[data-night] .sh-tour-highlight {
+  outline-color: #f6c270 !important;
+  box-shadow: 0 0 0 6px rgba(246, 194, 112, 0.26), 0 8px 24px rgba(0, 0, 0, 0.42) !important;
+}
+
+@keyframes sh-tour-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 5px rgba(232, 116, 42, 0.2), 0 6px 18px rgba(185, 83, 26, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(232, 116, 42, 0.34), 0 10px 26px rgba(185, 83, 26, 0.24);
+  }
+}
+
+.sh-tour-card {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100vw - 24px), 356px);
+  z-index: 95;
+  background: rgba(255, 253, 249, 0.97);
+  color: #3e2c21;
+  border: 1.5px solid #e6c9a8;
+  border-radius: 18px;
+  padding: 13px 14px 12px;
+  box-shadow: 0 14px 36px rgba(62, 44, 33, 0.2), 0 3px 0 rgba(214, 190, 162, 0.45);
+  backdrop-filter: blur(10px);
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+.sh-tour-card.pos-bottom {
+  bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+}
+
+.sh-tour-card.pos-top {
+  top: calc(58px + env(safe-area-inset-top, 0px));
+}
+
+body[data-night] .sh-tour-card {
+  background: rgba(28, 37, 60, 0.96);
+  color: #faf3e6;
+  border-color: rgba(246, 194, 112, 0.55);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
+}
+
+.sh-tour-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.sh-tour-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #ffe9d2;
+  color: #b9531a;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+body[data-night] .sh-tour-badge {
+  background: rgba(246, 194, 112, 0.18);
+  color: #f6d594;
+}
+
+.sh-tour-badge svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sh-tour-skip {
+  border: 0;
+  background: transparent;
+  color: #8c7869;
+  font-size: 12px;
+  padding: 4px 6px;
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.sh-tour-skip:hover {
+  background: rgba(185, 83, 26, 0.08);
+  color: #5a4638;
+}
+
+body[data-night] .sh-tour-skip {
+  color: #cbbba0;
+}
+
+.sh-tour-title {
+  margin: 0 0 4px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #2a2420;
+}
+
+body[data-night] .sh-tour-title {
+  color: #faf3e6;
+}
+
+.sh-tour-desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: #6b594c;
+  line-height: 1.55;
+}
+
+body[data-night] .sh-tour-desc {
+  color: #d7ccb7;
+}
+
+.sh-tour-dots {
+  display: flex;
+  gap: 5px;
+  margin: 10px 0 9px;
+}
+
+.sh-tour-dots span {
+  height: 4px;
+  flex: 1;
+  border-radius: 999px;
+  background: #eadbca;
+  transition: background 0.2s ease;
+}
+
+.sh-tour-dots span.done {
+  background: #f0a46b;
+}
+
+.sh-tour-dots span.active {
+  background: #b9531a;
+}
+
+body[data-night] .sh-tour-dots span {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+body[data-night] .sh-tour-dots span.done {
+  background: rgba(246, 194, 112, 0.55);
+}
+
+body[data-night] .sh-tour-dots span.active {
+  background: #f6c270;
+}
+
+.sh-tour-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sh-tour-hint {
+  font-size: 11px;
+  color: #9b8473;
+  flex: 1;
+  min-width: 0;
+}
+
+body[data-night] .sh-tour-hint {
+  color: #b7aa92;
+}
+
+.sh-tour-btns {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.sh-tour-btn {
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  min-height: 32px;
+  cursor: pointer;
+  border: 1px solid #e4d4c2;
+  background: #fffdf9;
+  color: #5a4638;
+}
+
+.sh-tour-btn.primary {
+  background: #b9531a;
+  border-color: #b9531a;
+  color: #fffdf9;
+}
+
+body[data-night] .sh-tour-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #faf3e6;
+}
+
+body[data-night] .sh-tour-btn.primary {
+  background: #f6c270;
+  border-color: #f6c270;
+  color: #2f2111;
+}
+
+/* 顶部轻入口「重看教程」小胶囊（引导未展开时出现） */
+.sh-tour-reopen {
+  position: fixed;
+  top: calc(52px + env(safe-area-inset-top, 0px));
+  right: max(12px, calc(50% - 178px));
+  z-index: 44;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid #e4ccb2;
+  background: rgba(255, 250, 242, 0.94);
+  color: #b9531a;
+  font-size: 11.5px;
+  font-weight: 600;
+  box-shadow: 0 4px 12px rgba(90, 70, 56, 0.12);
+  backdrop-filter: blur(8px);
+  cursor: pointer;
+}
+
+body[data-pocket-standalone] .sh-tour-reopen {
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: max(62px, calc(50% - 156px));
+}
+
+body[data-night] .sh-tour-reopen {
+  background: rgba(28, 37, 60, 0.88);
+  border-color: rgba(246, 194, 112, 0.4);
+  color: #f6d594;
+}
+
+.sh-tour-reopen svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 「我的」页面里的重看教程手账卡片（与连接知乎卡片风格统一） */
+.sh-tour-me-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  text-align: left;
+  color: #3e2c21;
+  background: #fff8ef;
+  border: 1px solid #eadbca;
+  border-radius: 18px;
+  padding: 15px;
+  margin: 12px 0;
+  box-shadow: 0 4px 0 rgba(234, 221, 206, 0.32);
+  cursor: pointer;
+}
+
+.sh-tour-me-ico {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  display: grid;
+  place-items: center;
+  background: #ffe9d2;
+  color: #b9531a;
+  flex-shrink: 0;
+}
+
+.sh-tour-me-ico svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.sh-tour-me-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.sh-tour-me-copy strong {
+  display: block;
+  font-size: 16px;
+}
+
+.sh-tour-me-copy small {
+  display: block;
+  font-size: 12px;
+  color: #8e796c;
+  margin-top: 3px;
+}
+
+.sh-tour-me-arrow {
+  color: #b9531a;
+  font-size: 18px;
+  margin-left: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sh-tour-highlight {
+    animation: none !important;
+  }
+}
