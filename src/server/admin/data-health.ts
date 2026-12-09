@@ -133,7 +133,7 @@ export async function inspectDataHealth(
       .findMany({
         where: ownerFilter ? { ownerId: ownerFilter } : {},
         select: { id: true, ownerId: true, name: true, species: true },
-        orderBy: { createdAt: "asc" },
+        orderBy: { createdAt: "desc" },
         take: limit * 4 + 1,
       })
       .then((list) => {
@@ -171,7 +171,7 @@ export async function inspectDataHealth(
     const rows = await prisma.serviceAddress.findMany({
       where: ownerFilter ? { ownerId: ownerFilter } : {},
       select: { id: true, ownerId: true, city: true, district: true, detail: true },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: limit * 4 + 1,
     });
     let boundedRows = rows;
@@ -241,7 +241,7 @@ export async function inspectDataHealth(
     const rows = await prisma.pet.findMany({
       where: { avatarMediaId: { not: null }, ...(ownerFilter ? { ownerId: ownerFilter } : {}) },
       select: { id: true, ownerId: true, avatarMediaId: true },
-      orderBy: { createdAt: "asc" },
+      orderBy: { createdAt: "desc" },
       take: limit * 4 + 1,
     });
     let bounded = rows;
@@ -295,7 +295,7 @@ export async function inspectDataHealth(
           select: { id: true, acceptedAt: true },
         },
       },
-      orderBy: { updatedAt: "asc" },
+      orderBy: { updatedAt: "desc" },
       take: limit + 1,
     });
     let bounded = rows;
