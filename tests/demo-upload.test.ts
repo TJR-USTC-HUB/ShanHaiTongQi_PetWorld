@@ -20,8 +20,8 @@ describe("核验记录的展示（手机端共用脚本）", () => {
     expect(bad).toMatchObject({ tone: "warn", title: "图片内容检查：没有明显看到「盛好猫粮的猫碗」" }); expect(bad.detail).toContain("请按要求补拍");
     expect(V.findingView("VISION_UNKNOWN:猫碗（gpt-6-astra；图片太暗）")).toMatchObject({ tone: "unknown" });
   });
-  it("喂食照片没认出食物时提示尚未喂食", () => {
-    expect(V.findingView("VISION_NOT_FED:盛好猫粮的猫碗（gpt-6-astra；未识别到食物：图片太暗）")).toMatchObject({ tone: "warn", title: "没有识别到食物，按空碗处理：尚未喂食", detail: expect.stringContaining("请盛好食物后重新拍摄") });
+  it("喂食照片没认出食物时不推断物理未喂食，提示补充符合要求的照片", () => {
+    expect(V.findingView("VISION_NOT_FED:盛好猫粮的猫碗（gpt-6-astra；未识别到食物：图片太暗）")).toMatchObject({ tone: "warn", icon: "", title: "照片中未明显看到食物，请补充符合要求的照片", detail: expect.stringContaining("请盛好食物后重新拍摄") });
   });
   it("未经模型核验时如实写明原因，不显示成通过", () => {
     expect(V.findingView("VISION_UNAVAILABLE:VISION_DISABLED（图片内容未经模型核验，只核对了数量、角色和时段）")).toMatchObject({ tone: "off", title: "图片内容未经模型核验", detail: expect.stringContaining("未启用") });

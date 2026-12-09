@@ -1,3 +1,27 @@
+## 2026-12-09 18:15  A-handoff A11–A14跨端E2E + 远程Windows预发真实AIKeyHub重验 + 全量单测/E2E核查 + A100知识编码器Stage2/3  [部分完成]
+- 做了什么：
+  - **A11–A14 跨端取消/中止/售后实测与真实 bug 修复**：新增 `e2e/a11-a12-a13-cancel-aftersales.spec.ts` 覆盖接单前取消（零扣款、不显示未执行环节）、履约中取消申请+后台审批（保留已签到与已提交任务记录）、完成后售后投诉+超额退款拦阻+审批/执行两步模拟部分返还 ¥20.00+结案；实测暴露并修复了 `src/server/orders/progress.ts` 中 `buildCancellationNode` 被更早写入的裸 `ORDER_STATUS_CANCELLED` 遮蔽 `ORDER_CANCELLED.payload.reason` 的真实缺陷，并补齐单测（`tests/order-progress-view.test.ts` 20/20 通过）。
+  - **远程 Windows 隔离预发（`win10server:3181`）与 P1/A10 真实模型重验**：在不影响线上 `3180`、线上库 `petworld` 与 `AIKeyHub`（`9410`）的前提下，清理旧版 11-29 `ShanHaiTongQi-v4-staging` 并在 `C:\Services\ShanHaiTongQi-handoff-staging` + 独立库 `shanhai_handoff_staging`（全部 33 个迁移）拉起本分支预发服务（`AI_MODE=real`、`LLM_PROVIDER=aikeyhub`、`VISION_PROVIDER=aikeyhub`、`VISION_MODEL=deepseek-flash`、`VISION_VERIFY=on`、`AIKEYHUB_LOCAL_URL=http://127.0.0.1:9410`、`AIKEYHUB_DEVICE_FILE=C:\PrivateAIIdentities\shanhai-tongqi\device.json`）。在真实预发单上跑通管理员补交实拍图 → 真实 `deepseek-flash` 视觉重验（相关猫咪图返回 `VISION_RELEVANT` / `EVIDENCE_SUPPORTED`，`926 in / 43 out`，`1144ms`，`fallback: false`；非食盆纯蓝图返回 `VISION_UNCLEAR` / `HUMAN_REVIEW`，`465 in / 30 out`，`791ms`，并触发真实 `fulfillment_exception` 模型调用 `144 in / 39 out` 建立 `IssueV13(HUMAN_REVIEW)`；同幂等键重放 `replay: true` 且零新增模型调用；`AdminActionLog` 与 `OrderEventV13(actorType: "ADMIN")` 落库一致；线上 `3180` 全程 HTTP 200 未受干扰）。
+  - **外部资源核查**：只读核查线上 `http://127.0.0.1:3180/api/auth/zhihu/status` 返回 `{"enabled":true,"loginEnabled":true,"redirectUriConfigured":true}`（知乎 OAuth 凭据已在线上配置就绪）；确认服务器未配置 `AMAP_WEB_SERVICE_KEY`、`TENCENT_MAP_KEY`、`CREDIT_MEDIA_API_KEY`。
+  - **全量单测修复与 A20 全量 E2E 摸底**：修正 `tests/demo-upload.test.ts` 中 `VISION_NOT_FED` 旧断言（与 `42e8523` 去"尚未喂食"过度推断的线上文案对齐），全量 Vitest 118/118 文件通过；完整跑通全仓 46 个 E2E 文件（89 条用例）以如实摸底 A20 缺口。
+  - **A100 统一知识编码器 Stage 2 + Stage 3 完成**（`icarus3` GPU 1，全程遵守 `/tmp/shanhai-encoder-tangjiarui` 隔离与显存上限 <=18%，未混入本产品分支代码）：完成 Stage 1 难负样本挖掘（2500 领域难负样本+2900 正则样本，4 negs/query）与 V2 编码器训练（`bge-m3-petcare-abcd-v2/merged_encoder`，512d `unified` R@1 89.81%→90.74%，`open_pet_mit` R@3 98.67%→99.33%），并自动续跑 Stage 3 `BAAI/bge-reranker-v2-m3` 交叉编码精排微调（`bge-reranker-v2-m3-petcare-v1/merged_reranker`，峰值显存 2.18 GB）：全库 `lib_instruction` Top-10 精排 **R@1 97.22%（A=100%/B=100%/D=100%）**、`CrossLibErr@1` 降至 **0.93%**，无路由 `unified` R@1 升至 **96.30%（Ep2 合并前 97.22%）**，开源 `open_pet_mit` 精排 R@1 从零样本 74.33% 升至 **82.00%**（R@3 97.67%）。
+- 验收结果：
+  - `pnpm lint`：通过（0 error，51 条历史 warning）
+  - `pnpm typecheck`：通过（0 error）
+  - `AI_MODE=fake VISION_VERIFY=off pnpm test`：**通过（118/118 文件、962/962 用例，29.43s）**
+  - `AI_MODE=fake VISION_VERIFY=off pnpm e2e e2e/a11-a12-a13-cancel-aftersales.spec.ts`：**通过（1/1，19.1s）**
+  - 远程 `win10server:3181` 真实 AIKeyHub `deepseek-flash` P1/A10 视觉重验：**通过**（`UsageLog` 3 条真实非回退记录，同键重放零重复调用，线上 `3180` HTTP 200）
+  - `AI_MODE=fake VISION_VERIFY=off pnpm e2e` 全仓 46 文件（89 用例）摸底：**未全过（37 passed / 51 failed / 1 skipped）**——本轮相关与核心新链路（`a11-a12-a13`、`admin-p1-p2-domain-actions`、`admin-orders`、`admin-complaint-api`、`admin-ui`、`full-chain` 主链、`mobile-history-pay`、`ui-approved-adjustments`、`approved-tour-interactions`、`world-address-order`、`zhihu-connection` 等）均通过；51 条失败均为 `42e8523` 交接前已存在的旧 V4/早期 V5 界面文案与路由断言漂移（如 `我的手账屋`、旧 `每单 ¥3.00`、旧 `/mobile/archive` 跳转等）。**因此当前不宣称 `pnpm verify:full` 通过，也不合入 `main` 或切换线上 `3180`。**
+- 改动：
+  - `src/server/orders/progress.ts`、`tests/order-progress-view.test.ts`、`e2e/a11-a12-a13-cancel-aftersales.spec.ts`、`tests/demo-upload.test.ts`、`docs/progress.md`
+  - 数据库变更：无
+- 契约变更：无
+- fake / 真实模型：P1/A10 后台视觉重验与 `fulfillment_exception` 已在远程 `win10server:3181` 经真实 `AIKeyHub`（`deepseek-flash`）验证通过；其余单测与浏览器 E2E 均在 `AI_MODE=fake VISION_VERIFY=off` 下完成；国内地图（高德/腾讯）与媒体生成因缺少外部密钥仍未实测。
+- 遗留问题：A20 历史旧版 E2E（51 条旧页面/文案断言漂移）待批量对齐或归档；高德/腾讯地图密钥与 `CREDIT_MEDIA_API_KEY` 待提供；待 A20 清理后跑通 `pnpm verify:full` 再择机合入 `main` 与发布线上 `3180`。
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：是否继续在当前分支批量修复/对齐剩余 51 条历史 E2E 以通过完整 `pnpm verify:full`，以及是否需要把 A100 Stage 2/3 训练脚本同步归档至 `feat/v4-p0-framework`（或接入独立检索服务）。
+- commit：见本条对应提交
+
 ## 2026-12-09 17:05  A-handoff P1–P3 后台重验/领域写动作与跨域归档门禁  [部分完成]
 - 做了什么：
   - 按 `docs/handoff/接手开发.md` 与 `外部资源与AI接入.md` 接手分支 `feat/complete-mobile-admin-20261209`（起点 `42e8523`），在本机建立独立库 `shanhai_dev` / `shanhai_test` 并完成全部 33 个迁移；原 `feat/v4-p0-framework` 未提交内容先独立保留提交于 `2a40d9d`。
