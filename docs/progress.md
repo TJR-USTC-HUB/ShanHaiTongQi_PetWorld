@@ -1,3 +1,31 @@
+## 2026-12-09 19:12  A-handoff R1–R6 剩余任务收口、全量 verify:full 全绿与预发真实闭环验收  [完成（待发布授权与外部地图/媒体密钥）]
+- 做了什么：
+  - **R1 全量回归清零（51 失败 + 1 跳过 → 89/89 全绿）**：修复 20 项真实生产缺陷，涵盖会话与订单隔离（`chatOrder()`）、诚实回复模式标注、多宠任务分组、后台 `reload` 覆盖发送中消息竞态、宠托师深链 `window.location` 遮蔽、相机就绪等待、多宠搜索 `.hidden` 冲突、换照片点击冒泡、协议/报告页浮窗遮挡、`draftFulfillmentReport` 与 `write_report_draft` 确定性排序及规范化事实指纹一致（根除签退后 `GET /reports/latest` 误生重复草稿版本）、`inspectDataHealth` 按最新 `desc` 扫描防大库漏扫，以及 `next.config.ts` 旧路由重定向；同步对齐 25 个演进 E2E 文件并经 `FFMPEG_PATH=/opt/homebrew/bin/ffmpeg` 恢复原跳过项 `pocket-standalone.spec.ts:125`，零删除业务断言、零新增 skip。
+  - **R2–R4 隔离预发真实闭环与 A10 真实视觉补正**：在隔离预发 `win10server:3181`（独立库 `shanhai_handoff_staging`，33 迁移，`AI_MODE=real`，`VISION_VERIFY=on`，`VISION_MODEL=deepseek-flash`）完成三组真实业务验收：
+    - Run A（主单 `cmxgf38em00mig21g37k8vef0` + 取消单 `cmxgf3d3v00w6g21gys6kz0tg`）：地址接单前后权限隔离、签到 `LOCATION_PLAUSIBLE`、证据撤回留痕、后台重验与幂等重放、并发过期报告验收 `409` 拦阻、报告 v4 `ACCEPTED`、模拟余额 `50000→47000→48000→48500` 整数分全轨迹（含部分返还 `C-MXGF3CKO-BF90A5`、后台调账与接单前取消零变动）、A15 未结售后 `HIDE` 返回 `409`→结案后隐藏与恢复，及限流降级 `VISION_UNAVAILABLE`。
+    - Run B（订单 `cmxgf2a0w00cxg21gpd994hhv`）：8 次真实 `deepseek-flash` 多阶段调用全部 `fallback: false`。
+    - Run C（A10 专项订单 `cmxgfcvg30004g2xknm0yi4ad` / 任务 `cmxgfcvgu000ag2xknr824ucy`）：实拍空碗图 `cmxgfcvma00zxg21gu4mvxnz3` 经真实 `deepseek-flash` 判定 `INSUFFICIENT / VISION_IRRELEVANT` 并开立工单 `cmxgfcxdm010fg21gj7iyq6x7` → 撤回空碗保留磁盘原图字节与 SHA-256（`intact: true`）→ 补拍盛粮图 `cmxgfcxl9010rg21g00188buo` 重验 `EVIDENCE_SUPPORTED / VISION_RELEVANT` 且工单自动 `RESOLVED`（12 次真实模型调用 `fallback: false`，4 条 `AdminActionLog` 同键重放零重复）。
+  - **R5–R6 预发同步与交付归档**：将最终验证候选提交 `3c7d518` 生产构建部署至隔离预发 `win10server:3181`（`/api/health`、`/login`、`/admin/login` 全部 HTTP 200；线上 `3180` 全程 HTTP 200 未被触碰）；新增最终汇总交付文档 `docs/handoff/剩余任务执行与A01-A20验收报告.md`（覆盖 R1 处理记录、A01–A20 验收表、门禁报告、真实操作记录、无密钥外部资源清单、发布/回滚方案及编码器独立评估说明）。
+- 验收结果：
+  - 最终候选提交 `3c7d518` 完整门禁 `FFMPEG_PATH=/opt/homebrew/bin/ffmpeg pnpm verify:full`：**通过（退出码 0）**
+    - `pnpm lint`：通过（0 errors, 50 warnings）
+    - `pnpm typecheck`：通过（0 errors）
+    - `pnpm test`：**118/118 文件、962/962 用例通过（34.91s，0 failed, 0 skipped）**
+    - `pnpm e2e`：**46/46 文件、89/89 用例通过（24.1m，0 failed, 0 skipped）**
+  - 生产构建 `NEXT_DIST_DIR=.next-staging-build next build`：**通过（71/71 静态页，编译 7.3s）**
+  - 远程隔离预发同步验收：`LIVE_3180=200 STAGING_3181_HEALTH=200 STAGING_3181_LOGIN=200 STAGING_3181_ADMIN_LOGIN=200 READY=True`
+- 改动：
+  - `src/server/orders/fulfillment.ts`、`src/server/agent/workflow-runner.ts`、`src/server/admin/data-health.ts`、`src/app/globals.css`、`next.config.ts`
+  - `public/pet-world-owner.js`、`public/pet-world-sitter.js`、`public/pet-world-archive.js`、`public/pet-world-companion.js`、`public/pet-world.html`、`public/mobile-v2/archive-bridge.js`、`public/mobile-v2/archive-bridge.css`、`public/mobile-v2/onboarding-tour.js`、`public/mobile-v2/pocket-app.js`
+  - 25 个 `e2e/*.spec.ts` 文件、`docs/handoff/剩余任务执行与A01-A20验收报告.md`、`docs/progress.md`
+  - 数据库变更：无新增迁移（沿用 33 个迁移）
+- 契约变更：无
+- fake / 真实模型：本地全量 `pnpm verify:full` 在 `AI_MODE=fake` / `VISION_VERIFY=off` 下 100% 通过；真实 `AIKeyHub`（`deepseek-flash`）文字、观察、异常处理与空碗/盛粮视觉重验及限流降级均在隔离预发 `win10server:3181` 实测通过；高德/腾讯国内地图与媒体生成因缺少外部密钥仍未实测。
+- 遗留问题：A05 国内商业地图受缺 `AMAP_WEB_SERVICE_KEY` / `TENCENT_MAP_KEY` 阻塞（当前 Nominatim 兜底可用）；口袋专属生图/视频受缺 `CREDIT_MEDIA_API_KEY` 阻塞；A20 正式合入 `main` 与线上 `win10server:3180` 切换等待用户明确发布授权。
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：是否授权按报告第六节方案将本分支通过 PR 合入 `main` 并备份升级线上 `win10server:3180`；是否补充国内地图密钥（高德/腾讯）及媒体生成密钥。
+- commit：代码候选 `3c7d518`（交付文档见本条对应提交）
+
 ## 2026-12-09 18:15  A-handoff A11–A14跨端E2E + 远程Windows预发真实AIKeyHub重验 + 全量单测/E2E核查 + A100知识编码器Stage2/3  [部分完成]
 - 做了什么：
   - **A11–A14 跨端取消/中止/售后实测与真实 bug 修复**：新增 `e2e/a11-a12-a13-cancel-aftersales.spec.ts` 覆盖接单前取消（零扣款、不显示未执行环节）、履约中取消申请+后台审批（保留已签到与已提交任务记录）、完成后售后投诉+超额退款拦阻+审批/执行两步模拟部分返还 ¥20.00+结案；实测暴露并修复了 `src/server/orders/progress.ts` 中 `buildCancellationNode` 被更早写入的裸 `ORDER_STATUS_CANCELLED` 遮蔽 `ORDER_CANCELLED.payload.reason` 的真实缺陷，并补齐单测（`tests/order-progress-view.test.ts` 20/20 通过）。
