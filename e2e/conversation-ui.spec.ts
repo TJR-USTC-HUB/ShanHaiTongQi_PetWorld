@@ -50,12 +50,17 @@ test("历史参数只请求指定会话，刷新后从持久草稿恢复最新�
   await openPublish(page);
   for (let visit = 0; visit < 2; visit += 1) {
     await expect(page.getByText("之前的草稿", { exact: true })).toBeVisible();
-    await expect(page.getByText("名字：新名字", { exact: true })).toBeVisible();
+    const trigger = page.getByTestId("pet-draft-trigger");
+    await expect(trigger).toContainText("新名字");
+    await trigger.click();
+    const dialog = page.getByRole("dialog", { name: "宠物档案草稿详情" });
+    await expect(dialog).toContainText("名字：新名字");
+    await expect(dialog.getByTestId("pet-card-missing")).toContainText("还缺：毛色");
+    await expect(dialog.getByRole("button", { name: "确认并保存这只宠物", exact: true })).toBeEnabled();
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
     await expect(page.getByText("服务区域：海淀区", { exact: true })).toBeVisible();
-    await expect(page.getByTestId("pet-card-missing")).toContainText("还缺：毛色");
     await expect(page.getByText("旧名字")).toHaveCount(0);
     await expect(page.getByText("旧区域")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "确认这只宠物", exact: true })).toBeEnabled();
     await expect(page.getByRole("button", { name: "确认需求并建单", exact: true })).toBeDisabled();
     if (visit === 0) await page.reload();
   }
@@ -87,7 +92,7 @@ test("发送失败后保留待重试消息，重试复用消息 ID 并保留之�
     return route.abort();
   });
   await openPublish(page);
-  await expect(page.getByText("名字：新名字", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("pet-draft-trigger")).toContainText("新名字");
   const input = page.locator("#chat-input");
   const thread = page.locator("#chat-thread");
   await input.fill("第一条消息");
@@ -103,8 +108,14 @@ test("发送失败后保留待重试消息，重试复用消息 ID 并保留之�
   await expect(thread.getByText("第一条消息", { exact: true })).toHaveCount(1);
   await expect(thread.getByText("已整理", { exact: true })).toBeVisible();
   await expect(thread.getByText("模型回复", { exact: true })).toBeVisible();
-  await expect(page.getByText("名字：更新名字", { exact: true })).toBeVisible();
+  const updatedTrigger = page.getByTestId("pet-draft-trigger");
+  await expect(updatedTrigger).toContainText("更新名字");
+  await updatedTrigger.click();
+  const dialog = page.getByRole("dialog", { name: "宠物档案草稿详情" });
+  await expect(dialog).toContainText("名字：更新名字");
+  await dialog.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(page.getByText("服务区域：朝阳区", { exact: true })).toBeVisible();
+  await expect(updatedTrigger).not.toContainText("· 新名字");
   await expect(page.getByText("名字：新名字", { exact: true })).toHaveCount(0);
   await expect(page.getByText("服务区域：海淀区", { exact: true })).toHaveCount(0);
   expect(attempts).toHaveLength(2);

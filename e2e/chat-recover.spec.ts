@@ -21,8 +21,9 @@ test("对话流中途断开：自动读取服务器已保存的回复", async ({
     await page.locator("#chat-input").fill("我有一只猫，叫奶糖，白色，怕生");
     await page.getByRole("button", { name: "发送" }).click();
     await expect(page.locator("#chat-thread")).toContainText("奶糖", { timeout: 60_000 });
-    // 恢复成功：出现宠物卡，没有“尚未送达”的重试提示，也没有错误卡
-    await expect(page.locator("section.scrap-card").filter({ hasText: "宠物档案草稿" })).toHaveCount(1, { timeout: 30_000 });
+    // 恢复成功：出现宠物档案草稿入口，没有“尚未送达”的重试提示，也没有错误卡
+    await expect(page.getByTestId("pet-draft-trigger")).toHaveCount(1, { timeout: 30_000 });
+    await expect(page.getByTestId("pet-draft-trigger")).toContainText("奶糖");
     await expect(page.getByText("上一条消息尚未送达")).toHaveCount(0);
   } finally {
     await context.close();

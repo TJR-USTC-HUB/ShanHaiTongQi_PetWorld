@@ -779,6 +779,16 @@
     }
 
     document.getElementById('sh-tour-reopen')?.remove();
+    // 用户打开下拉菜单（如切换宠物）或弹层时，暂时避让，不遮挡用户的真实点击
+    const blockingOverlayOpen = Boolean(
+      document.querySelector('[data-pet-picker-toggle][aria-expanded="true"], .v2-switcher-menu.open, .v3-modal-backdrop, [role="dialog"][aria-modal="true"]')
+    );
+    if (blockingOverlayOpen) {
+      clearHighlight();
+      clearRing();
+      removeCard();
+      return;
+    }
     const cfg = resolveStepConfig(st);
     if (!cfg) {
       clearHighlight();
@@ -946,7 +956,7 @@
       });
       if (!onlySelf) scheduleRender();
     });
-    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-role', 'data-night', 'open'] });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-role', 'data-night', 'open', 'aria-expanded'] });
     scheduleRender();
     // 兜底等待异步接口渲染完成
     setTimeout(scheduleRender, 500);

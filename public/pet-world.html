@@ -383,6 +383,9 @@
     }
 
     /* 底部对话输入条 */
+    .v2-publish-wrap {
+      padding-bottom: 220px;
+    }
     #chat-composer {
       backdrop-filter: blur(2px);
     }
@@ -437,6 +440,13 @@
         2px 3px 0 rgba(196, 165, 136, 0.22),
         0 10px 20px -12px rgba(122, 88, 66, 0.35) !important;
     }
+
+    /* 顶层居中弹窗兜底样式（直接打开 /pet-world.html 时也保证高于对话输入栏） */
+    .v3-modal-backdrop { position: absolute; inset: 0; z-index: 120; background: rgba(54, 40, 30, .46); backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 20px 16px; }
+    .v3-modal-card { width: 100%; max-width: 368px; max-height: 82%; overflow-y: auto; background: #fffdf9; border: 1.5px solid #e6d4c0; border-radius: 24px; padding: 18px 16px; box-shadow: 0 22px 46px rgba(54, 40, 30, .28); }
+    .v2-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .v2-modal-title { font-weight: 700; font-size: 16px; color: #3b2b21; margin: 0; }
+    .v2-modal-close { border: 0; background: #f3e8da; color: #5a4638; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
 
     /* 内容切换的柔和淡入 */
     @keyframes fadeSlideIn {
@@ -2202,8 +2212,9 @@
       const isPublish = isOwner && appState.currentPage === 'publish';
       const composer = document.getElementById('chat-composer');
       const dock = document.getElementById('pet-companion-dock');
+      const hideDock = !isOwner || isPublish || appState.currentPage === 'agreement' || appState.currentPage === 'report';
       if (composer) composer.classList.toggle('hidden', !isPublish);
-      if (dock) dock.style.display = (!isOwner || isPublish) ? 'none' : 'flex';
+      if (dock) dock.style.display = hideDock ? 'none' : 'flex';
     }
 
     /* ================= 宠托师工作台：实时接口 ================= */

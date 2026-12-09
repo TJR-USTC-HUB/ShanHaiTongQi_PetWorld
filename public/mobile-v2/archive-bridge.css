@@ -108,7 +108,7 @@
 .v2-me-row-r{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#9a8578}
 
 /* ================= 对话页水彩背景 + 抽象长条猫气泡 + 向右密集猫爪进度条 ================= */
-.v2-publish-wrap{min-height:calc(100% - 8px);margin:-4px -16px 0;padding:8px 14px 86px;background:url('/mobile-v2/assets/chat-watercolor-bg.jpg') center bottom / cover no-repeat;border-radius:16px;position:relative}
+.v2-publish-wrap{min-height:calc(100% - 8px);margin:-4px -16px 0;padding:8px 14px 220px;background:url('/mobile-v2/assets/chat-watercolor-bg.jpg') center bottom / cover no-repeat;border-radius:16px;position:relative}
 .longcat-row{display:flex;align-items:flex-end;align-self:flex-start;max-width:96%;position:relative;padding-bottom:14px;padding-top:18px}
 .longcat-tail{width:24px;height:34px;margin-right:-4px;margin-bottom:10px;flex-shrink:0;z-index:1}
 .longcat-body{position:relative;z-index:2;background:rgba(255,249,239,.97);border:2px solid #8c6548;border-radius:18px 16px 16px 18px;padding:10px 14px;font-size:13px;line-height:1.52;color:#4a3a2e;box-shadow:0 5px 14px rgba(105,75,50,.08);min-width:128px;word-break:break-word}

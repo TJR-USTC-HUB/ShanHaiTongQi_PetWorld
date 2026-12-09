@@ -17,19 +17,25 @@ test("演示提示词：名字识别对、特征按标签拆开、不追问禁�
     await page.getByRole("button", { name: "发个需求" }).first().click();
     await page.locator("#chat-input").fill(PROMPT);
     await page.getByRole("button", { name: "发送" }).click();
-    const cards = page.locator("section.scrap-card").filter({ hasText: "宠物档案草稿" });
+    const cards = page.getByTestId("pet-draft-trigger");
     await expect(cards).toHaveCount(2, { timeout: 60_000 });
     // 名字只取“的”之前：奶牛、年糕（不是“奶牛的奶牛猫”）
     await expect(cards.nth(0)).toContainText("奶牛"); await expect(cards.nth(1)).toContainText("年糕");
     await expect(cards.nth(0)).not.toContainText("奶牛的奶牛猫"); await expect(cards.nth(1)).not.toContainText("中华田园猫性格");
-    for (const index of [0, 1]) await expect(cards.nth(index)).toContainText("怕生、慢热");
+    const dialog = page.getByRole("dialog", { name: "宠物档案草稿详情" });
+    for (const index of [0, 1]) {
+      await cards.nth(index).click();
+      await expect(dialog).toContainText("怕生、慢热");
+      await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    }
     // 已说明饮食和注意事项：不追问禁忌；唯一的追问是服务地点
     await expect(page.locator("#main-content")).toContainText("服务地点");
     await expect(page.locator("#main-content")).not.toContainText("有哪些饮食或照护禁忌");
     const request = page.locator("section.scrap-card").filter({ hasText: "需求草稿" });
     await expect(request).toContainText("上门喂养照护"); await expect(request).not.toContainText("PET_HOME_VISIT");
     // 点确认有反馈：弹提示
-    await page.getByRole("button", { name: "确认这只宠物" }).first().click();
+    await cards.first().click();
+    await dialog.getByRole("button", { name: "确认并保存这只宠物", exact: true }).click();
     await expect(page.getByText("宠物档案已保存")).toBeVisible({ timeout: 30_000 });
   } finally {
     await context.close();

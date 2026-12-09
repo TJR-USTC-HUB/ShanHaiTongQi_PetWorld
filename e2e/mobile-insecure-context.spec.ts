@@ -29,8 +29,10 @@ test("非安全上下文（手机扫码访问）下手机端仍可登录、发�
   await expect(page.locator("#chat-thread")).toContainText("帮我喂狗");
   await expect(page.locator("#chat-thread")).toContainText("禁忌", { timeout: 60_000 });
   // 定位：非安全上下文要明确说是地址不是 HTTPS 的问题，而不是让人去“开权限”
-  await page.getByRole("button", { name: "使用当前位置" }).click();
-  await expect(page.locator("#main-content")).toContainText("浏览器不允许定位");
-  await expect(page.locator("#main-content")).toContainText("Insecure origins treated as secure");
+  await page.getByTestId("mini-address-pill").click();
+  const dialog = page.getByRole("dialog", { name: "本次服务地址" });
+  await dialog.getByRole("button", { name: "使用当前位置" }).click();
+  await expect(dialog).toContainText("浏览器不允许定位");
+  await expect(dialog).toContainText("Insecure origins treated as secure");
   expect(errors).toEqual([]);
 });

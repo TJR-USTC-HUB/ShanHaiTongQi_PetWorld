@@ -105,6 +105,7 @@
             ${btn('scrapbook', `已收藏 ${d.stats.stickers} 名场面 · ${d.stats.voices} 原声 ›`, 'imm-dark-chip')}
             ${btn('focus', ui.focusEnd ? '专注中 <span data-timer></span>' : '陪你专注 25:00 ▸', 'imm-dark-chip imm-focus-chip')}
           </div>
+          <p class="text-[11px] text-white/85 px-1 drop-shadow-sm" data-testid="pocket-source-note">${h(sourceText())}</p>
           <div class="imm-dock-5">${[['pat','paw','摸摸头'],['focus','clock','一起专注'],['sounds','sound','听它撒娇'],['chat','chat','跟它吐槽'],['scene','image','换场景']].map(([a,i,t]) => btn(a, icon(i)+`<span>${t}</span>`, 'imm-tool'+(a==='scene'?' accent':''))).join('')}</div>
           <button type="button" class="imm-mini-card" data-action="${card ? 'latest' : 'upload'}">
             <span class="truncate">${card ? `最新明信片 · ${h(card.title)}` : '第一封小记，留给今天'}</span>
@@ -141,7 +142,7 @@
         <header class="imm-topbar">
           <div class="imm-bar-group">
             <a href="${archive('records')}" class="ks-glass imm-glass-icon" aria-label="返回宠物档案">${icon('back')}</a>
-            <span class="ks-glass">${h(pet().name)} · 星海时光馆</span>
+            <h1 class="ks-glass" style="margin:0;font-size:inherit;font-weight:700">${h(pet().name)} · 星海时光馆</h1>
           </div>
           <div class="imm-bar-group">
             ${btn('sources', `记忆溯源 (${stats.photos + stats.videos + stats.voices})`, 'ks-glass')}

@@ -1,6 +1,7 @@
 /* 宠托师手账：只展示真实领域接口返回的资料、订单和核验结果。 */
 (function () {
   'use strict';
+  let initialOrderId = new URLSearchParams(window.location.search).get('orderId') || '';
   const state = { overview: null, order: null, selectedId: '', view: 'list', loading: false, detailLoading: false, busy: false, error: '', reportId: '', reportName: '', report: null, location: null, camera: null, cameraStream: null, busyText: '' };
   const statusText = { pending: '资料人工审核中', needs_more_info: '请补充资料', rejected: '审核未通过', approved: '资料审核通过', PROVIDER_PENDING: '待接单', CONFIRMED: '已接单', IN_PROGRESS: '服务中', SUBMITTED: '已签退', ACCEPTANCE_PENDING: '待主人验收', COMPLETED: '已完成', ARCHIVED: '已归档' };
   const taskText = { SELF_REPORTED: '等待提交', EVIDENCE_SUPPORTED: '证据与任务要求相符', INSUFFICIENT: '证据不足', INCONSISTENT: '与约定不一致，待确认', HUMAN_REVIEW: '等待人工复核', HUMAN_CONFIRMED: '人工已确认' };
@@ -35,6 +36,12 @@
     try {
       state.overview = await request('/api/sitter/overview');
       if (!state.reportId) state.reportId = state.overview.application && state.overview.application.healthReportMediaId || '';
+      if (initialOrderId && state.overview?.profile?.status === 'approved' && state.overview?.profile?.isListed) {
+        const target = initialOrderId;
+        initialOrderId = '';
+        state.view = 'detail';
+        void refreshOrder(target);
+      }
     } catch (error) {
       state.error = error.status === 401 ? '请先登录，再打开宠托师工作台。' : error.message;
     } finally { state.loading = false; rerender(); }
@@ -490,6 +497,15 @@
   function closeCamera() { if (state.cameraStream) state.cameraStream.getTracks().forEach(track => track.stop()); state.cameraStream = null; state.camera = null; rerender(); }
   async function snapCamera() {
     const camera = state.camera, video = document.getElementById('sitter-camera-video');
+    if (camera && video && !video.videoWidth) {
+      await new Promise((resolve) => {
+        const done = () => { video.removeEventListener('loadeddata', done); video.removeEventListener('loadedmetadata', done); clearTimeout(timer); resolve(); };
+        const timer = setTimeout(done, 2500);
+        video.addEventListener('loadeddata', done, { once: true });
+        video.addEventListener('loadedmetadata', done, { once: true });
+        if (video.videoWidth) done();
+      });
+    }
     if (!camera || !video || !video.videoWidth) { state.error = '相机画面尚未准备好，请稍后重试。'; rerender(); return; }
     const canvas = document.createElement('canvas'); canvas.width = video.videoWidth; canvas.height = video.videoHeight;
     canvas.getContext('2d').drawImage(video, 0, 0);

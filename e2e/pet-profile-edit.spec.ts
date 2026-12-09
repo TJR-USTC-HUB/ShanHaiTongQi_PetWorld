@@ -24,6 +24,7 @@ test("档案手动保存与小栖修改草稿都须由主人确认", async ({ pa
   await page.locator("[data-pet-picker-toggle]").click();
   await page.locator(`[data-pet-option="${petId}"]`).click();
   await expect(page.locator("#main-content")).toContainText("端测档案", { timeout: 15_000 });
+  await page.locator("article.v3-id-card").click();
   await page.getByRole("button", { name: "手动修改" }).click();
   const manual = page.locator('form[onsubmit="ownerSavePet(event)"]');
   await manual.locator('[name="diet"]').fill("早晚各 40 克");
@@ -35,8 +36,9 @@ test("档案手动保存与小栖修改草稿都须由主人确认", async ({ pa
   await page.getByRole("button", { name: "请小栖整理" }).click();
   await page.getByRole("textbox", { name: "告诉小栖档案怎么改" }).fill("性格改为怕生；禁忌改为不要强行抱起。");
   await page.getByRole("button", { name: "生成待确认修改" }).click();
-  await expect(page.locator("#main-content")).toContainText("请核对修改草稿 · 规则整理", { timeout: 20_000 });
-  await expect(page.locator("#main-content")).toContainText("不要强行抱起");
+  const aiDialog = page.getByRole("dialog");
+  await expect(aiDialog).toContainText("请核对修改草稿 · 规则整理", { timeout: 20_000 });
+  await expect(aiDialog).toContainText("不要强行抱起");
   expect((await readPet()).profile.personality).toBe("亲人");
   expect((await readPet()).profile.taboos).toBe("");
 

@@ -29,14 +29,17 @@ test("P8：一次发布“喂狗”，一份规划里分别规划两只狗，怕
     await owner.getByRole("button", { name: "发个需求" }).first().click();
     await owner.locator("#chat-input").fill("我有两只狗：斑点是黑白斑点的狗，3岁，亲人，爱玩；黑色是黑色的狗，2岁，怕生。");
     await owner.getByRole("button", { name: "发送" }).click();
-    const cards = owner.locator("section.scrap-card").filter({ hasText: "宠物档案草稿" });
+    const cards = owner.getByTestId("pet-draft-trigger");
     await expect(cards).toHaveCount(2, { timeout: 60_000 });
-    await expect(cards.filter({ hasText: "黑色" })).toContainText("怕生");
-    await expect(cards.filter({ hasText: "斑点" })).toContainText("亲人");
-    await owner.getByRole("button", { name: "确认这只宠物" }).first().click();
-    await expect(owner.getByRole("button", { name: "确认这只宠物" })).toHaveCount(1, { timeout: 30_000 });
-    await owner.getByRole("button", { name: "确认这只宠物" }).click();
-    await expect(owner.getByRole("button", { name: "确认这只宠物" })).toHaveCount(0, { timeout: 30_000 });
+    const dialog = owner.getByRole("dialog", { name: "宠物档案草稿详情" });
+    await cards.filter({ hasText: "斑点" }).click();
+    await expect(dialog).toContainText("亲人");
+    await dialog.getByRole("button", { name: "确认并保存这只宠物", exact: true }).click();
+    await expect(cards).toHaveCount(1, { timeout: 30_000 });
+    await cards.filter({ hasText: "黑色" }).click();
+    await expect(dialog).toContainText("怕生");
+    await dialog.getByRole("button", { name: "确认并保存这只宠物", exact: true }).click();
+    await expect(cards).toHaveCount(0, { timeout: 30_000 });
 
     // —— 2. 只发布一次“帮我喂狗”：AI 识别到两只狗，列为照护对象 ——
     await owner.locator("#chat-input").fill("帮我喂狗，明天上午9点到10点，在海淀区，预算80元");
@@ -70,9 +73,9 @@ test("P8：一次发布“喂狗”，一份规划里分别规划两只狗，怕
     // 会话里只留对话、规划、进度、结果：草稿卡和地址卡都已退出
     await owner.evaluate(() => (window as unknown as { navigateTo: (page: string) => void }).navigateTo("publish"));
     await expect(owner.getByTestId("chat-plan-card")).toContainText("斑点、黑色");
-    await expect(owner.locator("section.scrap-card").filter({ hasText: "宠物档案草稿" })).toHaveCount(0);
+    await expect(owner.getByTestId("pet-draft-trigger")).toHaveCount(0);
     await expect(owner.locator("section.scrap-card").filter({ hasText: "需求草稿" })).toHaveCount(0);
-    await expect(owner.locator("#owner-address")).toHaveCount(0);
+    await expect(owner.getByTestId("mini-address-pill")).toHaveCount(0);
     await expect(owner.getByTestId("chat-progress-card")).toHaveCount(0);
 
     // 一次发布 = 一个订单、一份协议：任务按对象区分，怕生的黑色特化
@@ -94,8 +97,11 @@ test("P8：一次发布“喂狗”，一份规划里分别规划两只狗，怕
     await owner.reload();
     await owner.evaluate(() => (window as unknown as { navigateTo: (page: string) => void }).navigateTo("publish"));
     await expect(owner.getByTestId("chat-progress-card")).toContainText("进度", { timeout: 30_000 });
-    // 点开进度卡：任务线按狗分组（第 1 只 · 斑点、第 2 只 · 黑色）
+    // 点开进度卡：在「订单详情 → 任务与材料」里任务按狗分组（第 1 只 · 斑点、第 2 只 · 黑色）
     await owner.getByTestId("chat-progress-card").click();
+    await expect(owner.getByTestId("owner-order-progress")).toBeVisible({ timeout: 30_000 });
+    await owner.getByRole("button", { name: "订单详情 ›" }).click();
+    await owner.getByRole("tab", { name: "任务与材料" }).click();
     const lineGroups = owner.locator("#main-content").getByTestId("task-group");
     await expect(lineGroups).toHaveCount(2, { timeout: 30_000 });
     await expect(lineGroups.nth(0)).toContainText("第 1 只 · 斑点");

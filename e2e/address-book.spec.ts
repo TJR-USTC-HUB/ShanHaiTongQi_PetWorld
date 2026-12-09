@@ -4,9 +4,11 @@ import { loginDemoViaForm } from "./support/demo-login";
 /** 地址簿在 2026-12 改版：我的页入口 → 常用上门地址；表单改为「地图选点 + 手选省市 + 门牌号」。 */
 
 async function openAddressForm(page: import("@playwright/test").Page) {
+  const heading = page.getByRole("heading", { name: /新增上门地址|编辑上门地址/ });
   const addButton = page.getByRole("button", { name: /新增上门地址/ });
-  if (await addButton.count()) await addButton.first().click();
-  await expect(page.getByRole("heading", { name: /新增上门地址|编辑上门地址/ })).toBeVisible();
+  await expect(heading.or(addButton).first()).toBeVisible({ timeout: 15_000 });
+  if (await addButton.count() && !(await heading.isVisible())) await addButton.first().click();
+  await expect(heading).toBeVisible();
 }
 
 async function pickRegion(page: import("@playwright/test").Page, city: string, district: string) {

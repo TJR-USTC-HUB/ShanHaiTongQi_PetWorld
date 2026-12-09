@@ -365,7 +365,7 @@
   }
 
   function shellAllowed() {
-    return appState.role === 'owner' && appState.currentPage !== 'publish' && !keyboardOpen() && !isEditing();
+    return appState.role === 'owner' && appState.currentPage !== 'publish' && appState.currentPage !== 'agreement' && appState.currentPage !== 'report' && !keyboardOpen() && !isEditing();
   }
 
   function applyVisibility() {

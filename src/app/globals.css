@@ -372,7 +372,7 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
   align-items: center;
   justify-content: center;
   gap: 10px;
-  font-family: "Ma Shan Zheng", "ZCOOL KuaiLe", serif;
+  font-family: "Ma Shan Zheng", "ZCOOL KuaiLe", cursive, sans-serif;
   font-size: 54px;
   font-weight: 400;
   letter-spacing: .16em;
@@ -389,7 +389,7 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
   border-radius: 6px;
   background: #C84B31;
   color: #FFF7EF;
-  font-family: "Ma Shan Zheng", serif;
+  font-family: "Ma Shan Zheng", "ZCOOL KuaiLe", cursive, sans-serif;
   font-size: 16px;
   font-weight: 400;
   letter-spacing: 0;
@@ -493,7 +493,7 @@ h2 { margin: 0; font-size: 17px; line-height: 1.4; }
 }
 .login-v2-calligraphy {
   margin: 0;
-  font-family: "Ma Shan Zheng", "ZCOOL KuaiLe", serif;
+  font-family: "Ma Shan Zheng", "ZCOOL KuaiLe", cursive, sans-serif;
   font-size: 56px;
   font-weight: 400;
   line-height: 1;

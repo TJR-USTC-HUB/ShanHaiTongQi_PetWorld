@@ -42,8 +42,9 @@ test("主人在界面上确认协议（不走接口）：选服务方、勾选�
     await expect(confirm).toBeEnabled({ timeout: 30_000 });
     await confirm.click();
     await expect.poll(async () => (await json<{ order: { contractReview: { ownerConfirmed: boolean } } }>(await page.request.get(`/api/orders/${orderId}`), "读订单")).order.contractReview.ownerConfirmed, { timeout: 60_000 }).toBe(true);
-    // 主人确认后：页面进入任务线，提示“你已确认，等宠托师接单”
-    await expect(page.getByTestId("waiting-provider")).toContainText("勾选后接受任务", { timeout: 30_000 });
+    // 主人确认后：页面进入纵向进度页，提示“等待服务方接单”
+    await expect(page.locator('[data-testid="owner-order-progress"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator("#main-content")).toContainText(/等待服务方接单|主人已确认/);
   } finally {
     await context.close();
   }

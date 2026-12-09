@@ -59,6 +59,7 @@ test("独立P1与档案记录分段Tab互切，聊天SSE、焦点循环、番茄
   await expect(focus.locator("[data-timer]")).toHaveText("25:00");
   await focus.getByRole("button", { name: "关闭" }).click();
   await page.getByRole("link", { name: "返回宠物档案" }).click();
+  await page.locator("article.v3-id-card").click();
   await page.getByRole("button", { name: "手动修改", exact: true }).click();
   await expect(page.getByLabel("名字", { exact: true })).toHaveValue(pet.name);
 });
@@ -92,8 +93,8 @@ test("照片P2到P3收藏待机可刷新，P4双确认、原声空态、信件�
   await page.getByRole("button", { name: "返回口袋空间", exact: true }).click();
   await expect(page.getByText("来自已收藏的真实影像")).toBeVisible();
   await page.getByRole("link", { name: "返回宠物档案" }).click();
-  await page.getByText("档案管理", { exact: true }).click();
-  await page.getByRole("link", { name: /去了喵星/ }).click();
+  await page.locator("article.v3-id-card").click();
+  await page.getByRole("link", { name: /星海时光馆/ }).click();
   const confirmation = page.getByRole("dialog", { name: "点亮星海时光馆" });
   expect((await state(page, pet)).twin.mode).toBe("POCKET");
   await expect(confirmation.getByRole("button", { name: "我确认，为它点亮星海时光馆" })).toHaveCount(0);

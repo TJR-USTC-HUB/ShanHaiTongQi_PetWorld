@@ -15,6 +15,7 @@
     home: 'home',
     progress: 'service',
     report: 'service',
+    orders: 'service',
     publish: 'publish',
     agreement: 'publish',
     archive: 'archive',
@@ -33,8 +34,12 @@
     const m = location.pathname.match(/^\/mobile\/([a-z]+)\/?$/i);
     if (m) {
       const section = m[1].toLowerCase();
-      if (section === 'service' && new URLSearchParams(location.search).get('view') === 'report') {
-        return { view: 'report', role: 'owner' };
+      const view = new URLSearchParams(location.search).get('view');
+      if (section === 'service' && (view === 'report' || view === 'orders')) {
+        return { view, role: 'owner' };
+      }
+      if (section === 'publish' && view === 'agreement') {
+        return { view: 'agreement', role: 'owner' };
       }
       if (sectionToView[section]) return sectionToView[section];
     }
@@ -61,8 +66,8 @@
     const section = appState.role === 'sitter' ? 'sitter' : (viewToSection[appState.currentPage] || 'home');
     const url = new URL(location.href);
     url.pathname = `/mobile/${section}`;
-    if (appState.currentPage === 'report') {
-      url.searchParams.set('view', 'report');
+    if (appState.currentPage === 'report' || appState.currentPage === 'agreement' || appState.currentPage === 'orders') {
+      url.searchParams.set('view', appState.currentPage);
     } else {
       url.searchParams.delete('view');
     }
@@ -214,10 +219,18 @@
     syncUrl(false);
   };
 
+  if (typeof setRole === 'function') {
+    const origSetRole = setRole;
+    setRole = function (role, restoreView) {
+      origSetRole(role, restoreView);
+      syncUrl(true);
+    };
+  }
+
   if (typeof toggleRole === 'function') {
     const origToggle = toggleRole;
-    toggleRole = function () {
-      origToggle();
+    toggleRole = async function () {
+      await origToggle();
       syncUrl(false);
     };
   }

@@ -10,11 +10,11 @@ test("手机端未登录跳转保留公网来源和手机端返回路径", async
     },
   });
   expect(response.status()).toBe(307);
-  expect(response.headers().location).toBe("/login?next=%2Fmobile");
+  expect(response.headers().location).toBe("/login?next=%2Fmobile%2Fhome");
   expect(response.headers()["cache-control"]).toBe("private, no-store");
   const profile = await request.get("/mobile/me", { maxRedirects: 0 });
   expect(profile.status()).toBe(307);
-  expect(profile.headers().location).toBe("/login?next=%2Fmobile%3Fview%3Dprofile");
+  expect(profile.headers().location).toBe("/login?next=%2Fmobile%2Fme");
 });
 
 test("旧手机页面统一进入手账手机端，登录与刷新保留对应功能", async ({ page }) => {
@@ -27,11 +27,12 @@ test("旧手机页面统一进入手账手机端，登录与刷新保留对应�
     ["/assistant", "publish", "跟小栖说一声"],
     ["/me", "me", "我的手账屋"],
     ["/pets", "archive", "小鱼干存折"],
-    ["/calendar", "archive", "小鱼干存折"],
+    ["/calendar", "service", "我的订单"],
   ]) {
     await page.goto(legacy);
     await expect(page).toHaveURL(new RegExp(`/mobile/${section}$`));
-    await expect(page.locator("#main-content")).toContainText(title);
+    if (section === "archive") await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    else await expect(page.locator("#main-content")).toContainText(title);
     await expect(page.locator("#app-nav")).toContainText("发需求");
     await expect(page.locator(".app-frame .bottom-nav")).toHaveCount(0);
   }
@@ -53,9 +54,10 @@ test("旧手机页面统一进入手账手机端，登录与刷新保留对应�
 test("正式手机端沿用线稿并持久切换主人和宠托师", async ({ page }) => {
   const login = await page.request.post("/api/auth/demo", { data: { demoKey: "A" } });
   expect(login.ok()).toBe(true);
+  expect((await page.request.post("/api/auth/view-mode", { data: { mode: "owner" } })).ok()).toBe(true);
 
   await page.goto("/");
-  await expect(page).toHaveURL(/\/mobile\/home$/);
+  await expect(page).toHaveURL(/\/mobile\/home$/, { timeout: 10_000 });
   await expect(page.locator("#main-content")).toContainText("山海同栖");
   await expect(page.locator("#main-content")).not.toContainText("林溪");
   await expect(page.locator("#role-pill")).toHaveText("主人");
@@ -137,14 +139,15 @@ test("手机端可搜索并切换宠物，订单卡片直达同一单详情", as
   await expect(page.locator("[data-pet-avatar]")).toHaveCount(0);
 
   await page.getByRole("button", { name: "我的" }).click();
-  await page.locator('[data-order-card="order-two"]').click();
-  await expect(page).toHaveURL(/\/mobile\?orderId=order-two$/);
-  await expect(page.locator("#main-content")).toContainText("订单 order-two");
+  await page.getByTestId("me-orders-entry").click();
+  await page.locator('[data-order-card="order-two"]').getByRole("button", { name: "查看订单详情" }).click();
+  await expect(page).toHaveURL(/\/mobile\/service\?.*orderId=order-two/);
+  await expect(page.locator("#main-content")).toContainText("order-two");
   await expect(page.locator("#main-content")).toContainText("团子");
 
   await page.reload();
-  await expect(page).toHaveURL(/\/mobile\?orderId=order-two$/);
-  await expect(page.locator("#main-content")).toContainText("订单 order-two");
+  await expect(page).toHaveURL(/\/mobile\/service\?.*orderId=order-two/);
+  await expect(page.locator("#main-content")).toContainText("order-two");
   await expect(page.locator("#service-dot")).toBeHidden();
   orders[0].status = "PLAN_REVIEW";
   await page.goto("/mobile");

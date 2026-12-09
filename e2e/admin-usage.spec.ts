@@ -10,8 +10,9 @@ test("后台“AI 用量与成本”：未登录不可读；登录后显示 toke
   await page.getByRole("link", { name: "AI 用量与成本" }).click();
   await expect(page.getByTestId("admin-usage")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("usage-total-tokens")).toHaveText(/\d/);
-  await expect(page.getByTestId("usage-assumed")).toContainText("每单 ¥3.00 的投入产出比");
-  await expect(page.getByTestId("usage-assumed")).toContainText("投入产出比 = 每单假设收入 ÷ 平均每单 AI 成本");
+  await expect(page.getByTestId("usage-assumed")).toContainText("综合投入产出比（倍数）");
+  await expect(page.getByTestId("usage-assumed")).toContainText("SIMULATED · 平台服务费");
+  await expect(page.getByTestId("usage-assumed")).toContainText("毛利覆盖率 = 平台服务费产出 ÷ AI 成本 × 100%");
   // 用量接口不会把密钥或用户内容带出来
   const body = JSON.stringify((await (await page.request.get("/api/admin/usage")).json()));
   expect(body).not.toMatch(/sk-|API_KEY|message|prompt/i);

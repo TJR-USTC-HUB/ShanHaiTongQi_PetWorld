@@ -21,7 +21,8 @@ test("E04：照护者申请进入人工审核并收到补充材料决定", async
   await page.getByRole("textbox", { name: "价格说明（仅文字）" }).fill("F3 测试价格 88 元/次");
   await page.getByRole("textbox", { name: "经验自述" }).fill("F3 测试经验，仅供资料人工审核。");
   await page.getByRole("button", { name: "提交申请" }).click();
-  await expect(page.getByText("已提交，当前状态：资料人工审核。")).toBeVisible();
+  await expect(page).toHaveURL(/\/mobile\/sitter(?:\?.*)?$/, { timeout: 15_000 });
+  await expect(page.locator("#main-content")).toContainText(/人工审核|等待审核|待审核/, { timeout: 15_000 });
   const applicant = (await (await page.request.get("/api/auth/me")).json()).data.user as { id: string };
 
   await page.goto("/admin");

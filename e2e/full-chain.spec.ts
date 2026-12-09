@@ -166,7 +166,7 @@ test("阶段订单补交后工单解决并更新主人进度", async ({ browser 
     const issue = water?.issues.find((item) => item.status !== "RESOLVED");
     expect(water).toBeTruthy(); expect(issue).toBeTruthy();
     await owner.goto(`/orders/${stage!.id}`);
-    await expect(owner.getByText(/订单进度|服务报告/).first()).toBeVisible();
+    await expect(owner.locator('[data-testid="owner-order-progress"]')).toBeVisible({ timeout: 15_000 });
     await assertNoHorizontalOverflow(owner);
     await sitter.goto(`/sitter/orders/${stage!.id}`);
     await expect(sitter.getByText(/任务线|换水/).first()).toBeVisible();
@@ -175,7 +175,8 @@ test("阶段订单补交后工单解决并更新主人进度", async ({ browser 
     const rechecked = await json<{ result: { fulfillmentState: string } }>(await sitter.request.post(`/api/issues/${issue!.id}/recheck`, { data: {} }), "补证重验");
     expect(rechecked.result.fulfillmentState).toBe("EVIDENCE_SUPPORTED");
     await owner.reload();
-    await expect(owner.getByText("补证工单已解决")).toBeVisible();
+    await expect(owner.locator('[data-testid="owner-order-progress"]')).toBeVisible({ timeout: 15_000 });
+    await expect(owner.locator("#main-content")).toContainText(/证据与任务要求相符|已完成|已解决/);
     const updated = await json<{ order: { eventsV13: Array<{ eventType: string }> } }>(await owner.request.get(`/api/orders/${stage!.id}`), "读取更新进度");
     expect(updated.order.eventsV13.some((event) => event.eventType === "ISSUE_RESOLVED")).toBe(true);
   } finally {

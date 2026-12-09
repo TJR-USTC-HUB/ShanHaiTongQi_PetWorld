@@ -70,7 +70,7 @@
           <span class="v2-sw-count">${owner.pets.length}只 · ${pickerOpen ? "收起 ▴" : "切换 ▾"}</span>
         </button>
         <div class="v2-switcher-menu${pickerOpen ? " open" : ""}" role="listbox" aria-label="切换宠物">
-          ${owner.pets.length > 3 ? `<input data-pet-picker-search type="search" aria-label="搜索宠物" placeholder="按名字搜索" oninput="ownerFilterPets(this.value)" class="w-full mb-1.5 rounded-lg border border-[#E5D5C3] bg-[#FCF8F2] px-2.5 py-1.5 text-xs">` : ""}
+          ${owner.pets.length >= 3 ? `<input data-pet-picker-search type="search" aria-label="搜索宠物" placeholder="按名字搜索" oninput="ownerFilterPets(this.value)" class="w-full mb-1.5 rounded-lg border border-[#E5D5C3] bg-[#FCF8F2] px-2.5 py-1.5 text-xs">` : ""}
           <div id="pet-choice-list" class="max-h-48 overflow-y-auto space-y-0.5">
             ${owner.pets.map((item) => `
               <button type="button" data-pet-choice data-pet-option="${h(item.id)}" data-pet-id="${h(item.id)}" data-pet-name="${h(item.name)}"
@@ -213,7 +213,7 @@
             <button type="submit" ${owner.busy ? "disabled" : ""} class="v2-btn-solid w-full">生成待确认修改</button>
           </form>
           ${draft ? `<div class="mt-3 rounded-xl border border-[#E7D8C6] bg-[#FFF8F1] p-3 space-y-1">
-            <strong class="text-xs">请核对修改草稿</strong>
+            <strong class="text-xs">请核对修改草稿 · ${draft.mode === "real" ? "模型整理" : "规则整理"}</strong>
             ${lines || '<p class="text-xs">未提取到可修改的档案字段，请补充说明。</p>'}
             ${lines ? `<button type="button" onclick="ownerConfirmPetUpdate()" ${owner.busy ? "disabled" : ""} class="v2-btn-solid mt-2 w-full">确认更新这只宠物</button>` : ""}
           </div>` : ""}
@@ -269,7 +269,7 @@
             ${pet.avatarMediaId ? `<img data-pet-avatar src="/api/media/${pathId(pet.avatarMediaId)}" alt="${h(pet.name)}的照片" onerror="this.remove()">` : ""}
             <button type="button" data-pet-id="${h(pet.id)}" onclick="event.stopPropagation(); ownerPickPetAvatar(this.dataset.petId)" class="v2-pet-avatar-btn" aria-label="更换${h(pet.name)}的照片">换照片</button>
           </div>
-          <input id="pet-avatar-file" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="ownerPreviewPetAvatar(event)">
+          <input id="pet-avatar-file" type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onclick="event.stopPropagation()" onchange="ownerPreviewPetAvatar(event)">
           <div class="min-w-0 flex-1">
             <h2 class="v2-pet-name truncate">${h(pet.name)}</h2>
             <div class="v3-id-tags">
@@ -335,6 +335,8 @@
     document.querySelectorAll("[data-pet-choice]").forEach((button) => {
       const match = String(button.getAttribute("data-pet-name") || "").toLocaleLowerCase().includes(term);
       button.classList.toggle("hidden", !match);
+      button.hidden = !match;
+      if (button instanceof HTMLElement) button.style.display = match ? "" : "none";
       if (match) visible += 1;
     });
     document.getElementById("pet-choice-empty")?.classList.toggle("hidden", visible > 0);

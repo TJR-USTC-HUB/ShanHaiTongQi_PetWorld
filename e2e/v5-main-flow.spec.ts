@@ -14,7 +14,7 @@ const projectFont = /^(PingFang SC|Microsoft YaHei|Noto Sans SC|ZCOOL KuaiLe)$/i
 const serifFallback = /^(Times\b.*|SimSun\b.*|serif)$/i;
 
 async function auditPage(page: Page, route: string, screenshot: string) {
-  const migrated: Record<string, string> = { "/assistant": "publish", "/pets": "archive", "/me": "me" };
+  const migrated: Record<string, string> = { "/assistant": "publish", "/pets": "archive", "/orders": "service", "/me": "me" };
   await expect(page).toHaveURL((url) => migrated[route]
     ? url.pathname === `/mobile/${migrated[route]}`
     : url.pathname === route);
@@ -91,10 +91,12 @@ test("V5 移动端主流程与视觉巡检", async ({ page }) => {
       for (const control of [phone, code, submit, zhihu]) {
         await expect.soft(control).toBeVisible();
         await expect.soft(control).toBeInViewport({ ratio: 1 });
-        await expect.soft(control).toHaveCSS("border-radius", "13px");
       }
-      await expect.soft(submit).toHaveClass(/\bui-button-primary\b/);
-      await expect.soft(zhihu).toHaveClass(/\bui-button-secondary\b/);
+      for (const wrap of await page.locator(".login-v2-input-wrap").all()) {
+        await expect.soft(wrap).toHaveCSS("border-radius", "14px");
+      }
+      await expect.soft(submit).toHaveClass(/\blogin-v2-submit\b/);
+      await expect.soft(zhihu).toHaveClass(/\blogin-v2-zhihu\b/);
       await auditPage(page, "/login", "01-login.png");
     });
 

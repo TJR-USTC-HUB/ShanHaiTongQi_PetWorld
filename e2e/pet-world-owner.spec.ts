@@ -69,9 +69,11 @@ test("手账只展示当前草稿，并从后续订单分页读取宠物服务�
   await page.locator('[data-pet-option="pet-two"]').click();
   await expect(page.locator("#main-content")).toContainText("已完成");
   await page.locator('#app-nav button[onclick="navigateTo(\'publish\')"]').click();
-  await expect(page.locator("#main-content")).toContainText("新版名字");
+  await expect(page.getByTestId("pet-draft-trigger")).toHaveCount(1);
+  await expect(page.getByTestId("pet-draft-trigger")).toContainText("新版名字");
   await expect(page.locator("#main-content")).not.toContainText("旧版名字");
-  await expect(page.getByRole("button", { name: "确认这只宠物" })).toHaveCount(1);
+  await page.getByTestId("pet-draft-trigger").click();
+  await expect(page.getByRole("dialog", { name: "宠物档案草稿详情" }).getByRole("button", { name: "确认并保存这只宠物" })).toHaveCount(1);
 });
 
 test("方案版本变化后必须重新勾选报价和取消条款", async ({ page }) => {

@@ -25,9 +25,7 @@ function nav(page: Page) {
 }
 
 function petDrafts(page: Page) {
-  return main(page).locator("section").filter({
-    has: page.getByRole("heading", { name: "宠物档案草稿", exact: true }),
-  });
+  return main(page).getByTestId("pet-draft-trigger");
 }
 
 function requestDraft(page: Page) {
@@ -113,13 +111,14 @@ async function prepareOwnerReview(page: Page, orderId: string) {
 
 async function expectOwnerOrder(page: Page, orderId: string, petName: string) {
   await page.goto("/mobile/me");
-  await expect(main(page).getByRole("heading", { name: "我的手账屋", exact: true })).toBeVisible();
+  await expect(main(page)).toContainText("我的手账屋");
+  await page.getByTestId("me-orders-entry").click();
   const card = main(page).locator(`[data-order-card="${orderId}"]`);
   await expect(card).toContainText(petName);
-  await card.click();
-  await expect(page).toHaveURL(/\/mobile\/service\?orderId=[^&]+$/);
+  await card.getByRole("button", { name: "查看订单详情", exact: true }).click();
+  await expect(page).toHaveURL(/\/mobile\/service\?.*orderId=[^&]+/);
   expect(new URL(page.url()).searchParams.get("orderId")).toBe(orderId);
-  await expect(main(page)).toContainText(`订单 ${orderId}`);
+  await expect(main(page)).toContainText(orderId);
   await expect(main(page)).toContainText(petName);
 }
 
@@ -143,25 +142,32 @@ test("新用户在对话中确认两张宠物卡后只写入两只宠物", async
   await loginFreshOwner(page, "139");
   await page.goto("/pets");
   await expect(page).toHaveURL(/\/mobile\/archive$/);
-  await expect(main(page)).toContainText("还没有宠物档案");
+  await expect(main(page)).toContainText("还没有毛孩子档案");
   await main(page).getByRole("button", { name: "去对话建档", exact: true }).click();
   await expect(page).toHaveURL(/\/mobile\/publish$/);
   await sendChat(page, "我有两只猫：小雪是白色猫，怕生；小墨是黑色猫，亲人。");
 
   const drafts = petDrafts(page);
   await expect(drafts).toHaveCount(2, draftTimeout);
-  const snow = drafts.filter({ has: page.getByText("名字：小雪", { exact: true }) });
-  const ink = drafts.filter({ has: page.getByText("名字：小墨", { exact: true }) });
+  const snow = drafts.filter({ hasText: "小雪" });
+  const ink = drafts.filter({ hasText: "小墨" });
   await expect(snow).toHaveCount(1);
   await expect(ink).toHaveCount(1);
-  await snow.getByRole("button", { name: "确认这只宠物", exact: true }).click();
+  await snow.click();
+  const dialog = page.getByRole("dialog", { name: "宠物档案草稿详情" });
+  await expect(dialog).toContainText("名字：小雪");
+  await dialog.getByRole("button", { name: "确认并保存这只宠物", exact: true }).click();
   await expect(drafts).toHaveCount(1);
-  await ink.getByRole("button", { name: "确认这只宠物", exact: true }).click();
+  await ink.click();
+  await expect(dialog).toContainText("名字：小墨");
+  await dialog.getByRole("button", { name: "确认并保存这只宠物", exact: true }).click();
   await expect(drafts).toHaveCount(0);
 
   await page.goto("/mobile/me");
   await page.reload();
-  await expect(main(page)).toContainText("2 只宠物 · 0 笔订单");
+  const stats = main(page).locator("[data-wallet]");
+  await expect(stats).toContainText(/2\s*毛孩子/);
+  await expect(stats).toContainText(/0\s*照护订单/);
   await nav(page).getByRole("button", { name: "档案", exact: true }).click();
   await expect(page).toHaveURL(/\/mobile\/archive$/);
   const saved = (await (await page.request.get("/api/pets")).json()).data.pets as Array<{ id: string; name: string }>;
@@ -305,8 +311,11 @@ test("对话编辑区固定在底部且没有外围卡片边界", async ({ page 
   expect(sendBox.y).toBeLessThan(inputBox.y + inputBox.height);
   expect(sendBox.y + sendBox.height).toBeGreaterThan(inputBox.y);
 
-  await main(page).getByText("新增常用地址", { exact: true }).click();
-  await main(page).getByLabel("详细地址", { exact: true }).scrollIntoViewIfNeeded();
+  await page.getByTestId("mini-address-pill").click();
+  const addrDialog = page.getByRole("dialog", { name: "本次服务地址" });
+  await expect(addrDialog).toBeVisible();
+  await addrDialog.getByLabel("详细地址", { exact: true }).scrollIntoViewIfNeeded();
+  await addrDialog.getByRole("button", { name: "关闭", exact: true }).click();
   await expect(input).toBeInViewport();
   await expect.poll(async () => Math.abs((await input.boundingBox())!.y - inputBox.y)).toBeLessThanOrEqual(1);
 });
@@ -356,8 +365,10 @@ test("需求表达不完整时展示最终追问和缺项决策", async ({ page 
   await expect(draft.getByText(/待补充：.*服务地址/)).toBeVisible();
   await expect(draft.getByRole("button", { name: "确认需求并建单", exact: true })).toBeDisabled();
   await expect(main(page).locator("#chat-thread .chat-msg").nth(1)).toBeVisible();
-  await expect(main(page).getByRole("heading", { name: "本次服务地址", exact: true })).toBeVisible();
-  await expect(main(page).getByRole("link", { name: /管理常用地址/ })).toBeVisible();
+  await page.getByTestId("mini-address-pill").click();
+  const addrDialog = page.getByRole("dialog", { name: "本次服务地址" });
+  await expect(addrDialog.getByRole("heading", { name: "本次服务地址", exact: true })).toBeVisible();
+  await expect(addrDialog.getByRole("link", { name: /管理常用地址/ })).toBeVisible();
 });
 
 test("确认完整需求后对话页显示真实照护方案卡", async ({ page }) => {
@@ -372,13 +383,14 @@ test("确认完整需求后对话页显示真实照护方案卡", async ({ page 
   await sendChat(page, `请明天9点在海淀区上门喂${pet.name}，照护1小时，预算80元，猫粮在厨房柜子里`);
   const draft = requestDraft(page);
   await expect(draft).toBeVisible(draftTimeout);
-  const addressSection = main(page).locator("section").filter({
-    has: page.getByRole("heading", { name: "本次服务地址", exact: true }),
-  });
-  const selector = addressSection.getByRole("combobox", { name: "选择服务地址", exact: true });
+  await page.getByTestId("mini-address-pill").click();
+  const addressDialog = page.getByRole("dialog", { name: "本次服务地址" });
+  await expect(addressDialog).toBeVisible();
+  const selector = addressDialog.getByRole("combobox", { name: "选择服务地址", exact: true });
   await selector.selectOption(savedAddressId);
-  await addressSection.getByRole("button", { name: "使用", exact: true }).click();
-  await expect(addressSection).toHaveCount(0);
+  await addressDialog.getByRole("button", { name: "使用", exact: true }).click();
+  await expect(addressDialog).toHaveCount(0);
+  await expect(page.getByTestId("mini-address-pill")).toHaveCount(0);
 
   const confirm = draft.getByRole("button", { name: "确认需求并建单", exact: true });
   await expect(confirm).toBeEnabled();

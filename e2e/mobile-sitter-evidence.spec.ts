@@ -103,10 +103,14 @@ test("手机端宠托师可提交图片，核验记录（含图片内容检查�
     await owner.goto("/pet-world.html");
     await expect(owner.locator("#main-content")).toContainText(pet.name, { timeout: 30_000 });
     await owner.evaluate(() => (window as unknown as { navigateTo: (page: string) => void }).navigateTo("progress"));
-    // 主人端进度页与宠托师任务线同样的版式，只读
-    await expect(owner.locator("#main-content [data-readonly-line]")).toBeVisible({ timeout: 30_000 });
-    await expect(owner.locator("#main-content")).toContainText("任务线");
-    await expect(owner.locator("#main-content")).toContainText("图片内容未经模型核验");
+    // 主人端纵向任务进度可查同一批证据与核验记录（只读）
+    await expect(owner.locator('#main-content [data-testid="owner-order-progress"]')).toBeVisible({ timeout: 30_000 });
+    await owner.getByRole("button", { name: "订单详情 ›" }).click();
+    await owner.getByRole("tab", { name: "任务与材料" }).click();
+    await expect(owner.locator('#main-content img[alt]:not([alt=""])').first()).toBeVisible({ timeout: 15_000 });
+    await owner.getByRole("tab", { name: "服务报告" }).click();
+    await owner.getByRole("button", { name: "查看报告与验收" }).click();
+    await expect(owner.locator("#main-content")).toContainText("图片内容未经模型核验", { timeout: 15_000 });
     await expect(owner.locator('#main-content img[alt]:not([alt=""])').first()).toBeVisible();
   } finally {
     await ownerContext.close();
