@@ -26,21 +26,35 @@ export async function getOrderPayment(orderId: string, db: Db = defaultPrisma) {
 /**
  * 主人对已完成的订单付款：从模拟余额扣除订单金额，记一条流水，并把这次会话归入历史（下一个需求开启新会话）。
  * 同一订单只会扣一次（重复点击返回第一次的结果）。
+ *
+ * Concurrency: the user wallet row is locked first, then the existing payment
+ * is re-checked AFTER acquiring the lock. Two concurrent clicks therefore
+ * serialize on the wallet row and the loser observes the winner's payment, so
+ * it returns the previous success instead of hitting the unique constraint.
  */
 export async function payOrderFromWallet(input: { orderId: string; actorId: string }, db: Db = defaultPrisma) {
   return db.$transaction(async (tx) => {
     const order = await tx.order.findUnique({ where: { id: input.orderId }, select: { id: true, ownerId: true, status: true, priceCents: true } });
     if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
     if (order.ownerId !== input.actorId) throw new OrderError("FORBIDDEN", "只有订单的主人可以付款");
-    const existing = await getOrderPayment(order.id, tx as unknown as Db);
-    if (existing.paid) return { ...existing, alreadyPaid: true as const, balanceCents: existing.balanceAfterCents };
+
+    const fastExisting = await getOrderPayment(order.id, tx as unknown as Db);
+    if (fastExisting.paid) return { ...fastExisting, alreadyPaid: true as const, balanceCents: fastExisting.balanceAfterCents };
+
     if (order.status !== "COMPLETED") throw new OrderError("CONFLICT", "服务完成并验收后才能付款");
     const amount = order.priceCents ?? 0;
     if (!Number.isInteger(amount) || amount <= 0) throw new OrderError("CONFLICT", "这笔订单没有可支付的金额");
-    // 锁住用户行，保证并发点击也不会重复扣款或扣成负数
+
+    // Lock the user row; every concurrent payer for this owner serializes here.
     const rows = await tx.$queryRaw<Array<{ walletCents: number }>>`SELECT "walletCents" FROM "public"."User" WHERE "id" = ${input.actorId} FOR UPDATE`;
     const balance = rows[0]?.walletCents;
     if (balance === undefined) throw new OrderError("NOT_FOUND", "用户不存在");
+
+    // Re-check AFTER the lock so a concurrent duplicate returns the prior success
+    // instead of failing on the unique (orderId, kind) constraint.
+    const existing = await getOrderPayment(order.id, tx as unknown as Db);
+    if (existing.paid) return { ...existing, alreadyPaid: true as const, balanceCents: existing.balanceAfterCents };
+
     if (balance < amount) throw new OrderError("CONFLICT", `模拟余额不足：当前 ${yuan(balance)}，需要 ${yuan(amount)}`);
     const after = balance - amount;
     await tx.user.update({ where: { id: input.actorId }, data: { walletCents: after } });

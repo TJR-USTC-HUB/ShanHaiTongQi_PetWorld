@@ -67,9 +67,9 @@ export async function renderMobileShell(request: NextRequest, section: MobileSec
     .replace('<script src="https://cdn.tailwindcss.com"></script>', '<link rel="stylesheet" href="/mobile-v2/shell.css">')
     .replace(
       "</head>",
-      `<link rel="stylesheet" href="/mobile-v2/archive-bridge.css"><script>window.PetWorldEntry="/mobile";window.__MOBILE_ROUTE_CONFIG__=${boot};</script></head>`,
+      `<link rel="stylesheet" href="/mobile-v2/archive-bridge.css"><link rel="stylesheet" href="/mobile-v2/approved-adjustments.css"><link rel="stylesheet" href="/mobile-v2/order-aftersales.css"><script>window.PetWorldEntry="/mobile";window.__MOBILE_ROUTE_CONFIG__=${boot};</script></head>`,
     )
-    .replace("</body>", '<script src="/mobile-v2/archive-bridge.js" defer></script></body>');
+    .replace("</body>", '<script src="/mobile-v2/archive-bridge.js" defer></script><script src="/mobile-v2/floating-controls.js" defer></script><script src="/mobile-v2/order-aftersales.js" defer></script></body>');
 
   return new Response(html, {
     headers: {

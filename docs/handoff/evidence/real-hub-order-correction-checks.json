@@ -1,0 +1,33 @@
+{
+  "scope": "isolated dataset; real assigned AIKeyHub project; browser modal upload and submit",
+  "datasetId": "cmxfs8ftc0044v6kgb6kd0zym",
+  "orderId": "cmxfs8fti0047v6kgqwblqzqa",
+  "taskId": "cmxfs8fto004fv6kgfq8y20r9",
+  "checks": [
+    {
+      "check": "sitter empty bowl upload -> real DeepSeek IRRELEVANT -> correction visible to owner",
+      "passed": true
+    },
+    {
+      "check": "same task full bowl upload -> real DeepSeek supported -> provider submits 40g -> owner sees passed, both original photos retained",
+      "passed": true
+    },
+    {
+      "check": "demo owner/sitter session entry sets corresponding role without extra switch request",
+      "passed": true
+    }
+  ],
+  "versions": [
+    {
+      "version": 1,
+      "state": "INSUFFICIENT",
+      "reason": "照片里没有识别到食物，按空碗处理：尚未喂食。请盛好食物后重新拍摄"
+    },
+    {
+      "version": 2,
+      "state": "EVIDENCE_SUPPORTED",
+      "reason": "证据和任务提交已满足协议要求"
+    }
+  ],
+  "errors": []
+}

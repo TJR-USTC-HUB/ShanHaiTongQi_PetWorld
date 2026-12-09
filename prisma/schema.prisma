@@ -337,6 +337,8 @@ model User {
   petCaretakerRoles  PetCaretaker[]
   oauthIdentities    OAuthIdentity[]
   idempotencyRecords IdempotencyRecord[]
+  orderViewPreferences OrderViewPreference[]
+  cancellationRequests OrderCancellationRequest[]
 
   @@schema("public")
 }
@@ -1041,11 +1043,107 @@ model Order {
   complaints             Complaint[]
   walletEntries          WalletEntry[]
   shareSnapshots         ShareSnapshot[]
+  viewPreferences        OrderViewPreference[]
+  cancellationRequests   OrderCancellationRequest[]
 
   @@index([ownerId, status])
   @@index([providerId, status])
   @@index([source, status])
   @@index([requestId])
+  @@schema("public")
+}
+
+/// Personal list visibility never deletes an order or another participant's records.
+model OrderViewPreference {
+  id        String    @id @default(cuid())
+  orderId   String
+  userId    String
+  hiddenAt  DateTime?
+  updatedAt DateTime  @updatedAt
+  order     Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([orderId, userId])
+  @@index([userId, hiddenAt])
+  @@schema("public")
+}
+
+/// A post-acceptance cancellation is a request until a participant or admin resolves it.
+model OrderCancellationRequest {
+  id              String    @id @default(cuid())
+  orderId         String
+  requestedById   String
+  reason          String
+  status          String    @default("PENDING")
+  decisionReason  String?
+  decidedById     String?
+  decidedByType   String?
+  decidedAt       DateTime?
+  idempotencyKey  String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  order           Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  requester       User      @relation(fields: [requestedById], references: [id], onDelete: Restrict)
+
+  @@unique([orderId, idempotencyKey])
+  @@index([orderId, status])
+  @@schema("public")
+}
+
+/// An explicit maintenance state shared by administrative management and runtime gates.
+model ManagedRecordState {
+  id               String    @id @default(cuid())
+  resource         String
+  recordId         String
+  archivedAt       DateTime?
+  disabledAt       DateTime?
+  revision         Int       @default(0)
+  reason           String
+  changedByAdminId String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([resource, recordId])
+  @@index([resource, archivedAt])
+  @@schema("public")
+}
+
+/// Scoped preview/backup/execute/restore receipt; backups are only readable by SUPER admins.
+model DataMaintenanceJob {
+  id               String    @id @default(cuid())
+  kind             String
+  status           String    @default("PREVIEW")
+  createdByAdminId String
+  requestKey       String    @unique
+  input            Json
+  preview          Json
+  backup           Json?
+  result           Json?
+  expiresAt        DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([createdByAdminId, createdAt])
+  @@schema("public")
+}
+
+/// Positive membership, not nicknames, determines the scope of demo initialization/reset.
+model DemoDataSet {
+  id                 String   @id @default(cuid())
+  name               String
+  scenario           String
+  ownerId            String
+  providerUserId     String
+  status             String   @default("ACTIVE")
+  manifest           Json
+  revision           Int      @default(1)
+  createdByAdminId   String
+  requestKey         String   @unique
+  initializedAt      DateTime @default(now())
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([createdByAdminId, createdAt])
   @@schema("public")
 }
 
@@ -1214,6 +1312,10 @@ model EvidenceV13 {
   /// 拍摄时间（设备时钟 / EXIF / 文件修改时间），与服务器接收时间分开；为空表示只有接收时间
   capturedAt        DateTime?
   capturedAtSource  String?
+  /// 服务方撤回标记：保留原始证据与文件用于审计；撤回后的记录不再计入“有效证据”
+  withdrawnAt       DateTime?
+  withdrawnById     String?
+  withdrawalReason  String?
   createdAt         DateTime  @default(now())
   order             Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
   visit             VisitV13  @relation(fields: [visitId], references: [id], onDelete: Cascade)
@@ -1222,6 +1324,7 @@ model EvidenceV13 {
   @@unique([taskId, idempotencyKey])
   @@index([taskId, sha256])
   @@index([orderId, visitId])
+  @@index([withdrawnAt])
   @@schema("public")
 }
 

@@ -1,9 +1,10 @@
 import { prisma } from "@/server/db";
+import { assertRuntimeAvailable } from "@/server/admin/managed-state";
 import { AuthError } from "@/server/auth/session";
 export { getPublicPet, getPetCareContext, listPetTimeline } from "@/server/pets/world";
 
 export async function canReadPet(userId: string, petId: string) { return Boolean(await prisma.pet.findFirst({ where: { id: petId, ownerId: userId }, select: { id: true } })); }
-export async function requirePetOwner(userId: string, petId: string) { const pet = await prisma.pet.findFirst({ where: { id: petId, ownerId: userId } }); if (!pet) throw new AuthError("FORBIDDEN", "你无权访问这只宠物"); return pet; }
+export async function requirePetOwner(userId: string, petId: string) { const pet = await prisma.pet.findFirst({ where: { id: petId, ownerId: userId } }); if (!pet) throw new AuthError("FORBIDDEN", "你无权访问这只宠物"); await assertRuntimeAvailable("pets", pet.id); return pet; }
 export function publicPetFields() { return ["id", "slug", "name", "species", "birthApprox", "avatarUrl", "publicBio", "publicPersonality", "publicDiet", "publicCareNotes"] as const; }
 
 export async function canReadBooking(userId: string, bookingId: string) {

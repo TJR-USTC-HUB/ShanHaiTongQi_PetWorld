@@ -4,7 +4,7 @@ import { loginDemoViaForm } from "./support/demo-login";
 // 通过浏览器操作验证会话和协议界面，HTTP 响应由测试控制。
 const conversationId = "ui-history-session";
 const conversationPath = `/api/conversations/${conversationId}`;
-const publishUrl = `/mobile?view=publish&conversationId=${conversationId}`;
+const publishUrl = `/mobile/publish?conversationId=${conversationId}`;
 const petDraft = (name: string, revision: number) => ({
   draftId: "pet-draft-ui", revision, fields: { name, species: "猫" },
   sourceSpans: [{ field: "name", text: name, source: "owner_message" }], missingFields: ["color"],
@@ -29,7 +29,7 @@ const streamDone = (response: unknown) => ({ status: 200, contentType: "text/eve
 
 async function login(page: Page) {
   await loginDemoViaForm(page, "A");
-  await expect(page).toHaveURL(/\/mobile$/);
+  await expect(page).toHaveURL(/\/mobile\/home$/);
 }
 
 async function openPublish(page: Page) {

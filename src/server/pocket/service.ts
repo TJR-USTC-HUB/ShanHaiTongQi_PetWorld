@@ -5,6 +5,12 @@ import { z } from "zod";
 import { prisma } from "@/server/db";
 import { assertOwner, V5ApiError } from "@/lib/auth/guard";
 import { runIdempotent } from "@/server/idempotency";
+import {
+  assertRuntimeAvailable,
+  filterActiveIds,
+  isRecordActive,
+  type RuntimeResource,
+} from "@/server/admin/managed-state";
 import { aiCapabilities, companionReply, generatePostcard, inspectAppearance } from "./ai";
 import { captureSchema, chatSchema, collectSchema, generationSchema, letterSchema, modeSchema, sourceCounts, voiceEditSchema } from "./contracts";
 import { extractVoice, photoSticker, prepareUpload, privateFile, videoGif, videoPoster, writePrivate } from "./storage";
@@ -14,6 +20,24 @@ const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.Inp
 const activeOrders = ["PLAN_REVIEW", "PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING"] as const;
 const assetUrl = (petId: string, id: string) => `/api/pets/${encodeURIComponent(petId)}/pocket/assets/${encodeURIComponent(id)}`;
 const record = (value: unknown) => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+
+/** Map a ManagedStateError thrown by shared gates onto the pocket API error surface. */
+function stateDenied(error: unknown, fallbackCode: string): never {
+  if (error && typeof error === "object" && (error as { name?: string }).name === "ManagedStateError") {
+    throw new V5ApiError(fallbackCode, "这份内容已被管理员归档或禁用，暂不可用", 409);
+  }
+  throw error;
+}
+
+/** Assert a record on a gated resource is neither archived nor disabled. */
+async function assertActive(resource: RuntimeResource, recordId: string, code: string): Promise<void> {
+  try {
+    await assertRuntimeAvailable(resource, recordId);
+  } catch (error) {
+    stateDenied(error, code);
+  }
+}
+
 async function cachedMutation<T>(userId: string, key: string, route: string, body: unknown): Promise<{ hit: true; value: T } | { hit: false }> {
   const cached = await prisma.idempotencyRecord.findUnique({ where: { userId_key: { userId, key } } });
   if (!cached || cached.expiresAt <= new Date()) return { hit: false };
@@ -31,6 +55,9 @@ export async function getTwin(petId: string, userId: string) {
   const pet = await assertOwner(petId, userId);
   const twin = await prisma.petPocketTwin.findUnique({ where: { petId } });
   if (!twin) throw new V5ApiError("POCKET_NOT_INITIALIZED", "请先开启这只宠物的口袋空间", 409);
+  // Runtime gate: an admin-archived/disabled twin stays readable via pocketState
+  // but must reject any mutation entry point that requires a live twin.
+  await assertActive("pocket-twins", twin.id, "POCKET_ARCHIVED");
   return { pet, twin };
 }
 
@@ -49,7 +76,7 @@ function publicAsset(petId: string, asset: PetPocketAsset) {
 
 export async function pocketState(petId: string, userId: string) {
   const pet = await assertOwner(petId, userId);
-  const twin = await prisma.petPocketTwin.findUnique({ where: { petId }, include: {
+  const twinRow = await prisma.petPocketTwin.findUnique({ where: { petId }, include: {
     assets: { orderBy: { createdAt: "desc" }, take: 200 },
     postcards: { orderBy: { createdAt: "desc" }, take: 50 },
     stickers: { where: { deletedAt: null }, orderBy: { createdAt: "desc" }, take: 100 },
@@ -58,16 +85,51 @@ export async function pocketState(petId: string, userId: string) {
     messages: { orderBy: { createdAt: "desc" }, take: 30 },
     jobs: { orderBy: { createdAt: "desc" }, take: 20 },
   } });
+  if (twinRow) await assertActive("pocket-twins", twinRow.id, "POCKET_ARCHIVED");
+  // Batch-filter archived/disabled child objects before counting or returning.
+  let twin = twinRow;
+  if (twin) {
+    const [assetsActive, postcardsActive, stickersActive, voicesActive] = await Promise.all([
+      filterActiveIds("pocket-assets", twin.assets.map((a) => a.id)),
+      filterActiveIds("postcards", twin.postcards.map((p) => p.id)),
+      filterActiveIds("moments", twin.stickers.map((s) => s.id)),
+      filterActiveIds("voices", twin.voices.map((v) => v.id)),
+    ]);
+    const assetSet = new Set(assetsActive.activeIds);
+    const postcardSet = new Set(postcardsActive.activeIds);
+    const stickerSet = new Set(stickersActive.activeIds);
+    const voiceSet = new Set(voicesActive.activeIds);
+    twin = {
+      ...twin,
+      assets: twin.assets.filter((a) => assetSet.has(a.id)),
+      postcards: twin.postcards.filter((p) => postcardSet.has(p.id)).map((p) => ({ ...p, assetIds: p.assetIds.filter((id) => assetSet.has(id)) })),
+      stickers: twin.stickers.filter((s) => stickerSet.has(s.id) && assetSet.has(s.posterAssetId)).map((s) => ({ ...s, motionAssetId: s.motionAssetId && assetSet.has(s.motionAssetId) ? s.motionAssetId : null, exportAssetId: s.exportAssetId && assetSet.has(s.exportAssetId) ? s.exportAssetId : null })),
+      voices: twin.voices.filter((v) => voiceSet.has(v.id) && assetSet.has(v.assetId)),
+    };
+    // Suppress activeStickerId when the underlying sticker is no longer active.
+    if (twin.activeStickerId && !twin.stickers.map((s) => s.id).includes(twin.activeStickerId)) {
+      twin = { ...twin, activeStickerId: null };
+    }
+  }
   const orders = await prisma.order.findMany({
     where: { ownerId: userId, status: { in: ["COMPLETED", "ARCHIVED"] }, OR: [{ petId }, { tasksV13: { some: { subjectKey: petId } } }] },
     orderBy: { updatedAt: "desc" }, take: 40,
     select: { id: true, updatedAt: true, status: true, _count: { select: { evidencesV13: true } } },
   });
+  // A stale stageAssetId would point a returned sticker card at an archived asset; drop it.
+  const activeAssetIds = new Set((twin?.assets || []).map((a) => a.id));
+  const assetsOut = (twin?.assets || []).map((asset) => {
+    const projected = publicAsset(petId, asset);
+    if (projected.stageAssetId && (typeof projected.stageAssetId !== "string" || !activeAssetIds.has(projected.stageAssetId))) {
+      return { ...projected, stageAssetId: null };
+    }
+    return projected;
+  });
   return {
     pet: { id: pet.id, name: pet.name, species: pet.species, profileVersion: pet.profileVersion, avatarUrl: pet.avatarMediaId ? `/api/media/${pet.avatarMediaId}` : null },
     initialized: Boolean(twin),
     twin: twin ? { id: twin.id, mode: twin.mode, activeStickerId: twin.activeStickerId, keepsakeEnabledAt: twin.keepsakeEnabledAt, remindersMuted: twin.remindersMuted, appearancePrompt: twin.appearancePrompt } : null,
-    assets: twin?.assets.map((asset) => publicAsset(petId, asset)) || [],
+    assets: assetsOut,
     postcards: twin?.postcards || [], stickers: twin?.stickers || [], voices: twin?.voices || [], letters: twin?.letters || [],
     messages: twin?.messages.slice().reverse() || [], jobs: twin?.jobs.map(publicJob) || [],
     stats: { ...sourceCounts(twin?.assets || []), stickers: twin?.stickers.filter((s) => s.isAccepted).length || 0, voices: twin?.voices.filter((v) => v.isAccepted).length || 0, unread: twin?.postcards.filter((p) => p.status === "UNREAD").length || 0 },
@@ -77,6 +139,9 @@ export async function pocketState(petId: string, userId: string) {
 
 export async function initializePocket(petId: string, userId: string, key: string) {
   await assertOwner(petId, userId);
+  // Never silently reopen an archived/disabled twin during (re)initialization.
+  const existing = await prisma.petPocketTwin.findUnique({ where: { petId } });
+  if (existing) await assertActive("pocket-twins", existing.id, "POCKET_ARCHIVED");
   const result = await runIdempotent({ userId, key, route: `pocket:${petId}:init`, body: {}, handler: async (tx) => {
     const twin = await tx.petPocketTwin.upsert({ where: { petId }, create: { petId }, update: {} });
     return { statusCode: 200, responseBody: { twinId: twin.id } };
@@ -114,6 +179,7 @@ export async function createCaptureJob(petId: string, userId: string, input: unk
   if (body.assetId) {
     const asset = await prisma.petPocketAsset.findFirst({ where: { id: body.assetId, twinId: twin.id, sourceType: "OWNER_UPLOAD" } });
     if (!asset) throw new V5ApiError("ASSET_FORBIDDEN", "无法使用这份素材", 403);
+    await assertActive("pocket-assets", asset.id, "ASSET_FORBIDDEN");
   }
   if (body.orderId) await completedOrder(body.orderId, petId, userId);
   const result = await runIdempotent({ userId, key, route: `pocket:${petId}:capture`, body, handler: async (tx) => {
@@ -152,6 +218,7 @@ export async function processPocketJob(jobId: string) {
   if (!claim.count) return;
   const job = await prisma.petPocketJob.findUniqueOrThrow({ where: { id: jobId }, include: { twin: { include: { pet: true } } } });
   try {
+    await assertActive("pocket-twins", job.twinId, "POCKET_ARCHIVED");
     if (job.kind === "PORTRAIT" || job.kind === "MOTION") { await processGeneration(job, job.twin.pet); return; }
     const input = captureSchema.parse(job.input);
     const { pet } = job.twin;
@@ -159,6 +226,7 @@ export async function processPocketJob(jobId: string) {
     const sourceRefId = input.orderId || input.assetId!;
     const prior = await prisma.petCarePostcard.findUnique({ where: { twinId_sourceType_sourceRefId: { twinId: job.twinId, sourceType, sourceRefId } } });
     if (prior) {
+      await assertActive("postcards", prior.id, "POSTCARD_ARCHIVED");
       await prisma.petPocketJob.update({ where: { id: job.id }, data: { status: "SUCCEEDED", result: { postcardId: prior.id }, finishedAt: new Date() } });
       return;
     }
@@ -168,6 +236,7 @@ export async function processPocketJob(jobId: string) {
     };
     if (!source.assets.length) throw new V5ApiError("ASSET_NOT_FOUND", "原素材已不可用", 404);
     const primary = source.assets[0];
+    if (!(await isRecordActive("pocket-assets", primary.id))) throw new V5ApiError("ASSET_FORBIDDEN", "原素材已被管理员归档或禁用，暂不可用", 409);
     const metadata = record(primary.metadata);
     const displayKey = typeof metadata.previewStorageKey === "string" ? metadata.previewStorageKey : primary.storageKey;
     const poster = primary.kind === "VIDEO" ? await videoPoster(displayKey) : await readFile(privateFile(displayKey));
@@ -235,7 +304,12 @@ export async function collectPostcard(petId: string, userId: string, cardId: str
   const body = collectSchema.parse(input);
   const card = await prisma.petCarePostcard.findFirst({ where: { id: cardId, twinId: twin.id }, include: { voices: true } });
   if (!card) throw new V5ApiError("POSTCARD_NOT_FOUND", "明信片不存在", 404);
+  await assertActive("postcards", card.id, "POSTCARD_ARCHIVED");
   if (body.confirmedVoiceIds.some((id) => !card.voices.some((voice) => voice.id === id && !voice.deletedAt))) throw new V5ApiError("VOICE_FORBIDDEN", "原声与这封明信片不匹配", 403);
+  if (body.confirmedVoiceIds.length > 0) {
+    const { activeIds } = await filterActiveIds("voices", body.confirmedVoiceIds);
+    if (activeIds.length !== body.confirmedVoiceIds.length) throw new V5ApiError("VOICE_FORBIDDEN", "部分原声已被管理员归档或禁用", 403);
+  }
   return (await runIdempotent({ userId, key, route: `pocket:${petId}:collect:${cardId}`, body, handler: async (tx) => {
     await tx.petCarePostcard.update({ where: { id: card.id }, data: { status: "COLLECTED", collectedAt: card.collectedAt || new Date() } });
     await tx.petMomentSticker.updateMany({ where: { postcardId: card.id, twinId: twin.id, deletedAt: null }, data: { isAccepted: true } });
@@ -248,6 +322,7 @@ export async function setActiveSticker(petId: string, userId: string, stickerId:
   const { twin } = await getTwin(petId, userId);
   const sticker = await prisma.petMomentSticker.findFirst({ where: { id: stickerId, twinId: twin.id, isAccepted: true, deletedAt: null } });
   if (!sticker) throw new V5ApiError("STICKER_FORBIDDEN", "请先将这张贴纸收入手账", 403);
+  await assertActive("moments", sticker.id, "STICKER_FORBIDDEN");
   return (await runIdempotent({ userId, key, route: `pocket:${petId}:set-active`, body: { stickerId }, handler: async (tx) => {
     await tx.petPocketTwin.update({ where: { id: twin.id }, data: { activeStickerId: sticker.id } });
     return { statusCode: 200, responseBody: { activeStickerId: sticker.id } };
@@ -288,10 +363,12 @@ export async function pocketChat(petId: string, userId: string, input: unknown, 
     if (previous !== parsed.message) throw new V5ApiError("IDEMPOTENCY_KEY_REUSED", "这次提交的内容已改变，请重试", 409);
     return existing;
   }
-  const [memories, history] = await Promise.all([
-    prisma.petCarePostcard.findMany({ where: { twinId: twin.id, status: "COLLECTED" }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, storyText: true } }),
-    prisma.petPocketMessage.findMany({ where: { twinId: twin.id }, orderBy: { createdAt: "desc" }, take: 5, select: { userContent: true, answer: true } }),
-  ]);
+  const rawMemories = await prisma.petCarePostcard.findMany({ where: { twinId: twin.id, status: "COLLECTED" }, orderBy: { createdAt: "desc" }, take: 5, select: { id: true, storyText: true } });
+  const history = await prisma.petPocketMessage.findMany({ where: { twinId: twin.id }, orderBy: { createdAt: "desc" }, take: 5, select: { userContent: true, answer: true } });
+  // Chat context must not cite archived/disabled postcards.
+  const { activeIds } = await filterActiveIds("postcards", rawMemories.map((m) => m.id));
+  const activeSet = new Set(activeIds);
+  const memories = rawMemories.filter((m) => activeSet.has(m.id));
   const reply = await companionReply({ pet, mode: isLetter ? "KEEPSAKE" : twin.mode, message: parsed.message, memories, history: history.reverse(), userId, letter: isLetter });
   const result = await runIdempotent({ userId, key, route, body: parsed, handler: async (tx) => {
     if (isLetter) {
@@ -312,6 +389,7 @@ export async function editVoice(petId: string, userId: string, voiceId: string, 
   if (cached.hit) return cached.value;
   const voice = await prisma.petVoiceClip.findFirst({ where: { id: voiceId, twinId: twin.id, deletedAt: null } });
   if (!voice) throw new V5ApiError("VOICE_NOT_FOUND", "原声不存在", 404);
+  await assertActive("voices", voice.id, "VOICE_FORBIDDEN");
   return (await runIdempotent({ userId, key, route, body, handler: async (tx) => {
     await tx.petVoiceClip.update({ where: { id: voice.id }, data: remove ? { deletedAt: new Date() } : body });
     return { statusCode: 200, responseBody: { updated: true } };
@@ -322,6 +400,9 @@ export async function pocketAssetForOwner(petId: string, userId: string, assetId
   const { twin } = await getTwin(petId, userId);
   const asset = await prisma.petPocketAsset.findFirst({ where: { id: assetId, twinId: twin.id } });
   if (!asset) throw new V5ApiError("ASSET_FORBIDDEN", "无权查看这份素材", 403);
+  // Direct reads by a live owner are the consumer surface: archived/disabled assets
+  // must deny rather than stream bytes, while authorization above ran first.
+  await assertActive("pocket-assets", asset.id, "ASSET_FORBIDDEN");
   const metadata = record(asset.metadata);
   return { asset, key: typeof metadata.previewStorageKey === "string" ? metadata.previewStorageKey : asset.storageKey, mimeType: typeof metadata.previewMimeType === "string" ? metadata.previewMimeType : asset.mimeType };
 }
@@ -337,6 +418,7 @@ export async function stickerForExport(petId: string, userId: string, stickerId:
   const { twin } = await getTwin(petId, userId);
   const sticker = await prisma.petMomentSticker.findFirst({ where: { id: stickerId, twinId: twin.id, isAccepted: true, deletedAt: null } });
   if (!sticker) throw new V5ApiError("STICKER_FORBIDDEN", "请先将贴纸收入手账后再保存", 403);
+  await assertActive("moments", sticker.id, "STICKER_FORBIDDEN");
   return { sticker, ...await pocketAssetForOwner(petId, userId, sticker.exportAssetId || sticker.posterAssetId) };
 }
 
@@ -350,8 +432,10 @@ export async function createGenerationJob(petId: string, userId: string, input: 
   if (!capabilities[body.kind === "PORTRAIT" ? "image" : "video"]) throw new V5ApiError("MEDIA_NOT_CONFIGURED", "专属形象生成服务尚未配置；已上传的照片和视频仍可直接收藏、播放", 503);
   const source = await prisma.petPocketAsset.findFirst({ where: { id: body.sourceAssetId, twinId: twin.id, kind: { in: ["IMAGE", "STICKER"] } } });
   if (!source) throw new V5ApiError("ASSET_FORBIDDEN", "请选择这只宠物已有的照片或形象", 403);
+  await assertActive("pocket-assets", source.id, "ASSET_FORBIDDEN");
   const card = await prisma.petCarePostcard.findFirst({ where: { twinId: twin.id, assetIds: { has: source.id } } });
   if (!card) throw new V5ApiError("SOURCE_NOT_COLLECTED", "请先为这份原影像制作明信片，再生成专属形象", 409);
+  await assertActive("postcards", card.id, "POSTCARD_ARCHIVED");
   const route = `pocket:${petId}:generation`;
   const cached = await cachedMutation<ReturnType<typeof publicJob>>(userId, key, route, body);
   if (cached.hit) return cached.value;
@@ -366,7 +450,9 @@ async function processGeneration(job: PetPocketJob, pet: Pet) {
   if (process.env.AI_MODE === "fake") throw new V5ApiError("MEDIA_DISABLED_IN_RULE_MODE", "规则模式不调用计费媒体服务", 503);
   const input = generationSchema.parse(job.input);
   const source = await prisma.petPocketAsset.findFirstOrThrow({ where: { id: input.sourceAssetId, twinId: job.twinId } });
+  if (!(await isRecordActive("pocket-assets", source.id))) throw new V5ApiError("ASSET_FORBIDDEN", "原素材已被管理员归档或禁用，暂不可用", 409);
   const card = await prisma.petCarePostcard.findFirstOrThrow({ where: { twinId: job.twinId, assetIds: { has: source.id } } });
+  if (!(await isRecordActive("postcards", card.id))) throw new V5ApiError("POSTCARD_ARCHIVED", "明信片已被管理员归档或禁用，暂不可用", 409);
   const metadata = record(source.metadata);
   const key = typeof metadata.previewStorageKey === "string" ? metadata.previewStorageKey : source.storageKey;
   const sourceBytes = await readFile(privateFile(key));

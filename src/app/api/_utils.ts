@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
+import { ManagedStateError } from "@/server/admin/managed-state";
 import { AuthError } from "@/server/auth/session";
 import { ProviderError } from "@/server/providers";
 import { ServiceError } from "@/server/service";
@@ -21,6 +22,7 @@ export function jsonIntegrationError(code: string, message: string, status: numb
   return NextResponse.json({ error: { code, message }, data: null, trace_id: traceId }, { status, headers: { "cache-control": "no-store" } });
 }
 export function handleError(error: unknown, traceId?: string) {
+  if (error instanceof ManagedStateError) return jsonIntegrationError(error.code, error.message, 409, traceId);
   if (error instanceof V5ApiError) return v5JsonError(error, traceId ?? crypto.randomUUID());
   // request.json() can reject for an empty, truncated or malformed JSON body.
   // Never log or echo its message: runtimes may include raw request text.

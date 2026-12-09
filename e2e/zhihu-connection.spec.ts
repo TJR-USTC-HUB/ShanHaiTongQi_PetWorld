@@ -10,7 +10,7 @@ test("知乎资料入口要求站内登录，数据接口拒绝匿名读取", as
 
 test("手机端我的可进入知乎连接，无凭据时显示未就绪，不伪造内容", async ({ page }) => {
   expect(await page.request.post("/api/auth/demo", { data: { demoKey: "A" } })).toBeOK();
-  await page.goto("/mobile-v2?view=profile");
+  await page.goto("/mobile/me");
   await page.getByRole("link", { name: /连接知乎资料/ }).click();
   await expect(page.getByRole("heading", { name: "连接你的知乎资料" })).toBeVisible();
   await expect(page.getByRole("button", { name: "前往知乎授权" })).toBeDisabled();

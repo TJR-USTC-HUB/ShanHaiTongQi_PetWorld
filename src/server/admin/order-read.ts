@@ -1,7 +1,18 @@
-import { OrderStatusV13, Prisma } from "@prisma/client";
+import { z } from "zod";
+import { OrderSource, OrderStatusV13, Prisma } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { getWalkTrackForAdmin } from "@/server/orders/fulfillment";
 import { recordAdminAction } from "./audit";
+import { adminListFields, createdAtRange, dateRangeError, isOrderedDateRange, listPagination } from "./list-query";
+
+export const adminOrdersListSchema = z.object({
+  ...adminListFields,
+  status: z.nativeEnum(OrderStatusV13).optional(),
+  serviceType: z.enum(["PET_HOME_VISIT", "PET_GROOMING", "DOG_WALKING"]).optional(),
+  source: z.nativeEnum(OrderSource).optional(),
+  district: z.string().trim().min(1).max(80).optional(),
+  sortBy: z.enum(["createdAt", "updatedAt", "priceCents", "status", "district"]).optional(),
+}).refine(isOrderedDateRange, dateRangeError);
 
 const summarySelect = {
   id: true, source: true, status: true, serviceType: true, district: true,
@@ -13,25 +24,30 @@ const summarySelect = {
   _count: { select: { eventsV13: true, issuesV13: true, complaints: true } },
 } satisfies Prisma.OrderSelect;
 
-export async function listAdminOrders(input: { q?: string; status?: OrderStatusV13; serviceType?: string; page: number }) {
-  const q = input.q?.trim();
+export async function listAdminOrders(input: z.infer<typeof adminOrdersListSchema>) {
+  const { q, source, district, sortBy = "createdAt", sortDir = "desc" } = input;
+  const { page, pageSize, skip } = listPagination(input);
+  const createdAt = createdAtRange(input);
   const where: Prisma.OrderWhereInput = {
+    ...(source ? { source } : {}),
+    ...(district ? { district } : {}),
+    ...(createdAt ? { createdAt } : {}),
     ...(input.status ? { status: input.status } : {}),
     // 旧值 CAT_HOME_VISIT 与 PET_HOME_VISIT 都算“上门喂养照护”
     ...(input.serviceType ? { serviceType: input.serviceType === "PET_HOME_VISIT" ? { in: ["PET_HOME_VISIT", "CAT_HOME_VISIT"] } : input.serviceType } : {}),
     ...(q ? { OR: [
       { id: { contains: q } },
+      { pet: { name: { contains: q, mode: "insensitive" } } },
       { owner: { displayName: { contains: q, mode: "insensitive" } } },
       { sitter: { displayName: { contains: q, mode: "insensitive" } } },
       { provider: { businessName: { contains: q, mode: "insensitive" } } },
     ] } : {}),
   };
-  const pageSize = 20;
   const [orders, total] = await Promise.all([
-    prisma.order.findMany({ where, select: summarySelect, orderBy: { createdAt: "desc" }, skip: (input.page - 1) * pageSize, take: pageSize }),
+    prisma.order.findMany({ where, select: summarySelect, orderBy: [{ [sortBy]: sortDir }, { id: sortDir }], skip, take: pageSize }),
     prisma.order.count({ where }),
   ]);
-  return { orders, total, page: input.page, pageSize };
+  return { orders, total, page, pageSize };
 }
 
 export async function readAdminOrder(id: string) {
@@ -76,7 +92,7 @@ export async function readAdminOrderDetail(id: string) {
         fulfillmentState: true, contractVersion: true, submittedAt: true, submission: true,
         evidences: { orderBy: { receivedAt: "asc" }, select: {
           id: true, evidenceRole: true, sourceState: true, duplicateFlag: true,
-          receivedAt: true, capturedAt: true, capturedAtSource: true,
+          receivedAt: true, capturedAt: true, capturedAtSource: true, withdrawnAt: true, withdrawalReason: true,
         } },
         verifications: { orderBy: { version: "desc" }, take: 1, select: {
           id: true, version: true, fulfillmentState: true, reason: true, createdAt: true,

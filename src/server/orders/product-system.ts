@@ -348,7 +348,7 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
         blockingReasons: ["等待主人选择服务方后查看并确认照护方案。"], cancellationProposal: null, conflicts: [], resolutionEventIds: [] },
     };
   }
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: { orderBy: { sequenceNo: "asc" }, include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" } } } } }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, eventType: true, payload: true, createdAt: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { pet: { select: { id: true, name: true, species: true, profile: true } }, contracts: { orderBy: { version: "desc" } }, visitsV13: { include: { tasks: { orderBy: { sequenceNo: "asc" }, include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" } } } } }, orderBy: { createdAt: "asc" } }, eventsV13: { orderBy: { createdAt: "asc" }, select: { id: true, actorId: true, eventType: true, payload: true, createdAt: true } }, complaints: { select: { id: true, complaintNo: true, status: true, createdAt: true, closedAt: true, refundState: true, refundCents: true }, orderBy: { createdAt: "asc" } }, owner: { select: { displayName: true } }, provider: { select: { businessName: true, type: true, userId: true } }, reportsV13: { orderBy: { version: "desc" }, take: 1 }, agentSessions: { where: { ownerId: actorId }, select: { id: true } } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
   const isOwner = order.ownerId === actorId;
   const isProvider = Boolean(order.providerId && await db.providerProfile.findFirst({ where: { id: order.providerId, userId: actorId, status: "approved" }, select: { id: true } }));
@@ -356,7 +356,8 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
   const review = contractReview(await readReviewOrder(orderId, actorId, db));
   const providerHasAccepted = ["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING", "COMPLETED", "ARCHIVED"].includes(order.status);
   if (isProvider && providerHasAccepted) await db.auditLog.create({ data: { actorId, action: "read_order_address", resourceType: "Order", resourceId: order.id, metadata: { orderId: order.id } } });
-  const visits = isOwner ? order.visitsV13 : order.status === "DRAFT" ? [] : order.visitsV13.map((visit) => ({
+  const activeVisits = order.visitsV13.map(visit => ({ ...visit, tasks: visit.tasks.map(task => ({ ...task, withdrawnEvidences: task.evidences.filter(item => item.withdrawnAt), evidences: task.evidences.filter(item => !item.withdrawnAt) })) }));
+  const visits = isOwner ? activeVisits : order.status === "DRAFT" ? [] : activeVisits.map((visit) => ({
     ...visit,
     tasks: visit.tasks.map((task) => ({
       ...task,
@@ -366,17 +367,19 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
           return parsed.success ? [parsed.data] : [];
         })
         : [],
+      withdrawnEvidences: task.withdrawnEvidences.map(evidence => ({ id: evidence.id, evidenceRole: evidence.evidenceRole, sourceState: evidence.sourceState, receivedAt: evidence.receivedAt, withdrawnAt: evidence.withdrawnAt, withdrawalReason: evidence.withdrawalReason })),
       evidences: task.evidences.map((evidence) => ({ id: evidence.id, evidenceRole: evidence.evidenceRole, sourceState: evidence.sourceState, duplicateFlag: evidence.duplicateFlag, receivedAt: evidence.receivedAt, capturedAt: evidence.capturedAt, capturedAtSource: evidence.capturedAtSource })),
       verifications: task.verifications.map((verification) => ({ id: verification.id, version: verification.version, fulfillmentState: verification.fulfillmentState, reason: verification.reason, ruleFindings: verification.ruleFindings, createdAt: verification.createdAt })),
-      issues: task.issues.map((issue) => ({ id: issue.id, type: issue.type, status: issue.status, reason: issue.reason, resubmissionCount: issue.resubmissionCount })),
+      issues: task.issues.map((issue) => ({ id: issue.id, type: issue.type, status: issue.status, reason: issue.reason, resubmissionCount: issue.resubmissionCount, createdAt: issue.createdAt, taskId: task.id })),
     })),
   }));
   const addressData = record(order.serviceAddressSnapshot);
   const serviceAddress = typeof addressData.detail === "string" && typeof addressData.district === "string"
     ? { label: String(addressData.label ?? "服务地址"), city: String(addressData.city ?? "北京市"), district: addressData.district, detail: addressData.detail }
     : null;
-  const payment = isOwner ? await getOrderPayment(order.id, db) : undefined;
-  return { ...order, ...(payment ? { payment } : {}), viewerRole: isOwner ? "owner" as const : "provider" as const,
+  const walletPayment = await getOrderPayment(order.id, db);
+  const payment = isOwner ? walletPayment : { paid: walletPayment.paid, simulated: walletPayment.simulated, amountCents: walletPayment.amountCents, paidAt: walletPayment.paidAt };
+  return { ...order, eventsV13: order.eventsV13.map(event => ({ ...event, actorType: event.actorId === order.ownerId ? "OWNER" : event.actorId === order.provider?.userId ? "PROVIDER" : /ADMIN|COMPLAINT_(ANSWERED|REFUND_EXECUTED|ACCEPTED)/.test(event.eventType) ? "ADMIN" : "SYSTEM" })), ...(payment ? { payment } : {}), viewerRole: isOwner ? "owner" as const : "provider" as const,
     pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species },
     requestRaw: isOwner ? order.requestRaw : null, requestParsed: isOwner ? order.requestParsed : null,
     addressRef: isOwner || providerHasAccepted ? order.addressRef : null,
@@ -403,14 +406,14 @@ function ownerOrderStatuses(filter?: OwnerOrderFilter): readonly OrderStatusV13[
 }
 
 /** List only orders owned by the current主人, with a stable page boundary. */
-export async function listOwnerOrders(input: { ownerId: string; filter?: OwnerOrderFilter; page: number; pageSize: number }, db: Db = defaultPrisma) {
+export async function listOwnerOrders(input: { ownerId: string; filter?: OwnerOrderFilter; page: number; pageSize: number; hidden?: boolean; search?: string }, db: Db = defaultPrisma) {
   const statuses = ownerOrderStatuses(input.filter);
-  const where = { ownerId: input.ownerId, ...(statuses ? { status: { in: [...statuses] } } : {}) };
+  const where: Prisma.OrderWhereInput = { ownerId: input.ownerId, ...(statuses ? { status: { in: [...statuses] } } : {}), viewPreferences: input.hidden ? { some: { userId: input.ownerId, hiddenAt: { not: null } } } : { none: { userId: input.ownerId, hiddenAt: { not: null } } }, ...(input.search?.trim() ? { OR: [{ id: { contains: input.search.trim(), mode: "insensitive" } }, { pet: { name: { contains: input.search.trim(), mode: "insensitive" } } }] } : {}) };
   const [total, orders] = await Promise.all([
     db.order.count({ where }),
     db.order.findMany({
       where,
-      orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (input.page - 1) * input.pageSize,
       take: input.pageSize,
       select: {
@@ -426,6 +429,7 @@ export async function listOwnerOrders(input: { ownerId: string; filter?: OwnerOr
         provider: { select: { businessName: true, type: true } },
         pet: { select: { id: true, name: true, species: true } },
         visitsV13: { select: { plannedStart: true, plannedEnd: true }, orderBy: { createdAt: "asc" }, take: 1 },
+        walletEntries: { where: { kind: "ORDER_PAYMENT" }, select: { kind: true, amountCents: true, createdAt: true } },
         reportsV13: { select: { id: true, status: true }, orderBy: { version: "desc" }, take: 1 },
       },
     }),

@@ -20,7 +20,7 @@ async function loginFreshOwner(page: Page) {
   await page.getByLabel("手机号", { exact: true }).fill(`138${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码", { exact: true }).fill("246810");
   await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
+  await expect(page).toHaveURL(/\/mobile\/(?:home|publish)(?:\?.*)?$/);
 }
 
 async function capture(page: Page, taskId: string, role: "BEFORE" | "AFTER" | "SINGLE", key: string) {

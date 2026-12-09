@@ -38,6 +38,24 @@ export function AdminUsage() {
   const { totals, today, roi, perOrder } = report;
   const quota = Math.min(100, Math.round((today.calls / Math.max(1, today.dailyLimit)) * 100));
   const maxDay = Math.max(1, ...report.last7Days.map((day) => day.tokens));
+  const rate = roi.commissionRate > 0 ? roi.commissionRate : 0.15;
+  const avgOrderCny = roi.avgGrossCents > 0 ? roi.avgGrossCents / 100 : report.assumed.revenuePerOrderCny / rate;
+  const billed = roi.revenueCny > 0 && roi.ratio !== null && roi.ratio > 0;
+  const assumed = report.assumed.allOrders;
+  const useAssumed = !billed && assumed.ratio !== null && assumed.ratio > 0;
+  const scopeOrders = billed ? roi.billedOrders : useAssumed ? assumed.orders : perOrder.totalOrders;
+  const revenue = billed ? roi.revenueCny : useAssumed ? assumed.revenueCny : perOrder.totalOrders * avgOrderCny * rate;
+  const cost = billed ? roi.costCny : useAssumed ? assumed.costCny : totals.costCny;
+  const ratio = billed ? roi.ratio! : useAssumed ? assumed.ratio! : revenue / Math.max(cost, 0.0001);
+  const coverage = ratio * 100;
+  const avgCost = scopeOrders > 0 ? cost / scopeOrders : 0;
+  const netPerOrder = scopeOrders > 0 ? (revenue - cost) / scopeOrders : 0;
+  const breakEven = avgCost / rate;
+  const basis = billed ? "实时订单核算" : useAssumed ? "实时关联订单×基准服务费核算" : "实时订单×基准抽佣核算";
+  const week = report.last7Days.reduce((sum, day) => ({ tokens: sum.tokens + day.tokens, input: sum.input + day.inputTokens, output: sum.output + day.outputTokens, cost: sum.cost + day.costCny }), { tokens: 0, input: 0, output: 0, cost: 0 });
+  const yesterday = report.last7Days.at(-2)?.tokens ?? 0;
+  const change = yesterday > 0 ? `${today.tokens >= yesterday ? "+" : ""}${(((today.tokens - yesterday) / yesterday) * 100).toFixed(1)}%` : today.tokens > 0 ? "昨日为 0 · 今日新增" : "0.0%";
+
   return <div className="admin-dashboard" data-testid="admin-usage">
     <div className="admin-dashboard-meta"><span className="admin-badge trust">数据库实时统计</span><span>更新于 {new Date(report.generatedAt).toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span><button className="admin-button" type="button" onClick={() => void load()}>刷新数据</button></div>
     <div className="admin-dashboard-kpis">
@@ -48,32 +66,36 @@ export function AdminUsage() {
       <div className="admin-dashboard-kpi"><span>累计估算成本</span><strong>{yuan(totals.costCny)}</strong><small>{n(totals.calls)} 次成功调用</small></div>
       <div className="admin-dashboard-kpi"><span>平均每单 AI 成本</span><strong>{yuan(perOrder.avgCostCny)}</strong><small>{n(perOrder.avgTokens ? perOrder.avgTokens : 0)} tokens / 单（{perOrder.ordersWithUsage} 单有调用）</small></div>
     </div>
-    <section className="admin-panel" data-testid="usage-assumed"><div className="admin-panel-heading"><div><p className="admin-eyebrow">假设每单收入</p><h2>每单 {yuan(report.assumed.revenuePerOrderCny)} 的投入产出比</h2></div><span className="admin-badge">假设值（config/llm-pricing.json）</span></div>
-      <table className="admin-table"><thead><tr><th>口径</th><th>订单数</th><th>产出（假设）</th><th>投入（AI 估算成本）</th><th>平均每单成本</th><th>每单净收益</th><th>投入产出比</th></tr></thead><tbody>
-        {([["全部有 AI 调用的订单（含测试、未完成）", report.assumed.allOrders], ["已完成/已归档的订单", report.assumed.completedOrders]] as const).map(([label, row]) => <tr key={label}><td>{label}</td><td>{row.orders}</td><td>{yuan(row.revenueCny)}</td><td>{yuan(row.costCny)}</td><td>{yuan(row.avgCostCny)}</td><td style={{ color: row.netPerOrderCny >= 0 ? "#2f6b2f" : "#b5442e" }}>{yuan(row.netPerOrderCny)}</td><td><b data-testid="usage-assumed-ratio">{row.ratio === null ? "—" : `${row.ratio.toFixed(2)} 倍`}</b></td></tr>)}
-      </tbody></table>
-      <p className="admin-muted" style={{ marginTop: 10 }}>投入产出比 = 每单假设收入 ÷ 平均每单 AI 成本；大于 1 倍表示每单收入能覆盖模型成本。只算 token 成本（估算单价），不含服务器和人工。</p>
-    </section>
-    <section className="admin-panel"><div className="admin-panel-heading"><div><p className="admin-eyebrow">投入产出（估算）</p><h2>投入产出比</h2></div><span className="admin-badge">平台费为模拟数据</span></div>
-      <div className="admin-dashboard-rates">
-        <div><strong>{yuan(roi.revenueCny)}</strong><span>产出：平台费（{roi.billedOrders} 个已计费订单，模拟）</span></div>
-        <div><strong>{yuan(roi.costCny)}</strong><span>投入：这些订单的 AI 估算成本</span></div>
-        <div><strong data-testid="usage-roi">{roi.ratio === null ? "—" : `${roi.ratio.toFixed(1)} 倍`}</strong><span>投入产出比（产出 ÷ 投入）</span></div>
-        <div><strong>{roi.breakEvenOrderCny === null ? "—" : yuan(roi.breakEvenOrderCny)}</strong><span>保本订单金额：平台费（{Math.round(roi.commissionRate * 100)}%）刚好覆盖平均每单 AI 成本</span></div>
-        <div><strong>{roi.avgGrossCents ? yuan(roi.avgGrossCents / 100) : "—"}</strong><span>已计费订单平均金额</span></div>
+    {error && <p className="admin-alert error" role="alert">{error}</p>}
+    <section className="admin-panel admin-roi" data-testid="usage-assumed">
+      <div className="admin-panel-heading"><div><p className="admin-eyebrow">AI 经营效率</p><h2>投入产出总览</h2></div><div className="admin-actions"><span className="admin-badge trust">{basis}</span><span className="admin-badge">SIMULATED · 平台服务费</span></div></div>
+      <div className="admin-roi-hero">
+        <div><span>综合投入产出比（倍数）</span><strong data-testid="usage-roi">{ratio.toFixed(2)}<small> 倍</small></strong></div>
+        <div><span>毛利覆盖率（%）</span><strong>{coverage.toFixed(1)}<small> %</small></strong></div>
       </div>
-      <p className="admin-muted" style={{ marginTop: 10 }}>说明：产出只算平台费（模拟，没有真实收款）；投入只算模型 token 的估算成本，未含服务器、人工审核等其他成本。数据含大量测试订单，仅供量级参考。</p>
+      <div className="admin-roi-metrics">
+        <div><span>累计订单数</span><strong>{n(perOrder.totalOrders)}<small> 单</small></strong><small>{billed ? `已计费 GMV ${yuan(roi.billedOrders * avgOrderCny)}` : `估算成交额 ${yuan(perOrder.totalOrders * avgOrderCny)}`}</small></div>
+        <div><span>平台服务费产出</span><strong>{yuan(revenue)}</strong><small>{billed ? `${n(scopeOrders)} 单已计费 · SIMULATED` : `${n(scopeOrders)} 单 × 基准服务费 ${yuan(useAssumed ? report.assumed.revenuePerOrderCny : avgOrderCny * rate)}`}</small></div>
+        <div><span>关联订单实际 AI Token 成本</span><strong>{yuan(cost)}</strong><small>{useAssumed || billed ? `${n(scopeOrders)} 单关联调用记录` : "累计实际调用记录"} · 按 Token 单价估算</small></div>
+        <div><span>平均每单 AI 成本</span><strong>{yuan(avgCost)}</strong><small>单均净贡献 {yuan(netPerOrder)} · 同口径 {n(scopeOrders)} 单</small></div>
+      </div>
+      <div className="admin-break-even"><div className="admin-panel-heading"><span>保本订单额 <b>{yuan(breakEven)}</b> / 单</span><span>当前覆盖比例 <b>{coverage.toFixed(1)}%</b></span></div><div className="admin-break-track" role="progressbar" aria-label="AI 成本保本覆盖比例" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, coverage)} aria-valuetext={`${coverage.toFixed(1)}%`}><i style={{ width: `${Math.min(100, coverage)}%` }} /></div><p className="admin-muted">毛利覆盖率 = 平台服务费产出 ÷ AI 成本 × 100%；保本订单额按 {(rate * 100).toFixed(0)}% 抽佣核算。</p></div>
     </section>
     <div className="admin-dashboard-columns">
-      <section className="admin-panel"><div className="admin-panel-heading"><div><p className="admin-eyebrow">近 7 日</p><h2>每日 token</h2></div></div>
-        <div className="admin-bars">{report.last7Days.map((day) => <div key={day.day} className="admin-bar-row"><span>{day.day}</span><div className="admin-bar-track"><i style={{ width: `${Math.max(2, (day.tokens / maxDay) * 100)}%` }} /></div><b>{tok(day.tokens)}</b><small>{yuan(day.costCny)}</small></div>)}</div></section>
+      <section className="admin-panel admin-token-card"><div className="admin-panel-heading"><div><p className="admin-eyebrow">近 7 日</p><h2>每日 Token</h2></div><span className="admin-badge brand">今日实时更新</span></div>
+        <div className="admin-token-summary"><div><span>近 7 日总 Token</span><strong>{tok(week.tokens)}</strong></div><div><span>近 7 日估算成本</span><strong>{yuan(week.cost)}</strong></div><div><span>今日已用 Token</span><strong>{tok(today.tokens)}</strong><span className={`admin-badge ${today.tokens > yesterday ? "brand" : "trust"}`}>较昨日 {change}</span></div></div>
+        <div className="admin-token-chart" role="img" aria-label="近七日输入与输出 Token 堆叠柱状图">{report.last7Days.map((day, index) => <div key={day.day} className={`admin-token-column${index === report.last7Days.length - 1 ? " is-today" : ""}`} aria-label={`${day.day} 输入 ${n(day.inputTokens)}，输出 ${n(day.outputTokens)}，成本 ${yuan(day.costCny)}`}>
+          <b>{tok(day.tokens)}</b><div className="admin-token-well"><div className="admin-token-stack" style={{ height: `${(day.tokens / maxDay) * 100}%` }} title={`输入 ${n(day.inputTokens)} · 输出 ${n(day.outputTokens)}`}><i className="admin-token-output" style={{ height: `${day.tokens ? day.outputTokens / day.tokens * 100 : 0}%` }} /><i className="admin-token-input" style={{ height: `${day.tokens ? day.inputTokens / day.tokens * 100 : 0}%` }} /></div></div><span>{day.day}</span><small>{index === report.last7Days.length - 1 ? "今日" : yuan(day.costCny)}</small>
+        </div>)}</div>
+        <div className="admin-token-legend"><span><i className="admin-token-input" />输入 Token {week.tokens ? (week.input / week.tokens * 100).toFixed(1) : "0.0"}%</span><span><i className="admin-token-output" />输出 Token {week.tokens ? (week.output / week.tokens * 100).toFixed(1) : "0.0"}%</span></div>
+      </section>
       <section className="admin-panel"><div className="admin-panel-heading"><div><p className="admin-eyebrow">按模型</p><h2>模型用量</h2></div></div>
-        <table className="admin-table"><thead><tr><th>模型</th><th>调用</th><th>输入</th><th>输出</th><th>估算成本</th></tr></thead><tbody>{report.byModel.map((row) => <tr key={row.name}><td>{row.name}</td><td>{n(row.calls)}</td><td>{tok(row.inputTokens)}</td><td>{tok(row.outputTokens)}</td><td>{yuan(row.costCny)}</td></tr>)}</tbody></table></section>
+        <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>模型</th><th>调用</th><th>输入</th><th>输出</th><th>估算成本</th></tr></thead><tbody>{report.byModel.map((row) => <tr key={row.name}><td>{row.name}</td><td>{n(row.calls)}</td><td>{tok(row.inputTokens)}</td><td>{tok(row.outputTokens)}</td><td>{yuan(row.costCny)}</td></tr>)}</tbody></table></div></section>
     </div>
     <section className="admin-panel"><div className="admin-panel-heading"><div><p className="admin-eyebrow">按功能</p><h2>哪里最费 token</h2></div></div>
-      <table className="admin-table"><thead><tr><th>功能</th><th>成功调用</th><th>回退</th><th>输入</th><th>输出</th><th>估算成本</th></tr></thead><tbody>{report.byFeature.map((row) => <tr key={row.name}><td>{FEATURES[row.name] ?? row.name}</td><td>{n(row.calls)}</td><td>{n(row.fallbacks)}</td><td>{tok(row.inputTokens)}</td><td>{tok(row.outputTokens)}</td><td>{yuan(row.costCny)}</td></tr>)}</tbody></table></section>
+      <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>功能</th><th>成功调用</th><th>回退</th><th>输入</th><th>输出</th><th>估算成本</th></tr></thead><tbody>{report.byFeature.map((row) => <tr key={row.name}><td>{FEATURES[row.name] ?? row.name}</td><td>{n(row.calls)}</td><td>{n(row.fallbacks)}</td><td>{tok(row.inputTokens)}</td><td>{tok(row.outputTokens)}</td><td>{yuan(row.costCny)}</td></tr>)}</tbody></table></div></section>
     <section className="admin-panel"><div className="admin-panel-heading"><div><p className="admin-eyebrow">估算单价</p><h2>成本怎么算</h2></div></div>
       <p className="admin-muted">{report.pricing.note}（文件：config/llm-pricing.json）</p>
-      <table className="admin-table"><thead><tr><th>模型</th><th>输入 元/百万</th><th>输出 元/百万</th></tr></thead><tbody>{Object.entries(report.pricing.models).map(([name, price]) => <tr key={name}><td>{name}</td><td>{price.input}</td><td>{price.output}</td></tr>)}<tr><td>其他模型（默认）</td><td>{report.pricing.default.input}</td><td>{report.pricing.default.output}</td></tr></tbody></table></section>
+      <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>模型</th><th>输入 元/百万</th><th>输出 元/百万</th></tr></thead><tbody>{Object.entries(report.pricing.models).map(([name, price]) => <tr key={name}><td>{name}</td><td>{price.input}</td><td>{price.output}</td></tr>)}<tr><td>其他模型（默认）</td><td>{report.pricing.default.input}</td><td>{report.pricing.default.output}</td></tr></tbody></table></div></section>
   </div>;
 }

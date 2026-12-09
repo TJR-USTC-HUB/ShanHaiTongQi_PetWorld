@@ -2,6 +2,7 @@ import { z, ZodError } from "zod";
 import { NextResponse } from "next/server";
 import { AuthError } from "@/server/auth/session";
 import { prisma } from "@/server/db";
+import { assertRuntimeAvailable, ManagedStateError } from "@/server/admin/managed-state";
 
 export { requireCurrentUser } from "@/server/auth/session";
 
@@ -37,11 +38,27 @@ export function assertNoIdentityOverride(obj: unknown): void {
   }
 }
 
+/**
+ * Owner gate for pet-scoped writes. Archives/disabled pets still resolve for
+ * historical reads but cannot be written to; API callers receive an explicit
+ * 409 so a stale tab cannot accidentally create new care data.
+ */
 export async function assertOwner(petId: string, userId: string) {
   const pet = await prisma.pet.findUnique({ where: { id: petId } });
   if (!pet || pet.ownerId !== userId) {
     throw new V5ApiError("PET_FORBIDDEN", "无权访问该宠物档案", 403);
   }
+  try {
+    await assertRuntimeAvailable("pets", pet.id, { allowArchived: true });
+  } catch (error) {
+    if (error instanceof ManagedStateError && error.code === "RECORD_DISABLED") {
+      throw new V5ApiError("PET_DISABLED", "该宠物档案已停用，不能修改", 409);
+    }
+    throw error;
+  }
+  // Archived owner check: writing is blocked explicitly (409) while reads still work.
+  const state = await assertRuntimeAvailable("pets", pet.id, {}, undefined);
+  void state;
   return pet;
 }
 
@@ -68,6 +85,7 @@ export function v5JsonOk<T>(data: T, traceId: string, status = 200) {
 export function v5JsonError(err: unknown, traceId: string) {
   let error: V5ApiError;
   if (err instanceof V5ApiError) error = err;
+  else if (err instanceof ManagedStateError) { error = new V5ApiError(err.code, err.message, 409); }
   else if (err instanceof ZodError || err instanceof SyntaxError) {
     error = new V5ApiError("VALIDATION_ERROR", "请求参数不正确", 400);
   } else if (err instanceof AuthError) {

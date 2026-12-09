@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => {
   const model = () => ({ findUnique: vi.fn(), findUniqueOrThrow: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() });
-  return { user: vi.fn(), db: { pet: model(), order: model(), careEntry: model(), reminder: model(), conflictInbox: model(), shareSnapshot: model(), idempotencyRecord: model(), $transaction: vi.fn(), $executeRaw: vi.fn() } };
+  return { user: vi.fn(), db: { pet: model(), order: model(), careEntry: model(), reminder: model(), conflictInbox: model(), shareSnapshot: model(), idempotencyRecord: model(), managedRecordState: model(), $transaction: vi.fn(), $executeRaw: vi.fn() } };
 });
 vi.mock("@/server/db", () => ({ prisma: mocks.db }));
 vi.mock("@/server/auth/session", () => ({ requireCurrentUser: mocks.user, AuthError: class AuthError extends Error { code = "UNAUTHORIZED"; } }));

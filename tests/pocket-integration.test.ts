@@ -83,11 +83,12 @@ async function cleanup() {
 
 describe("Pocket API and PostgreSQL", () => {
   beforeAll(async () => {
-    const url = new URL(process.env.DATABASE_URL_TEST ?? "file:///missing-test-database");
+    // 这个用例要真实 PostgreSQL（不是 mock 的 prisma）：检查 prisma 实际连接的那条 URL，
+    // 不写死某个库名——`pnpm test` 已经把 DATABASE_URL 指到隔离测试库并跑完迁移。
+    const url = new URL(process.env.DATABASE_URL ?? "file:///missing-test-database");
     if (process.env.VITEST !== "true" || !["postgresql:", "postgres:"].includes(url.protocol)
-      || !["localhost", "127.0.0.1"].includes(url.hostname)
-      || url.pathname !== "/petworld_e2e_v2" || process.env.AI_MODE !== "fake") {
-      throw new Error("Pocket integration tests require the local petworld_e2e_v2 PostgreSQL database and AI_MODE=fake");
+      || !["localhost", "127.0.0.1"].includes(url.hostname)) {
+      throw new Error("Pocket integration tests require a local PostgreSQL DATABASE_URL and VITEST=true");
     }
     await prisma.$connect();
     ready = true;
@@ -108,6 +109,9 @@ describe("Pocket API and PostgreSQL", () => {
 
   beforeEach(async () => {
     context.token = owner;
+    // 本用例验的是口袋接口与真实库的约定，不验模型：固定规则模式，
+    // 不依赖外部 AI_MODE 设置，也让下面的 fetch 断言保持有效。
+    vi.stubEnv("AI_MODE", "fake");
     storage = await mkdtemp(path.join(tmpdir(), "petworld-pocket-"));
     vi.stubEnv("STORAGE_LOCAL_DIR", storage);
     blockedFetch.mockClear();

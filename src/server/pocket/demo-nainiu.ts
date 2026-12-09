@@ -4,6 +4,7 @@ import path from "node:path";
 import { OrderSource, OrderStatusV13, Prisma, ReportStatusV13, TaskStatusV13 } from "@prisma/client";
 import sharp from "sharp";
 import { prisma } from "@/server/db";
+import { profileAliases } from "@/server/pet-profile";
 import { writePrivate } from "./storage";
 
 const DEMO_ASSET_DIR = path.resolve(process.cwd(), "public", "mobile-v2", "assets", "demo-nainiu");
@@ -73,7 +74,7 @@ export async function seedNainiuDemoForUser(userId: string, options: SeedNainiuO
         name: "奶牛",
         species: "猫",
         birthApprox: "2022",
-        profile: toJson(petProfile),
+        profile: toJson(profileAliases(petProfile)),
         publicPrefs: toJson({ isPublic: true, showAvatar: true, showBio: true, showBirthApprox: false }),
       },
     });
@@ -85,7 +86,7 @@ export async function seedNainiuDemoForUser(userId: string, options: SeedNainiuO
         name: "奶牛",
         species: "猫",
         birthApprox: "2022",
-        profile: toJson(petProfile),
+        profile: toJson(profileAliases(petProfile)),
       },
     });
   }

@@ -16,7 +16,7 @@ test("后台按 Order ID 只读查询订单与时间线，普通用户不可访�
 
   try {
     await loginDemoViaForm(page, "ADMIN");
-    await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
+    await expect(page).toHaveURL(/\/mobile\/(?:home|publish)(?:\?.*)?$/);
     const unauthorized = await page.request.get("/api/admin/orders");
     expect(unauthorized.status()).toBe(401);
     await page.goto("/admin/orders");

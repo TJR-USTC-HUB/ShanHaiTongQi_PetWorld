@@ -23,10 +23,10 @@ function isOwnerHistory(url: string) {
 
 test("未登录的个人页面回登录，保留手机端页面和会话目标", async ({ page }) => {
   for (const [legacy, target] of [
-    ["/pets", "/mobile?view=archive"],
-    ["/calendar", "/mobile?view=archive"],
-    ["/me", "/mobile?view=profile"],
-    ["/assistant?conversationId=history-session", "/mobile?view=publish&conversationId=history-session"],
+    ["/pets", "/mobile/archive"],
+    ["/calendar", "/mobile/archive"],
+    ["/me", "/mobile/me"],
+    ["/assistant?conversationId=history-session", "/mobile/publish?conversationId=history-session"],
   ]) {
     await page.goto(legacy);
     await expectLoginReturn(page, target);
@@ -35,12 +35,12 @@ test("未登录的个人页面回登录，保留手机端页面和会话目标",
 
 test("重新登录后回档案，我的显示真实账号且退出使会话失效", async ({ page }) => {
   await page.goto("/pets");
-  await expectLoginReturn(page, "/mobile?view=archive");
+  await expectLoginReturn(page, "/mobile/archive");
   await loginDemoViaForm(page, "A", { goto: false });
-  await expect(page).toHaveURL(/\/mobile\?view=archive$/);
+  await expect(page).toHaveURL(/\/mobile\/archive$/);
   await expect(page.getByRole("heading", { name: "小鱼干存折", exact: true })).toBeVisible();
   await page.locator("#app-nav").getByRole("button", { name: "我的", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile\?view=profile$/);
+  await expect(page).toHaveURL(/\/mobile\/me$/);
   await expect(page.getByRole("heading", { name: "我的手账屋", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "演示用户 A", exact: true })).toBeVisible();
   await expect(page.locator("#role-pill")).toHaveText("主人");
@@ -51,15 +51,15 @@ test("重新登录后回档案，我的显示真实账号且退出使会话失�
   await expect(page.getByLabel("手机号", { exact: true })).toBeVisible();
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
   await page.goto("/calendar");
-  await expectLoginReturn(page, "/mobile?view=archive");
+  await expectLoginReturn(page, "/mobile/archive");
   await expect(page.getByRole("heading", { name: "小鱼干存折", exact: true })).toHaveCount(0);
 });
 
 test("历史加载失败展示重试，成功后才展示历史或真实空态", async ({ page }) => {
-  const target = "/mobile?view=profile";
+  const target = "/mobile/me";
   await page.goto(`/login?next=${encodeURIComponent(target)}`);
   await loginDemoViaForm(page, "A", { goto: false });
-  await expect(page).toHaveURL(/\/mobile\?view=profile$/);
+  await expect(page).toHaveURL(/\/mobile\/me$/);
   await expect(page.getByRole("heading", { name: "我的手账屋", exact: true })).toBeVisible();
   let reads = 0;
   await page.route((url) => isOwnerHistory(url.href), async (route) => {
@@ -88,15 +88,15 @@ test("历史加载失败展示重试，成功后才展示历史或真实空态",
 
 test("旧目录引导回发需求，会话在页面打开期间失效时回登录", async ({ page }) => {
   await page.goto("/service");
-  await expectLoginReturn(page, "/mobile?view=publish");
+  await expectLoginReturn(page, "/mobile/publish");
   await loginDemoViaForm(page, "A", { goto: false });
-  await expect(page).toHaveURL(/\/mobile\?view=publish$/);
+  await expect(page).toHaveURL(/\/mobile\/publish$/);
   await expect(page.getByRole("heading", { name: "跟小栖说一声", exact: true })).toBeVisible();
-  await page.goto("/mobile?view=profile");
+  await page.goto("/mobile/me");
   await expect(page.getByRole("heading", { name: "演示用户 A", exact: true })).toBeVisible();
   const history = page.getByRole("button", { name: /历史会话|历史记录/ });
   await expect(history).toBeEnabled();
   await page.context().clearCookies();
   await history.click();
-  await expectLoginReturn(page, "/mobile?view=profile");
+  await expectLoginReturn(page, "/mobile/me");
 });

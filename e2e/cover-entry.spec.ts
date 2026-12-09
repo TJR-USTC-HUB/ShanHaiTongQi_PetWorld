@@ -10,12 +10,12 @@ test("未登录访客先看封面，上滑进入登录，登录后回到手机�
   await expect(page).toHaveURL(/\/login\?next=%2Fmobile$/);
 
   await loginDemoViaForm(page, "A", { goto: false });
-  await expect(page).toHaveURL(/\/mobile$/);
+  await expect(page).toHaveURL(/\/mobile\/home$/);
   await expect(page.locator("#role-pill")).toHaveText("主人");
 
   // 已登录的人再打开根地址，不再看封面，直接进手机端。
   await page.goto("/");
-  await expect(page).toHaveURL(/\/mobile$/);
+  await expect(page).toHaveURL(/\/mobile\/home$/);
 });
 
 /** 手机上用手指上滑：触摸默认会被浏览器当成页面滚动（pointercancel），封面必须自己接管手势。 */

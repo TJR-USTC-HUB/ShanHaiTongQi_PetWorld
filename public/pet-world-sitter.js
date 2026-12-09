@@ -541,10 +541,12 @@
     if (evidence.some(role => !(task.evidences || []).some(item => item.evidenceRole === role))) { state.error = '请按协议提交必需的照片证据。'; rerender(); return; }
     await cardAction(taskId, async () => { await jsonPost(`/api/tasks/${encodeURIComponent(taskId)}/submission`, { ...(amount ? { amountG: Number(amount) } : {}), ...(Object.keys(answers).length ? { answers } : {}), ...(observation ? { observation } : {}), idempotencyKey: key() }); }, '任务记录已提交，核验结果以服务端为准');
   }
-  /** 撤销已上传的照片（拍错、传错）：服务端删除这张证据，任务回到待提交，可以重新拍摄上传。 */
+  /** 撤销已上传的照片（拍错、传错）：服务端保留证据并标记撤回，任务回到待提交，可以重新拍摄上传。 */
   async function withdrawEvidence(evidenceId, taskId) {
-    if (typeof window.confirm === 'function' && !window.confirm('撤销这张照片？撤销后任务回到“待提交”，需要重新拍摄上传。')) return;
-    await cardAction(taskId, async () => { await request(`/api/evidences/${encodeURIComponent(evidenceId)}`, { method: 'DELETE' }); }, '照片已撤销，可以重新拍摄上传', '正在撤销…');
+    const reason = window.prompt('填写撤回原因。原件和历史记录会保留，撤回后请重新上传。', '拍错或传错照片');
+    if (reason === null) return;
+    if (!reason.trim() || reason.trim().length > 500) { state.error = '请填写 1～500 字的撤回原因'; rerender(); return; }
+    await cardAction(taskId, async () => { await request(`/api/evidences/${encodeURIComponent(evidenceId)}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ reason: reason.trim() }) }); }, '照片已撤销，可以重新拍摄上传', '正在撤销…');
   }
   async function recheck(issueId, taskId) { await cardAction(taskId, async () => { await request(`/api/issues/${encodeURIComponent(issueId)}/recheck`, { method: 'POST' }); }, '已请求重新核验', '正在重新核验…'); }
   async function showReport() {

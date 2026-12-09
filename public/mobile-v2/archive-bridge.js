@@ -4,6 +4,8 @@
   const owner = window.petWorldOwner; if (!owner) return;
   const cache = new Map();
   let seeding = false;
+  let memorialOpen = false;
+  let memorialSelection = '';
 
   const pet = () => owner.pets.find((p) => p.id === owner.selectedPetId) || owner.pets[0];
   const h = (v) => escapeHtml(String(v ?? ''));
@@ -68,6 +70,8 @@
     url.searchParams.delete('reopen');
     if (section !== 'service' && section !== 'sitter') {
       url.searchParams.delete('orderId');
+      url.searchParams.delete('tab');
+      if (section !== 'archive') url.searchParams.delete('petId');
     }
     const target = `${url.pathname}${url.search}`;
     if (`${location.pathname}${location.search}` !== target) {
@@ -102,6 +106,54 @@
   function segTabs(current) {
     return `<div class="archive-seg-tabs" role="tablist" aria-label="档案视图切换"><a href="${href()}" role="tab" aria-selected="false" class="archive-seg-tab"><svg class="v2-ico v2-ico-sm" viewBox="0 0 24 24"><path d="M4.5 9.5h15v4a7.5 7.5 0 01-15 0v-4z"/><path d="M8 9.5L9.2 6l2 2.2h1.6L14.8 6 16 9.5"/></svg><span>口袋陪伴</span></a><button type="button" role="tab" aria-selected="true" class="archive-seg-tab active"><svg class="v2-ico v2-ico-sm" viewBox="0 0 24 24"><path d="M6 4h11a2 2 0 012 2v14H6a2 2 0 01-2-2V6a2 2 0 012-2z"/><path d="M8 9h7M8 13h5"/></svg><span>档案与记录</span></button></div>`;
   }
+
+  function renderMemorialPicker() {
+    if (!memorialOpen) return;
+    const choices = owner.pets.map((item) => {
+      const initialized = cache.get(item.id);
+      const enabled = initialized?.twin?.mode === 'KEEPSAKE';
+      return `<label class="v5-memorial-choice"><input type="radio" name="memorial-pet" value="${h(item.id)}" ${memorialSelection === item.id ? 'checked' : ''}><span><strong>${h(item.name)}</strong><small>${h(item.species || '宠物')} · ${enabled ? '已开启纪念空间' : '选择后再次确认，暂不更改档案'}</small></span></label>`;
+    }).join('');
+    window.setV3Modal?.(`<div class="v3-modal-backdrop" data-memorial-backdrop><section class="v3-modal-card v5-memorial-dialog" role="dialog" aria-modal="true" aria-labelledby="memorial-title" aria-describedby="memorial-help"><div class="v2-modal-head"><h2 id="memorial-title" class="v2-modal-title">为谁点亮星海？</h2><button type="button" class="v2-modal-close" data-memorial-close>关闭</button></div><p id="memorial-help" class="v5-memorial-help">星海时光馆用于纪念已离世的宠物。请先选对宠物，下一步核对后才会开启；这里不会更改档案或订单。</p>${choices ? `<fieldset class="v5-memorial-options"><legend class="sr-only">选择要纪念的宠物</legend>${choices}</fieldset><button type="button" class="v2-btn-solid v5-memorial-continue" data-memorial-continue ${memorialSelection ? '' : 'disabled'}>继续确认</button>` : '<p class="v5-memorial-help">还没有宠物档案，请先到「档案」建立真实资料。</p><button type="button" class="v2-btn-outline" data-memorial-create>去建档</button>'}</section></div>`);
+  }
+  window.ownerOpenMemorialPicker = () => {
+    memorialOpen = true;
+    memorialSelection = '';
+    renderMemorialPicker();
+    requestAnimationFrame(() => document.querySelector('[data-memorial-close]')?.focus());
+  };
+  const closeMemorial = () => {
+    memorialOpen = false;
+    memorialSelection = '';
+    window.setV3Modal?.('');
+    document.querySelector('[data-testid="me-keepsake-entry"]')?.focus();
+  };
+  document.addEventListener('change', (event) => {
+    const input = event.target;
+    if (!memorialOpen || !(input instanceof HTMLInputElement) || input.name !== 'memorial-pet') return;
+    if (!owner.pets.some((item) => item.id === input.value)) return;
+    memorialSelection = input.value;
+    const submit = document.querySelector('[data-memorial-continue]');
+    if (submit) submit.disabled = false;
+  });
+  document.addEventListener('click', (event) => {
+    if (!memorialOpen || !(event.target instanceof Element)) return;
+    const target = event.target;
+    if (target.closest('[data-memorial-close]') || target.matches('[data-memorial-backdrop]')) closeMemorial();
+    else if (target.closest('[data-memorial-create]')) { closeMemorial(); navigateTo('archive'); }
+    else if (target.closest('[data-memorial-continue]') && owner.pets.some((item) => item.id === memorialSelection)) {
+      location.assign(`/mobile/pocket/keepsake?petId=${encodeURIComponent(memorialSelection)}`);
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (!memorialOpen) return;
+    if (event.key === 'Escape') { event.preventDefault(); closeMemorial(); return; }
+    if (event.key !== 'Tab') return;
+    const focusable = Array.from(document.querySelectorAll('.v5-memorial-dialog button:not(:disabled),.v5-memorial-dialog input'));
+    const first = focusable[0], last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
+  });
 
   function onboardingCard() {
     const name = owner.user?.displayName || '朋友';
@@ -146,21 +198,18 @@
     if (!current || owner.loading) return rawHtml;
     load(current);
     const info = cache.get(current.id);
+    window.__petPocketCache = info || null;
     const html = `${segTabs(current)}${rawHtml}`;
     const cards = (info?.orders || []).map((order) => {
       const card = info.postcards.find((p) => p.orderId === order.id);
       const url = card ? href(`/postcards/${encodeURIComponent(card.id)}`) : href('', `&orderId=${encodeURIComponent(order.id)}`);
       return `<a href="${url}"><span>${new Date(order.updatedAt).toLocaleDateString('zh-CN')} · 已完成照护</span><span>${card ? '看明信片 ›' : '制作明信片 ›'}</span></a>`;
     }).join('');
-    return `${html}${cards ? `<section class="pocket-history-links"><h3>照护明信片</h3>${cards}</section>` : ''}<details class="pocket-archive-manage"><summary>档案管理（导出 / 星海时光馆）</summary><a href="/api/pets/${encodeURIComponent(current.id)}/pocket/export" download>导出照护档案与服务记录</a><a href="${href('', info?.twin?.keepsakeEnabledAt ? '&reopen=1' : '&confirm=1')}">${info?.twin?.keepsakeEnabledAt ? '回到星海时光馆 ›' : `如果${h(current.name)}去了喵星 / 汪星…`}</a></details>`;
+    return `${html}${cards ? `<section class="pocket-history-links"><h3>照护明信片</h3>${cards}</section>` : ''}`;
   };
 
   const origNavigate = navigateTo;
   navigateTo = function (page) {
-    if (page === 'archive' && appState.role === 'owner' && pet()) {
-      location.assign(href());
-      return;
-    }
     origNavigate(page);
     syncUrl(false);
   };
@@ -189,22 +238,15 @@
         }
       }
     } else {
-      sub.textContent = `${current.name} · 点击进入口袋陪伴`;
+      sub.textContent = `${current.name} · 查看档案与照护记录`;
     }
   }
 
   const previous = renderCurrentPage;
   renderCurrentPage = function () {
     previous();
-    if (appState.currentPage === 'profile') {
-      const container = document.querySelector('#main-content > div');
-      if (container && !container.querySelector('[data-zhihu-connection]')) {
-        container.insertAdjacentHTML(
-          'beforeend',
-          '<a href="/integrations/zhihu" class="pocket-entry" data-zhihu-connection><span aria-hidden="true">知</span><span><strong>连接知乎资料</strong><small>按需查看自己的创作、关注与收藏</small></span><span aria-hidden="true">↗</span></a>',
-        );
-      }
-    }
+    if (memorialOpen && appState.role === 'owner' && appState.currentPage === 'profile') renderMemorialPicker();
+    else if (memorialOpen) closeMemorial();
     if (appState.role !== 'owner' || appState.currentPage !== 'home') return;
     const container = document.querySelector('#main-content > div');
     if (!container) return;
@@ -222,6 +264,8 @@
 
   window.addEventListener('popstate', () => {
     applyRouteFromPath();
+    const requestedPet = new URLSearchParams(location.search).get('petId');
+    if (location.pathname === '/mobile/archive' && owner.pets.some((item) => item.id === requestedPet)) owner.selectedPetId = requestedPet;
     if (typeof applyRoleChrome === 'function') applyRoleChrome();
     if (typeof updateTabHighlight === 'function') updateTabHighlight();
     renderCurrentPage();

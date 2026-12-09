@@ -29,6 +29,8 @@
     }
   },
   "include": [
+    ".next-e2e-prod/types/**/*.ts",
+    ".next-e2e/types/**/*.ts",
     ".next/types/**/*.ts",
     "e2e/**/*.ts",
     "next-env.d.ts",

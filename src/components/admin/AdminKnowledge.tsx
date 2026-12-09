@@ -1,6 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useAdminCollection } from "./useAdminCollection";
+import { AdminPager, useAdminPage } from "./AdminPager";
+
+import { useState } from "react";
 import { adminRequest, displayDate, writeRequest } from "@/components/admin/client";
 
 type Source = { tier: "VET" | "REFERENCE"; title: string; url?: string; section?: string; accessed: string };
@@ -58,24 +61,22 @@ function CardEditor({ initial, isNew, busy, onSubmit, onCancel }: { initial?: Ca
 }
 
 function CardsTab() {
-  const [rows, setRows] = useState<CardRow[]>([]);
   const [status, setStatus] = useState("");
   const [library, setLibrary] = useState("");
   const [q, setQ] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try { setRows((await adminRequest<{ cards: CardRow[] }>(`/api/admin/knowledge/cards?${new URLSearchParams({ ...(library ? { library } : {}), ...(status ? { status } : {}), ...(q ? { q } : {}) })}`)).cards); setError(""); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "卡片加载失败"); }
-  }, [status, q, library]);
-  useEffect(() => { void load(); }, [load]);
+  const { rows, error: listError, loading, refresh: load } = useAdminCollection<CardRow>(`/api/admin/knowledge/cards?${new URLSearchParams({ ...(library ? { library } : {}), ...(status ? { status } : {}), ...(q ? { q } : {}) })}`, "cards");
   async function act(url: string, body: unknown) {
     setBusy(true); setError("");
-    try { await adminRequest(url, writeRequest(body)); setEditing(null); await load(); }
+    try { await adminRequest(url, writeRequest(body)); setEditing(null); load(); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "操作失败"); }
     finally { setBusy(false); }
   }
+  const [ascending, setAscending] = useState(false);
+  const { page, setPage, items, pageSize, setPageSize } = useAdminPage(rows, JSON.stringify([status, library, q, ascending]),
+    (a, b) => (ascending ? -1 : 1) * b.updatedAt.localeCompare(a.updatedAt));
   return <section className="admin-panel" data-testid="knowledge-cards">
     <div className="admin-toolbar">
       <select value={library} onChange={(event) => setLibrary(event.target.value)} aria-label="按知识库筛选"><option value="">全部知识库</option><option value="A">饮食禁忌与毒物</option><option value="C">症状观察与就医信号</option></select>
@@ -83,87 +84,105 @@ function CardsTab() {
       <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="搜索对象、检索词或原因" aria-label="搜索卡片" />
       <button className="admin-button" type="button" onClick={() => setEditing("__new__")}>新写卡片</button>
     </div>
-    {error && <p className="admin-alert error" role="alert">{error}</p>}
+    <div className="admin-toolbar">
+      <button className="admin-button" type="button" onClick={() => setAscending(!ascending)}>更新时间{ascending ? " ↑ 升序" : " ↓ 降序"}</button>
+      <button className="admin-button" type="button" onClick={() => { setStatus(""); setLibrary(""); setQ(""); load(); }}>重置筛选</button>
+      <button className="admin-button" type="button" onClick={load}>刷新</button>
+    </div>
+    {(error || listError) && <p className="admin-alert error" role="alert">{error || listError}</p>}
     {editing === "__new__" && <CardEditor isNew busy={busy} onCancel={() => setEditing(null)} onSubmit={(card, note) => void act("/api/admin/knowledge/cards", { card, note })} />}
-    <p className="admin-muted">共 {rows.length} 张。“待审核”的种子卡片已经在用（与原来的规则一致），但回复里不显示依据；兽医审核通过后才显示“依据：…（兽医审核）”。通过前至少要有一个出处。</p>
-    <div className="admin-list">{rows.map(({ card, origin, updatedAt }) => <article className="admin-list-item" key={card.id}>
-      <div className="admin-panel-heading"><div><p className="admin-eyebrow">{card.id} · v{card.version} · {ORIGIN[origin]} · 更新于 {displayDate(updatedAt)}</p><h3>{card.library === "C" ? "症状 · " : ""}{card.item} <span className="admin-badge">{LEVELS[card.level]}</span> <span className="admin-badge">{STATUS[card.status]}</span></h3></div></div>
+    <p className="admin-muted">接口返回 {rows.length} 张。“待审核”的种子卡片已经在用（与原来的规则一致），但回复里不显示依据；兽医审核通过后才显示“依据：…（兽医审核）”。通过前至少要有一个出处。</p>
+    <div className="admin-knowledge-grid">{items.map(({ card, origin, updatedAt }) => <article className={`admin-knowledge-card risk-${card.level}`} key={card.id}>
+      <div className="admin-panel-heading"><div><p className="admin-eyebrow">{card.id} · v{card.version} · {ORIGIN[origin]} · 更新于 {displayDate(updatedAt)}</p><h3>{card.library === "C" ? "症状 · " : ""}{card.item} <span className={`admin-badge ${card.level === "danger" || card.level === "emergency" ? "danger" : card.level === "routine" ? "trust" : "attention"}`}>{LEVELS[card.level]}</span> <span className={`admin-badge${card.status === "reviewed" ? " trust" : ""}`}>{STATUS[card.status]}</span></h3></div></div>
       <p>{card.reason}</p>
       {card.observe?.length ? <p className="admin-muted">上门观察：{card.observe.join("；")}</p> : null}
       {card.redFlags?.length ? <p className="admin-muted">立即就医信号：{card.redFlags.join("；")}</p> : null}
-      <p className="admin-muted">适用：{card.species.map((kind) => KINDS[kind] ?? kind).join("、")}；检索词：{card.entities.join("、")}{card.poison ? "；毒物（会追问是不是兽医开的药）" : ""}</p>
+      <div className="admin-knowledge-species">{card.species.map((kind) => <span className="admin-badge trust" key={kind}>{KINDS[kind] ?? kind}</span>)}</div>
+      <p className="admin-muted">检索词：{card.entities.join("、")}{card.poison ? "；毒物（会追问是不是兽医开的药）" : ""}</p>
       <p className="admin-muted">出处：{card.sources.length ? card.sources.map((source, index) => <span key={index}>{index ? "；" : ""}{source.tier === "VET" ? "兽医意见 · " : ""}{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : source.title}</span>) : "暂无（需要补充后才能通过）"}{card.reviewer ? ` · 审核人 ${card.reviewer}（${card.reviewedAt}）` : ""}</p>
       {editing === card.id ? <CardEditor initial={card} busy={busy} onCancel={() => setEditing(null)} onSubmit={(next, note) => void act(`/api/admin/knowledge/cards/${card.id}`, { decision: "REVISE", card: next, note })} />
         : <div className="admin-actions">
-          {card.status !== "reviewed" && <button className="admin-button" type="button" disabled={busy || !card.sources.length} onClick={() => void act(`/api/admin/knowledge/cards/${card.id}`, { decision: "APPROVE" })}>照原样通过</button>}
+          {card.status !== "reviewed" && <button className="admin-button" type="button" disabled={busy || !card.sources.length} onClick={() => void act(`/api/admin/knowledge/cards/${card.id}`, { decision: "APPROVE" })}>通过</button>}
           <button className="admin-button" type="button" disabled={busy} onClick={() => setEditing(card.id)}>改写</button>
           {card.status !== "retired" && <button className="admin-link-button" type="button" disabled={busy} onClick={() => void act(`/api/admin/knowledge/cards/${card.id}`, { decision: "RETIRE" })}>下线</button>}
         </div>}
     </article>)}</div>
+    <AdminPager total={rows.length} page={page} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={busy || loading} totalLabel="接口返回" />
   </section>;
 }
 
 function SignalsTab() {
-  const [rows, setRows] = useState<Signal[]>([]);
   const [status, setStatus] = useState("NEW");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const load = useCallback(async () => {
-    try { setRows((await adminRequest<{ signals: Signal[] }>(`/api/admin/knowledge/signals?status=${status}`)).signals); }
-    catch (reason) { setMessage(reason instanceof Error ? reason.message : "信号加载失败"); }
-  }, [status]);
-  useEffect(() => { void load(); }, [load]);
+  const { rows, error: listError, loading, refresh: load } = useAdminCollection<Signal>(`/api/admin/knowledge/signals?status=${status}`, "signals");
   async function act(id: string, action: "DRAFT" | "DISMISS") {
     setBusy(true); setMessage("");
-    try { const result = await adminRequest<{ card?: Card; mode?: string }>(`/api/admin/knowledge/signals/${id}`, writeRequest({ action })); setMessage(result.card ? `已起草卡片 ${result.card.id}（${result.mode === "real" ? "模型起草" : "模板起草"}），请到“知识卡片”里审核` : "已忽略"); await load(); }
+    try { const result = await adminRequest<{ card?: Card; mode?: string }>(`/api/admin/knowledge/signals/${id}`, writeRequest({ action })); setMessage(result.card ? `已起草卡片 ${result.card.id}（${result.mode === "real" ? "模型起草" : "模板起草"}），请到“知识卡片”里审核` : "已忽略"); load(); }
     catch (reason) { setMessage(reason instanceof Error ? reason.message : "操作失败"); }
     finally { setBusy(false); }
   }
+  const [ascending, setAscending] = useState(false);
+  const { page, setPage, items, pageSize, setPageSize } = useAdminPage(rows, JSON.stringify([status, ascending]),
+    (a, b) => (ascending ? -1 : 1) * (b.hits - a.hits || b.updatedAt.localeCompare(a.updatedAt)));
   return <section className="admin-panel" data-testid="knowledge-signals">
     <div className="admin-toolbar"><select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="按状态筛选"><option value="NEW">待处理</option><option value="DRAFTED">已起草</option><option value="DISMISSED">已忽略</option></select></div>
-    <p className="admin-muted">信号来自：主人点“不通过”时写的理由、模型报出但知识库里没有的风险、模型漏掉而由卡片补上的危险提醒、评测失败的题目。出现次数多的排在前面。起草出的卡片是草稿，兽医审核通过才生效。</p>
+    <div className="admin-toolbar">
+      <button className="admin-button" type="button" onClick={() => setAscending(!ascending)}>出现次数{ascending ? " ↑ 升序" : " ↓ 降序"}</button>
+      <button className="admin-button" type="button" onClick={() => { setStatus("NEW"); load(); }}>重置筛选</button>
+      <button className="admin-button" type="button" onClick={load}>刷新</button>
+    </div>
+    <p className="admin-muted">信号来自：主人点“不通过”时写的理由、模型报出但知识库里没有的风险、模型漏掉而由卡片补上的危险提醒、评测失败的题目。起草出的卡片是草稿，兽医审核通过才生效。</p>
+    {listError && <p className="admin-alert error" role="alert">{listError}</p>}
     {message && <p className="admin-alert" role="status">{message}</p>}
     {!rows.length && <p className="admin-empty">暂无信号</p>}
-    <div className="admin-list">{rows.map((signal) => <article className="admin-list-item" key={signal.id}>
-      <p className="admin-eyebrow">{SIGNALS[signal.type] ?? signal.type} · 出现 {signal.hits} 次 · {displayDate(signal.updatedAt)}{signal.cardId ? ` · 卡片 ${signal.cardId}` : ""}</p>
-      <p>{signal.text}</p>
+    <div className="admin-knowledge-grid">{items.map((signal) => <article className={`admin-knowledge-card ${signal.type === "MODEL_MISSED_DANGER" ? "risk-danger" : signal.status === "NEW" ? "risk-caution" : "risk-reviewed"}`} key={signal.id}>
+      <p className="admin-eyebrow">{signal.id} · {SIGNALS[signal.type] ?? signal.type} · 出现 {signal.hits} 次 · {displayDate(signal.updatedAt)}{signal.cardId ? ` · 卡片 ${signal.cardId}` : ""}</p>
+      <h3>{SIGNALS[signal.type] ?? signal.type}</h3><span className="admin-badge">{signal.status === "NEW" ? "待处理" : signal.status === "DRAFTED" ? "已起草" : "已忽略"}</span><p>{signal.text}</p>
       {signal.status === "NEW" && <div className="admin-actions">{signal.type !== "MODEL_MISSED_DANGER" && <button className="admin-button" type="button" disabled={busy} onClick={() => void act(signal.id, "DRAFT")}>起草卡片</button>}<button className="admin-link-button" type="button" disabled={busy} onClick={() => void act(signal.id, "DISMISS")}>忽略</button></div>}
     </article>)}</div>
+    <AdminPager total={rows.length} page={page} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={busy || loading} totalLabel="接口返回" />
   </section>;
 }
 
 function AnswersTab() {
-  const [rows, setRows] = useState<Answer[]>([]);
+  const [editing, setEditing] = useState<string | null>(null);
   const [status, setStatus] = useState("PENDING");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const load = useCallback(async () => {
-    try { setRows((await adminRequest<{ answers: Answer[] }>(`/api/admin/knowledge/answers?status=${status}`)).answers); setError(""); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "回答加载失败"); }
-  }, [status]);
-  useEffect(() => { void load(); }, [load]);
+  const { rows, error: listError, loading, refresh: load } = useAdminCollection<Answer>(`/api/admin/knowledge/answers?status=${status}`, "answers");
   async function act(id: string, decision: "APPROVE" | "CORRECT" | "DISCARD") {
     setBusy(true); setError("");
-    try { await adminRequest(`/api/admin/knowledge/answers/${id}`, writeRequest({ decision, ...(decision === "CORRECT" ? { correctedText: drafts[id] ?? "" } : {}) })); await load(); }
+    try { await adminRequest(`/api/admin/knowledge/answers/${id}`, writeRequest({ decision, ...(decision === "CORRECT" ? { correctedText: drafts[id] ?? "" } : {}) })); setEditing(null); load(); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "操作失败"); }
     finally { setBusy(false); }
   }
+  const [ascending, setAscending] = useState(false);
+  const { page, setPage, items, pageSize, setPageSize } = useAdminPage(rows, JSON.stringify([status, ascending]),
+    (a, b) => (ascending ? -1 : 1) * b.createdAt.localeCompare(a.createdAt));
   return <section className="admin-panel" data-testid="knowledge-answers">
     <div className="admin-toolbar"><select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="按状态筛选"><option value="PENDING">待审核</option><option value="APPROVED">已通过</option><option value="CORRECTED">已改写</option><option value="DISCARDED">已丢弃</option></select></div>
+    <div className="admin-toolbar">
+      <button className="admin-button" type="button" onClick={() => setAscending(!ascending)}>创建时间{ascending ? " ↑ 升序" : " ↓ 降序"}</button>
+      <button className="admin-button" type="button" onClick={() => { setStatus("PENDING"); load(); }}>重置筛选</button>
+      <button className="admin-button" type="button" onClick={load}>刷新</button>
+    </div>
     <p className="admin-muted">这里是模型实际给主人的安全提醒和观察规划。通过的回答进入训练集（SFT）；改写的回答进入训练集，原回答和改写版还组成一组偏好数据（DPO）。改写同样不能写剂量、诊断或用药建议。</p>
-    {error && <p className="admin-alert error" role="alert">{error}</p>}
+    {(error || listError) && <p className="admin-alert error" role="alert">{error || listError}</p>}
     {!rows.length && <p className="admin-empty">暂无回答</p>}
-    <div className="admin-list">{rows.map((answer) => <article className="admin-list-item" key={answer.id}>
-      <p className="admin-eyebrow">{answer.feature === "health_plan" ? "观察规划" : "安全提醒"} · {displayDate(answer.createdAt)}{answer.cardIds.length ? ` · 参考卡片 ${answer.cardIds.join("、")}` : " · 没有参考卡片"}</p>
+    <div className="admin-knowledge-grid">{items.map((answer) => <article className={`admin-knowledge-card ${answer.status === "PENDING" ? "risk-caution" : "risk-reviewed"}`} key={answer.id}>
+      <p className="admin-eyebrow">{answer.id} · {answer.feature === "health_plan" ? "观察规划" : "安全提醒"} · {displayDate(answer.createdAt)}{answer.cardIds.length ? ` · 参考卡片 ${answer.cardIds.join("、")}` : " · 没有参考卡片"}</p>
+      <h3>{answer.feature === "health_plan" ? "观察规划" : "安全提醒"}</h3><span className="admin-badge">{{ PENDING: "待审核", APPROVED: "已通过", CORRECTED: "已改写", DISCARDED: "已丢弃" }[answer.status] ?? answer.status}</span><div className="admin-knowledge-species">{answer.input.species?.map((kind) => <span className="admin-badge trust" key={kind}>{KINDS[kind] ?? kind}</span>)}</div>
       <p><b>主人：</b>{answer.input.message}{answer.input.species?.length ? `（${answer.input.species.join("、")}）` : ""}</p>
       <p style={{ whiteSpace: "pre-wrap" }}><b>模型：</b>{answer.output}</p>
       {answer.correctedText && <p style={{ whiteSpace: "pre-wrap" }}><b>兽医改写：</b>{answer.correctedText}</p>}
       {answer.status === "PENDING" && <>
-        <textarea className="admin-textarea" aria-label="改写内容" placeholder="需要改写时，在这里写兽医认可的回答" value={drafts[answer.id] ?? ""} onChange={(event) => setDrafts({ ...drafts, [answer.id]: event.target.value })} />
-        <div className="admin-actions"><button className="admin-button" type="button" disabled={busy} onClick={() => void act(answer.id, "APPROVE")}>通过</button><button className="admin-button" type="button" disabled={busy || (drafts[answer.id] ?? "").trim().length < 4} onClick={() => void act(answer.id, "CORRECT")}>按改写保存</button><button className="admin-link-button" type="button" disabled={busy} onClick={() => void act(answer.id, "DISCARD")}>丢弃</button></div>
+        {editing === answer.id && <label className="admin-field">改写回答<textarea className="admin-textarea" aria-label="改写内容" placeholder="在这里写兽医认可的回答" value={drafts[answer.id] ?? ""} onChange={(event) => setDrafts({ ...drafts, [answer.id]: event.target.value })} /></label>}
+        <div className="admin-actions"><button className="admin-button" type="button" disabled={busy} onClick={() => void act(answer.id, "APPROVE")}>通过</button>{editing === answer.id ? <><button className="admin-button" type="button" disabled={busy || (drafts[answer.id] ?? "").trim().length < 4} onClick={() => void act(answer.id, "CORRECT")}>按改写保存</button><button className="admin-link-button" type="button" disabled={busy} onClick={() => setEditing(null)}>取消</button></> : <button className="admin-button" type="button" disabled={busy} onClick={() => setEditing(answer.id)}>改写</button>}<button className="admin-link-button" type="button" disabled={busy} onClick={() => void act(answer.id, "DISCARD")}>下线</button></div>
       </>}
     </article>)}</div>
+    <AdminPager total={rows.length} page={page} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={busy || loading} totalLabel="接口返回" />
   </section>;
 }
 

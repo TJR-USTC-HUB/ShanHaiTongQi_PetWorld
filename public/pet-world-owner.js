@@ -132,7 +132,7 @@
     let page = 1;
     let pageCount = 1;
     do {
-      const result = await api(`/api/orders?page=${page}&pageSize=50`);
+      const result = await api(`/api/orders?page=${page}&pageSize=50${owner.showHiddenOrders ? "&hidden=true" : ""}`);
       orders.push(...(result.orders || []));
       pageCount = Number.isInteger(result.pagination?.pageCount) ? result.pagination.pageCount : 1;
       page += 1;
@@ -160,14 +160,18 @@
     syncConsent(owner.order);
     owner.selectedOrderId = orderId;
     const index = owner.orders.findIndex((order) => order.id === orderId);
-    if (index < 0) owner.orders.unshift(data.order); else owner.orders[index] = data.order;
+    if (index >= 0) owner.orders[index] = data.order;
     const optional = await Promise.allSettled([
       api(`/api/orders/${pathId(orderId)}/candidates`),
       api(`/api/orders/${pathId(orderId)}/reports/details`),
+      api(`/api/orders/${pathId(orderId)}/progress`),
+      api(`/api/orders/${pathId(orderId)}/actions`),
     ]);
     if (seq !== orderLoadSeq) return;
     owner.candidates = optional[0].status === "fulfilled" ? optional[0].value.candidates || [] : [];
     owner.reportDetails = optional[1].status === "fulfilled" ? optional[1].value.details : null;
+    owner.track = optional[2].status === "fulfilled" ? optional[2].value.progress : null;
+    owner.orderActions = optional[3].status === "fulfilled" ? optional[3].value : null;
   }
   /** silent：已经读过一次数据后的刷新（点按钮之后）不再换成“加载中”页面，数据到了原地更新，滚动位置和已填内容保留。 */
   async function reload(silent = false) {
@@ -197,18 +201,36 @@
       owner.orders = orders.status === "fulfilled" ? orders.value.orders || [] : [];
       if (orders.status === "rejected" && !/\(405\)/.test(String(orders.reason))) owner.error = `订单列表暂时无法加载：${orders.reason instanceof Error ? orders.reason.message : "请求失败"}`;
       const orderFromUrl = new URL(location.href).searchParams.get("orderId");
-      const orderId = orderFromUrl || owner.selectedOrderId || owner.conversation?.orderId || owner.orders[0]?.id;
+      const freshPublish = appState.currentPage === "publish" && owner.pinnedConversationId && !owner.conversation?.orderId;
+      const orderId = orderFromUrl || (freshPublish ? null : owner.selectedOrderId || owner.orders[0]?.id);
       if (orderId) await loadOrder(orderId);
       else { owner.order = null; owner.candidates = []; owner.reportDetails = null; }
-      if (orderFromUrl && appState.role === "owner") appState.currentPage = new URL(location.href).searchParams.get("view") === "report" ? "report" : "progress";
+      if (orderFromUrl && appState.role === "owner") {
+        const requested = new URL(location.href).searchParams.get("view");
+        appState.currentPage = ["report", "agreement"].includes(requested) ? requested : "progress";
+      }
     } catch (cause) { owner.error = cause instanceof Error ? cause.message : "手账暂时打不开"; }
     finally { owner.loading = false; applyRoleChrome(); updateTabHighlight(); renderCurrentPage(); }
   }
   window.ownerReload = () => { void reload(); };
-  // Read-only background refresh for companion feedback; never discard local form edits.
+  function orderFingerprint(order) {
+    if (!order) return "";
+    const tasks = extractOrderTasks(order).map((t) => `${t.id}:${t.status}:${t.fulfillmentState}:${(t.evidences || []).length}:${(t.issues || []).length}`).join(",");
+    const reports = Array.isArray(order.reportsV13) ? order.reportsV13.map((r) => `${r.id}:${r.status}`).join(",") : "";
+    return `${order.id}|${order.status}|${order.updatedAt || ""}|${order.billing?.status || ""}|${tasks}|${reports}`;
+  }
+  function isUserEditingLocally() {
+    const active = document.activeElement;
+    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA" || active.tagName === "SELECT")) return true;
+    const modalRoot = document.getElementById("v3-modal-root");
+    if (modalRoot && modalRoot.innerHTML.trim()) return true;
+    return false;
+  }
+  // Read-only background refresh for companion feedback; never cause 17s flicker when data is unchanged.
   window.ownerRefreshCompanion = async () => {
     const id = owner.selectedOrderId;
     if (!id || owner.busy || owner.loading || appState.role !== "owner") return false;
+    const prevFp = orderFingerprint(owner.order);
     const seq = ++orderLoadSeq;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
@@ -221,13 +243,49 @@
     }
     finally { clearTimeout(timeout); }
     if (seq !== orderLoadSeq || owner.busy || owner.loading || appState.role !== "owner" || owner.selectedOrderId !== id) return false;
+    const nextFp = orderFingerprint(data.order);
+    const changed = nextFp !== prevFp || reportDetails !== owner.reportDetails;
     owner.order = data.order;
     owner.reportDetails = reportDetails;
     const index = owner.orders.findIndex(order => order.id === id);
     if (index >= 0) owner.orders[index] = data.order;
-    syncConsent(owner.order);
-    renderCurrentPage();
-    return true;
+    if (changed) {
+      syncConsent(owner.order);
+      if (!isUserEditingLocally() && (appState.currentPage === "progress" || appState.currentPage === "report" || appState.currentPage === "plan" || appState.currentPage === "orders")) {
+        renderCurrentPage();
+      }
+    }
+    return changed;
+  };
+  window.ownerStartNewChat = async () => {
+    let opened = false;
+    await act(async () => {
+      const created = await api("/api/conversations", { method: "POST", body: JSON.stringify({ fresh: true }) });
+      const cid = created?.conversation?.conversationId || created?.conversation?.id || created?.id || "";
+      if (!cid) throw new Error("新会话尚未创建，请重试");
+      const detail = await api(`/api/conversations/${pathId(cid)}`);
+      owner.pinnedConversationId = cid;
+      owner.viewSessionId = "";
+      owner.viewMessages = [];
+      owner.selectedOrderId = "";
+      owner.order = null;
+      owner.conversation = detail.conversation;
+      owner.messages = detail.messages || [];
+      owner.cards = cardsFromConversation(owner.conversation, owner.messages);
+      owner.quickReplies = detail.quickReplies || null;
+      owner.pendingMessage = null;
+      owner.progress = [];
+      owner.error = "";
+      owner.quoteAccepted = false;
+      owner.termsAccepted = false;
+      owner.draftModalId = "";
+      const input = document.getElementById("chat-input");
+      if (input) input.value = "";
+      history.replaceState({}, "", `/mobile/publish?conversationId=${encodeURIComponent(cid)}`);
+      appState.currentPage = "publish";
+      opened = true;
+    }, "已开启新对话，直接告诉小栖需求吧");
+    return opened;
   };
   /** 点按钮后的统一反馈：成功弹提示（说清做了什么），失败也弹提示（错误卡在页面顶部，滚在下面看不到）。 */
   const say = (text) => { if (typeof showToast === "function" && text) showToast(text); };
@@ -249,17 +307,18 @@
   };
 
   const LONGCAT_TAIL = `<svg class="longcat-tail" viewBox="0 0 28 38" fill="none" aria-hidden="true"><path d="M26 28 C14 30, 5 22, 7 10 C8 4, 14 4, 15 9" stroke="#8c6548" stroke-width="5.5" stroke-linecap="round"/><path d="M26 28 C14 30, 5 22, 7 10 C8 4, 14 4, 15 9" stroke="#fff4e0" stroke-width="2.6" stroke-linecap="round"/></svg>`;
-  const LONGCAT_DECOR = `<svg class="longcat-stripes" viewBox="0 0 36 8" fill="none" aria-hidden="true"><path d="M4 1v5M12 1v6M20 1v5" stroke="#e2a872" stroke-width="2.2" stroke-linecap="round"/></svg><svg class="longcat-head" viewBox="0 0 54 40" fill="none" aria-hidden="true"><path d="M12 16 L10 3 L23 11 Z" fill="#fff4e0" stroke="#8c6548" stroke-width="2.1" stroke-linejoin="round"/><path d="M36 14 L42 3 L44 17 Z" fill="#fff4e0" stroke="#8c6548" stroke-width="2.1" stroke-linejoin="round"/><path d="M8 34 C8 16, 15 11, 28 11 C40 11, 47 17, 46 26 C45 33, 39 36, 30 36" fill="#fff4e0" stroke="#8c6548" stroke-width="2.1" stroke-linecap="round"/><circle cx="24" cy="22" r="2" fill="#4a3a2e"/><circle cx="36" cy="22" r="2" fill="#4a3a2e"/><path d="M28 25.5 Q30 27.8 32 25.5" stroke="#8c6548" stroke-width="1.6" stroke-linecap="round"/><path d="M43 22 L51 21 M43 26 L51 27" stroke="#8c6548" stroke-width="1.3" stroke-linecap="round"/></svg><svg class="longcat-legs-l" viewBox="0 0 36 18" fill="none" aria-hidden="true"><path d="M10 1 C7 9, 3 13, 2 15 C6 16, 11 12, 14 2" fill="#fff4e0" stroke="#8c6548" stroke-width="2" stroke-linejoin="round"/><path d="M22 1 C22 10, 24 14, 27 16 C30 15, 29 10, 28 2" fill="#fff4e0" stroke="#8c6548" stroke-width="2" stroke-linejoin="round"/></svg><svg class="longcat-legs-r" viewBox="0 0 36 18" fill="none" aria-hidden="true"><path d="M10 1 C9 9, 7 13, 5 15 C9 16, 13 12, 15 2" fill="#fff4e0" stroke="#8c6548" stroke-width="2" stroke-linejoin="round"/><path d="M22 1 C24 9, 28 13, 31 15 C33 14, 31 9, 28 2" fill="#fff4e0" stroke="#8c6548" stroke-width="2" stroke-linejoin="round"/></svg>`;
+  const CHUBBY_PAWS = `<path d="M4 1 v8 a7 7 0 0 0 14 0 v-8" fill="#fff4e0" stroke="#8c6548" stroke-width="2" stroke-linecap="round"/><ellipse cx="11" cy="11.5" rx="3" ry="2" fill="#f3b0a2"/><circle cx="8" cy="8.5" r="1.1" fill="#f3b0a2"/><circle cx="11" cy="7.8" r="1.1" fill="#f3b0a2"/><circle cx="14" cy="8.5" r="1.1" fill="#f3b0a2"/><path d="M24 1 v8 a7 7 0 0 0 14 0 v-8" fill="#fff4e0" stroke="#8c6548" stroke-width="2" stroke-linecap="round"/><ellipse cx="31" cy="11.5" rx="3" ry="2" fill="#f3b0a2"/><circle cx="28" cy="8.5" r="1.1" fill="#f3b0a2"/><circle cx="31" cy="7.8" r="1.1" fill="#f3b0a2"/><circle cx="34" cy="8.5" r="1.1" fill="#f3b0a2"/>`;
+  const LONGCAT_DECOR = `<svg class="longcat-stripes" viewBox="0 0 36 8" fill="none" aria-hidden="true"><path d="M4 1v5M12 1v6M20 1v5" stroke="#e2a872" stroke-width="2.2" stroke-linecap="round"/></svg><svg class="longcat-head" viewBox="0 0 54 40" fill="none" aria-hidden="true"><path d="M12 16 L10 3 L23 11 Z" fill="#fff4e0" stroke="#8c6548" stroke-width="2.1" stroke-linejoin="round"/><path d="M36 14 L42 3 L44 17 Z" fill="#fff4e0" stroke="#8c6548" stroke-width="2.1" stroke-linejoin="round"/><path d="M8 34 C8 16, 15 11, 28 11 C40 11, 47 17, 46 26 C45 33, 39 36, 30 36" fill="#fff4e0" stroke="#8c6548" stroke-width="2.1" stroke-linecap="round"/><circle cx="24" cy="22" r="2" fill="#4a3a2e"/><circle cx="36" cy="22" r="2" fill="#4a3a2e"/><path d="M28 25.5 Q30 27.8 32 25.5" stroke="#8c6548" stroke-width="1.6" stroke-linecap="round"/><path d="M43 22 L51 21 M43 26 L51 27" stroke="#8c6548" stroke-width="1.3" stroke-linecap="round"/></svg><svg class="longcat-paws-l" viewBox="0 0 48 20" fill="none" aria-hidden="true">${CHUBBY_PAWS}</svg><svg class="longcat-paws-r" viewBox="0 0 48 20" fill="none" aria-hidden="true">${CHUBBY_PAWS}</svg>`;
   const PAW_SVG = `<svg class="paw-step-svg" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="9" r="2"/><circle cx="12" cy="7" r="2.1"/><circle cx="16.5" cy="9" r="2"/><path d="M7.5 15c0-2.2 2-3.8 4.5-3.8s4.5 1.6 4.5 3.8c0 1.7-1.2 2.7-2.6 2.7-1 0-1.9-.5-1.9-.5s-.9.5-1.9.5c-1.4 0-2.6-1-2.6-2.7z"/></svg>`;
 
   function renderUserBubbleHtml(text) {
-    return `<div class="chat-msg flex justify-end"><div class="max-w-[82%] bg-gradient-to-br from-[#F08965] to-[#E26C47] text-white rounded-2xl rounded-br-[6px] px-3.5 py-2 shadow-sm"><p class="text-[13px] leading-relaxed">${h(text)}</p></div></div>`;
+    return `<div class="chat-msg flex justify-end"><div class="v3-user-bubble">${h(text)}</div></div>`;
   }
   function renderLongCatBubbleHtml(text) {
     return `<div class="chat-msg longcat-row">${LONGCAT_TAIL}<div class="longcat-body">${LONGCAT_DECOR}<p class="text-[13px] leading-relaxed relative z-[2]">${h(text)}</p></div></div>`;
   }
   function renderLongCatLoadingHtml() {
-    return `<div class="chat-msg longcat-row" data-longcat-loading="true" role="status" aria-label="小栖回复中">${LONGCAT_TAIL}<div class="longcat-body" style="padding:10px 15px">${LONGCAT_DECOR}<div class="paw-progress-inner">${PAW_SVG.repeat(7)}</div></div></div>`;
+    return `<div class="chat-msg v3-standalone-paws" data-longcat-loading="true" role="status" aria-label="小栖回复中">${PAW_SVG.repeat(6)}</div>`;
   }
 
   renderChatMessages = function () {
@@ -344,6 +403,12 @@
     return renderLongCatLoadingHtml();
   }
 
+  function syncFloatingAddressPill(addressDone) {
+    const slot = document.getElementById("chat-floating-addr-slot");
+    if (!slot) return;
+    slot.innerHTML = addressDone ? "" : addressSelector();
+  }
+
   function syncPublishSectionsAsync() {
     const thread = document.getElementById("chat-thread");
     const aux = document.getElementById("chat-aux-region");
@@ -352,7 +417,9 @@
     const cards = owner.cards.map((card) => card.kind === "PET_PROFILE_CONFIRM" ? petDraftCard(card) : card.kind === "REQUEST_CONFIRM" ? requestDraftCard(card) : "").join("");
     const order = activeOrder();
     const addressDone = Boolean(order || owner.conversation?.context?.serviceAddressRef);
-    aux.innerHTML = `${quickReplyBlock()}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}${draftDetailModal()}${addressDetailModal()}`;
+    aux.innerHTML = `${quickReplyBlock()}${cards}${orderChatCards(order)}`;
+    syncFloatingAddressPill(addressDone);
+    if (typeof window.setV3Modal === "function") window.setV3Modal(draftDetailModal() || addressDetailModal());
     const errEl = document.getElementById("chat-error-slot");
     if (errEl) errEl.innerHTML = `${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-sm">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="pw-btn pw-btn-primary pw-btn-sm" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}`;
     scrollChatToBottom();
@@ -459,8 +526,8 @@
     const missingPet = (Array.isArray(card.data?.missingFields) ? card.data.missingFields : []).map((key) => PET_FIELD_LABELS[key] || key);
     const blocked = !fields.species;
     const details = Object.entries(fields).map(([key, value]) => `<p class="text-sm text-[#5A4638]"><strong>${h(PET_FIELD_LABELS[key] || key)}：</strong>${h(value)}</p>`).join("");
-    return `<div class="v2-modal-backdrop" onclick="if(event.target===this)ownerCloseDraftModal()">
-      <div class="v2-modal-sheet" role="dialog" aria-modal="true" aria-label="宠物档案草稿详情">
+    return `<div class="v3-modal-backdrop" onclick="if(event.target===this)ownerCloseDraftModal()">
+      <div class="v3-modal-card" role="dialog" aria-modal="true" aria-label="宠物档案草稿详情">
         <div class="v2-modal-head">
           <h3 class="v2-modal-title">宠物档案草稿</h3>
           <button type="button" class="v2-modal-close" onclick="ownerCloseDraftModal()">关闭</button>
@@ -500,14 +567,14 @@
     const selected = owner.conversation?.context?.serviceAddressRef;
     const picked = owner.addresses.find((a) => selected === `address:${a.id}`);
     const labelText = picked ? `${picked.label || "已选"} · ${picked.district || picked.city}` : "服务地址 · 未设置";
-    return `<div class="v2-mini-addr-dock"><button type="button" onclick="ownerOpenAddressModal()" class="v2-mini-addr-pill" data-testid="mini-address-pill"><svg class="v2-ico v2-ico-sm" style="color:#E8674A" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1112 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg><span>${h(labelText)}</span><span style="color:#C94F35;font-weight:700">${picked ? "更换 ›" : "设置 ›"}</span></button></div>`;
+    return `<button type="button" onclick="ownerOpenAddressModal()" class="v2-mini-addr-pill" data-testid="mini-address-pill"><svg class="v2-ico v2-ico-sm" style="color:#E8674A" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1112 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg><span>${h(labelText)}</span><span style="color:#C94F35;font-weight:700">${picked ? "更换 ›" : "设置 ›"}</span></button>`;
   }
   function addressDetailModal() {
     if (!owner.addressModalOpen && !owner.pendingLocation) return "";
     const selected = owner.conversation?.context?.serviceAddressRef;
     const options = owner.addresses.map((address) => `<option value="${h(address.id)}" ${selected === `address:${address.id}` ? "selected" : ""}>${h(address.label)} · ${address.country && address.country !== "中国" ? h(address.country) : ""}${h(address.city)}${address.district && address.district !== address.city ? h(address.district) : ""}${h(address.detail)}</option>`).join("");
-    return `<div class="v2-modal-backdrop" onclick="if(event.target===this)ownerCloseAddressModal()">
-      <div class="v2-modal-sheet" role="dialog" aria-modal="true" aria-label="本次服务地址">
+    return `<div class="v3-modal-backdrop" onclick="if(event.target===this)ownerCloseAddressModal()">
+      <div class="v3-modal-card" role="dialog" aria-modal="true" aria-label="本次服务地址">
         <div class="v2-modal-head">
           <h3 class="v2-modal-title">本次服务地址</h3>
           <button type="button" class="v2-modal-close" onclick="ownerCloseAddressModal()">关闭</button>
@@ -548,7 +615,11 @@
     const cards = owner.cards.map((card) => card.kind === "PET_PROFILE_CONFIRM" ? petDraftCard(card) : card.kind === "REQUEST_CONFIRM" ? requestDraftCard(card) : "").join("");
     const order = activeOrder();
     const addressDone = Boolean(order || owner.conversation?.context?.serviceAddressRef);
-    return `<div class="v2-publish-wrap space-y-3"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#7F6C5D]">对话生成草稿 · 异步刷新无闪屏</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FFFDF9]/90 border border-[#E6D7C6] text-[#4A3A2E] px-3 py-1 rounded-full">先返回</button></header><div id="chat-error-slot">${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-sm">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="pw-btn pw-btn-primary pw-btn-sm" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}</div><div id="chat-thread" class="space-y-3 pt-1 flex flex-col">${renderChatMessages()}${owner.busy ? renderLongCatLoadingHtml() : ""}</div><div id="chat-aux-region" class="space-y-2.5">${quickReplyBlock()}${cards}${addressDone ? "" : addressSelector()}${orderChatCards(order)}${draftDetailModal()}${addressDetailModal()}</div></div>`;
+    setTimeout(() => {
+      syncFloatingAddressPill(addressDone);
+      if (typeof window.setV3Modal === "function") window.setV3Modal(draftDetailModal() || addressDetailModal());
+    }, 0);
+    return `<div class="v2-publish-wrap space-y-3"><header class="flex items-center justify-between px-1"><div><h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1><p class="text-xs text-[#7F6C5D]">对话生成草稿 · 异步刷新无闪屏</p></div><button onclick="navigateTo('home')" class="text-xs bg-[#FFFDF9]/90 border border-[#E6D7C6] text-[#4A3A2E] px-3 py-1 rounded-full">先返回</button></header><div id="chat-error-slot">${errorCard()}${owner.pendingMessage ? `<div role="alert" class="scrap-card p-3 text-sm">上一条消息尚未送达。<button onclick="ownerRetryMessage()" class="pw-btn pw-btn-primary pw-btn-sm" ${owner.busy ? "disabled" : ""}>重试</button></div>` : ""}</div><div id="chat-thread" class="space-y-3 pt-1 flex flex-col">${renderChatMessages()}${owner.busy ? renderLongCatLoadingHtml() : ""}</div><div id="chat-aux-region" class="space-y-2.5">${quickReplyBlock()}${cards}${orderChatCards(order)}</div></div>`;
   };
   window.ownerConfirmPet = (draftId, revision) => { const conversationId = owner.conversation?.conversationId; if (!conversationId) return; owner.draftModalId = ""; void act(async () => { await post(`/api/conversations/${pathId(conversationId)}/confirm-pet`, { draftId, draftRevision: revision }); }, "宠物档案已保存"); };
   window.ownerChooseAddress = () => {
@@ -827,11 +898,35 @@
     else url.searchParams.delete("orderId");
     return `${url.pathname}${url.search}`;
   }
-  window.ownerOpenOrder = (id) => {
-    if (!owner.orders.some((order) => order.id === id)) return;
-    history.pushState({ orderId: id }, "", orderUrl(id));
+  window.ownerOpenOrder = (id, panel = "details") => {
+    owner.listReturn = { filter: owner.orderFilter || "ALL", scroll: document.getElementById("main-content")?.scrollTop || 0, windowScroll: scrollY };
+    const url = new URL(location.href);
+    url.searchParams.set("orderId", id);
+    url.searchParams.set("panel", panel);
+    url.searchParams.set("view", "progress");
+    history.pushState({ orderId: id }, "", `${url.pathname}${url.search}`);
+    owner.orderPanel = panel;
+    owner.detailTab = "overview";
     appState.currentPage = "progress";
     void act(async () => { await loadOrder(id); });
+  };
+  window.ownerBackToOrders = () => {
+    owner.orderFilter = owner.listReturn?.filter || owner.orderFilter || "ALL";
+    navigateTo("orders");
+    requestAnimationFrame(() => {
+      const main = document.getElementById("main-content");
+      if (main) main.scrollTop = owner.listReturn?.scroll || 0;
+      scrollTo({ top: owner.listReturn?.windowScroll || 0, behavior: "instant" });
+    });
+  };
+  window.ownerOrderPanel = (panel, tab = "overview") => {
+    owner.orderPanel = panel;
+    owner.detailTab = tab;
+    const url = new URL(location.href);
+    url.searchParams.set("panel", panel);
+    url.searchParams.set("section", tab);
+    history.replaceState(history.state, "", `${url.pathname}${url.search}`);
+    renderCurrentPage();
   };
   window.ownerSelectOrder = (id) => {
     // 只有在进度页、报告页里切换订单才把订单写进地址栏（刷新后停留在进度页）；
@@ -897,15 +992,197 @@
     const ok = track.verdict?.state === "EVIDENCE_SUPPORTED";
     return `<section class="scrap-card p-3.5" data-testid="walk-card"><h3 class="font-hand text-lg">遛狗轨迹${track.demo ? "（演示路线）" : ""}</h3><p class="text-base text-[#5A4638] mt-1" data-testid="walk-owner-summary">已遛 ${h(s.durationMinutes || 0)} 分钟 · 累计 ${h(s.distanceM || 0)} 米${track.last ? ` · 最近定位 ${h(track.last.ageSeconds)} 秒前` : ""}</p><p class="text-sm text-[#9A8578]">约定：至少 ${h(track.expect?.minMinutes)} 分钟、${h(track.expect?.minMeters)} 米</p>${svg}<p class="text-[15px] mt-1 ${ok ? "text-[#3F6B37]" : "text-[#B5442E]"}">${h(track.verdict?.reason || "")}</p></section>`;
   }
+  function extractOrderTasks(order) {
+    if (!order) return [];
+    if (Array.isArray(order.visitsV13) && order.visitsV13.length) {
+      const visitTasks = order.visitsV13.flatMap((v) => Array.isArray(v.tasks) ? v.tasks : []);
+      if (visitTasks.length) return visitTasks;
+    }
+    if (Array.isArray(order.tasksV13) && order.tasksV13.length) return order.tasksV13;
+    const planTasks = order.contractReview?.current?.plan?.tasks;
+    if (Array.isArray(planTasks) && planTasks.length) {
+      return planTasks.map((item) => ({
+        id: `plan-${item.code || item.title}`,
+        title: item.title,
+        status: "PENDING",
+        fulfillmentState: "SELF_REPORTED",
+        evidences: [],
+        verifications: [],
+        issues: [],
+      }));
+    }
+    return [];
+  }
+
+  function orderStepperCard(order) {
+    const stageMap = {
+      DRAFT: 0, NEEDS_INFO: 0, PLAN_REVIEW: 0,
+      PROVIDER_PENDING: 1,
+      CONFIRMED: 2, IN_PROGRESS: 2,
+      SUBMITTED: 3, ACCEPTANCE_PENDING: 3,
+      COMPLETED: 4, ARCHIVED: 5, CANCELLED: -1,
+    };
+    const stage = stageMap[order.status] ?? 0;
+    const steps = ["确认方案", "已接单", "上门中", "待验收", "结算评价"];
+    const tasks = extractOrderTasks(order);
+    const doneCount = tasks.filter((t) => t.status === "SUBMITTED" || t.fulfillmentState === "HUMAN_CONFIRMED").length;
+    const visit = Array.isArray(order.visitsV13) ? order.visitsV13[0] : null;
+    const checkin = visit?.checkinLocation || order.checkinLocation || order.checkinNote;
+    const checkout = visit?.checkoutLocation || order.checkoutLocation || order.checkoutNote;
+    const locLine = (checkin || checkout)
+      ? `<div class="mt-2.5 rounded-xl bg-[#F0F6FA] px-2.5 py-1.5 text-[11.5px] text-[#537086]">${checkin ? "签到：定位在约定区域附近" : ""}${checkin && checkout ? " · " : ""}${checkout ? "签退：定位在约定区域附近" : ""}</div>`
+      : "";
+    if (stage === -1) {
+      return `<section class="v4-stepper-card"><div class="flex items-center justify-between"><span class="font-bold text-[15px] text-[#B5442E]">订单已取消</span><span class="text-[12px] text-[#8B7668]">${money(order.priceCents)}</span></div></section>`;
+    }
+    return `<section class="v4-stepper-card" data-testid="order-stepper">
+      <div class="flex items-center justify-between gap-2">
+        <span class="font-bold text-[15px] text-[#3B2B21]">${h(orderStatus[order.status] || order.status)}</span>
+        <span class="text-[12px] font-bold text-[#C94F35]">任务完成 ${doneCount}/${tasks.length || 0} · ${money(order.priceCents)}</span>
+      </div>
+      <div class="v4-steps">
+        ${steps.map((label, i) => {
+          const cls = stage > i ? "done" : stage === i ? "cur" : "";
+          return `<div class="v4-step ${cls}"><div class="v4-step-dot">${stage > i ? "✓" : i + 1}</div><span>${label}</span></div>`;
+        }).join("")}
+      </div>
+      ${locLine}
+    </section>`;
+  }
+
+  function renderCollapsibleTaskLine(order) {
+    const tasks = extractOrderTasks(order);
+    if (!tasks.length) {
+      return window.PetWorldSitter?.renderReadonlyLine ? window.PetWorldSitter.renderReadonlyLine(order) : "";
+    }
+    const report = owner.reportDetails?.report || order.reportsV13?.[0] || null;
+    if (!owner.expandedTasks) owner.expandedTasks = {};
+    return `<section class="space-y-2.5" data-testid="v4-task-cards">
+      <div class="px-1 text-[12px] font-bold text-[#8B7668]">第 1 只 · ${h(petName(order))}（轻触卡片查看现场照片并验收）</div>
+      ${tasks.map((task) => {
+        const open = Boolean(owner.expandedTasks[task.id]);
+        const evs = Array.isArray(task.evidences) ? task.evidences : [];
+        const firstEv = evs[0];
+        const thumbSrc = firstEv ? `/api/evidences/${pathId(firstEv.id)}/preview` : "";
+        const rejected = task.issues?.find((issue) => issue.type === "OWNER_REJECTED" && issue.status !== "RESOLVED");
+        const passed = task.fulfillmentState === "HUMAN_CONFIRMED";
+        const needsVerify = !passed && !rejected && report?.status !== "ACCEPTED" && (task.status === "SUBMITTED" || evs.length > 0);
+        const badgeHtml = passed
+          ? `<span class="v4-task-badge ok">已通过 ✓</span>`
+          : rejected
+            ? `<span class="v4-task-badge err">已标记不通过</span>`
+            : needsVerify
+              ? `<span class="v4-task-badge wait">待你验收</span>`
+              : `<span class="v4-task-badge">${h(aiStateName(task, task.fulfillmentState))}</span>`;
+        const summaryLine = passed
+          ? "你已确认完成"
+          : rejected
+            ? `不通过：${rejected.reason}`
+            : `${aiStateName(task, task.fulfillmentState)}${evs.length ? ` · 站内相机 ${evs.length} 张` : ""}`;
+        const photoGallery = evs.length
+          ? `<div class="grid ${evs.length === 1 ? "grid-cols-1" : "grid-cols-2"} gap-2 mt-2">${evs.map((ev) => {
+              const src = `/api/evidences/${pathId(ev.id)}/preview`;
+              return `<button type="button" data-photo-preview data-photo-src="${h(src)}" data-photo-title="${h(task.title)}" data-photo-time="${h(date(ev.receivedAt))}" class="v4-ev-photo-btn">
+                <img src="${h(src)}" alt="${h(task.title)}现场照片" class="w-full h-44 object-cover rounded-xl">
+                <span class="v4-ev-photo-pill">站内相机 · ${h(date(ev.receivedAt))} · 点开大图</span>
+              </button>`;
+            }).join("")}</div>`
+          : `<p class="text-[12.5px] text-[#9A8578] mt-2">服务方暂未上传照片证据</p>`;
+        return `<article class="v4-task-card${needsVerify ? " highlight" : ""}" data-testid="task-card-${h(task.id)}">
+          <button type="button" onclick="ownerToggleTaskCard('${h(task.id)}')" class="w-full text-left flex items-center justify-between gap-3">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="font-bold text-[15px] text-[#3B2B21]">${h(task.title)}</span>
+                ${badgeHtml}
+              </div>
+              <div class="mt-1 text-[12px] text-[#7E6A5D] truncate">${h(summaryLine)}</div>
+              <div class="mt-1 text-[11.5px] font-bold text-[#C94F35]">${open ? "收起详情 ▴" : "点击展开照片与验收 ▾"}</div>
+            </div>
+            ${thumbSrc
+              ? `<img src="${h(thumbSrc)}" alt="${h(task.title)}" class="w-12 h-12 rounded-xl object-cover shrink-0 border border-[#E7D8C8]">`
+              : `<span class="text-[12px] text-[#9A8578] shrink-0">${open ? "收起" : "详情 ›"}</span>`}
+          </button>
+          ${open ? `<div class="mt-3 pt-3 border-t border-dashed border-[#EFE3D5]">${photoGallery}${ownerOverrideBlock(task, report)}</div>` : ""}
+        </article>`;
+      }).join("")}
+    </section>`;
+  }
+  window.ownerToggleTaskCard = (taskId) => {
+    if (!owner.expandedTasks) owner.expandedTasks = {};
+    owner.expandedTasks[taskId] = !owner.expandedTasks[taskId];
+    renderCurrentPage();
+  };
+
+  const progressStates = { done: "已完成", active: "处理中", pending: "待进行", attention: "待处理", cancelled: "已取消" };
+  function progressReference(ref) {
+    return `<button type="button" onclick="ownerProgressReference('${h(ref.kind)}','${h(ref.id)}')">${h(ref.label)}</button>`;
+  }
+  function progressScope() {
+    return `${owner.user?.id || "anonymous"}:${appState.role}:${activeOrder()?.id || "none"}`;
+  }
+  function progressDisclosureAttrs(node, defaultOpen) {
+    const expanded = window.PetWorldProgressDisclosure?.isOpen(progressScope(), node.id, defaultOpen) ?? defaultOpen;
+    return `data-progress-nodeid="${h(node.id)}" ${expanded ? "open" : ""}`;
+  }
+  function progressChildren(nodes) {
+    return nodes?.length ? `<ol class="pw-progress-children">${nodes.map(node => `<li class="pw-progress-child" data-state="${h(node.state)}">
+      <details class="pw-progress-child-disclosure" ${progressDisclosureAttrs(node, node.id.startsWith("task:") && ["active", "attention"].includes(node.state))}>
+      <summary><div class="pw-progress-child-heading"><div class="pw-progress-title"><strong>${h(node.title)}</strong><span class="pw-progress-label">${h(progressStates[node.state] || "待确认")}</span></div>
+      <div class="pw-progress-meta"><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</div></div></summary>
+      <p>${h(node.summary)}</p>${node.nextAction ? `<p class="text-[#B9531A]">${h(node.nextAction)}</p>` : ""}
+      ${node.references?.length ? `<div class="pw-progress-links">${node.references.map(progressReference).join("")}</div>` : ""}
+      ${progressChildren(node.children)}</details></li>`).join("")}</ol>` : "";
+  }
+
+  window.ownerProgressReference = (kind, id) => {
+    if (kind === "evidence") { openPhotoModal(`/api/evidences/${pathId(id)}/preview`, "本单原始材料", ""); return; }
+    if (kind === "report") { navigateTo("report"); return; }
+    if (kind === "contract") { navigateTo("agreement"); return; }
+    if (kind === "complaint") { window.ownerOpenAftersales?.(id); return; }
+    if (kind === "payment") { ownerOrderPanel("details", "cost"); return; }
+    ownerOrderPanel("details", "tasks");
+    if (kind === "task") { owner.expandedTasks = { ...owner.expandedTasks, [id]: true }; renderCurrentPage(); }
+  };
+  function ownerOrderPicker(order) {
+    return `<label class="block"><span class="sr-only">切换查看的订单</span><select class="pw-order-picker" aria-label="切换订单" onchange="ownerSelectOrder(this.value)">${owner.orders.map(item => `<option value="${h(item.id)}" ${item.id === order.id ? "selected" : ""}>${h(petName(item))} · ${h(orderStatus[item.status] || item.status)} · ${h(date(item.createdAt))}</option>`).join("")}</select></label>`;
+  }
+  function ownerDetailFields(items) {
+    return `<dl class="pw-order-fields">${items.map(([label, value]) => `<div><dt>${h(label)}</dt><dd>${h(value ?? "待补充")}</dd></div>`).join("")}</dl>`;
+  }
+  function renderOrderDetail(order) {
+    const tab = owner.detailTab || new URL(location.href).searchParams.get("section") || "overview";
+    const tabs = [["overview", "订单资料"], ["agreement", "照护约定"], ["tasks", "任务与材料"], ["report", "服务报告"], ["cost", "费用与付款"], ["after", "取消与售后"]];
+    let content = "";
+    if (tab === "overview") {
+      const visit = order.visitsV13?.[0];
+      content = ownerDetailFields([["订单编号", order.id], ["创建时间", date(order.createdAt)], ["当前状态", orderStatus[order.status] || order.status], ["照护宠物", petName(order)], ["服务项目", SERVICE_NAMES[order.serviceType] || order.serviceType], ["预约开始", visit?.plannedStart ? date(visit.plannedStart) : "待确认"], ["预约结束", visit?.plannedEnd ? date(visit.plannedEnd) : "待确认"], ["主人", order.owner?.displayName], ["服务方", order.provider?.businessName || (order.providerId ? "已选择服务方" : "尚未选择")], ["服务区域", order.district], ["上门地址", order.serviceAddress ? `${order.serviceAddress.city} ${order.serviceAddress.district} ${order.serviceAddress.detail}` : "尚未确认或当前无权查看"], ["照护需求", order.requestRaw || "暂无文字补充"]]);
+    } else if (tab === "agreement") {
+      content = ownerDetailFields([["协议版本", order.contracts?.[0] ? `v${order.contracts[0].version}` : "尚未生成"], ["主人确认", order.ownerConfirmedAt ? date(order.ownerConfirmedAt) : "尚未确认"], ["服务方确认", order.providerConfirmedAt ? date(order.providerConfirmedAt) : "尚未确认"]]) + `<div class="pw-progress-links"><button onclick="navigateTo('agreement')">查看完整协议与报价</button></div>`;
+    } else if (tab === "tasks") {
+      content = renderCollapsibleTaskLine(order) || `<p>尚未生成照护任务。</p>`;
+    } else if (tab === "report") {
+      content = `<p>${order.reportsV13?.length ? `已生成 ${h(order.reportsV13[0].version)} 版报告，可回查引用的证据及验收结果。` : "服务报告尚未生成。"}</p>${order.reportsV13?.length ? `<div class="pw-progress-links"><button onclick="navigateTo('report')">查看报告与验收</button></div>` : ""}`;
+    } else if (tab === "cost") {
+      content = ownerDetailFields([["确认报价", money(order.contractReview?.quoteCents ?? order.priceCents)], ["付款模式", "模拟付款，不涉及真实扣款"], ["付款状态", order.payment?.paid ? "模拟付款成功" : "尚未模拟付款"], ["已付金额", order.payment?.paid ? money(order.payment.amountCents) : "未付款"], ["付款时间", order.payment?.paidAt ? date(order.payment.paidAt) : "尚未发生"], ["当前模拟余额", money(owner.wallet?.balanceCents)]]) + ownerOrderActions(order) + (order.complaints || []).filter(c => c.refundCents > 0).map(c => `<p class="pw-progress-text">模拟返还 ${money(c.refundCents)} · ${h(c.refundState === "DONE" ? "已入账" : c.refundState === "PENDING" ? "待执行" : "未执行")}<button class="pw-btn" onclick="ownerOpenAftersales('${h(c.id)}')">查看对应售后</button></p>`).join("");
+    } else {
+      const actions = owner.orderActions?.actions || owner.orderActions;
+      content = (actions?.cancellations || []).map(c => `<article class="pw-progress-card"><strong>取消申请 · ${h(({ PENDING: "待处理", APPROVED: "已同意", DECLINED: "未同意" })[c.status] || c.status)}</strong><p>${h(c.reason)}</p><p class="pw-progress-meta">${h(date(c.createdAt))}</p>${c.decisionReason ? `<p>${h(c.decisionReason)}</p>` : ""}</article>`).join("") + (order.complaints || []).map(c => `<div class="pw-progress-links"><button onclick="ownerOpenAftersales('${h(c.id)}')">售后 ${h(c.complaintNo || c.id)} · ${h(window.ownerComplaintStatus?.(c.status) || "查看处理记录")}</button></div>`).join("") + renderUserOrderControls(order);
+    }
+    return `<div class="pw-order-tabs" role="tablist" aria-label="本单相关资料">${tabs.map(([id, label]) => `<button role="tab" aria-selected="${id === tab}" onclick="ownerOrderPanel('details','${id}')">${label}</button>`).join("")}</div><section class="pw-progress-card" role="tabpanel">${content}</section>`;
+  }
+  function renderUserOrderControls(order) {
+    const data = owner.orderActions?.actions || owner.orderActions || {};
+    const permissions = data.permissions || {};
+    return `<div class="pw-progress-links">${permissions.CANCEL_REQUEST ? `<button onclick="ownerCancelOrder('${h(order.id)}')">申请取消</button>` : ""}${permissions.HIDE ? `<button onclick="ownerPerformOrderAction('${h(order.id)}','HIDE')">从本人列表移除</button>` : ""}${permissions.RESTORE ? `<button onclick="ownerPerformOrderAction('${h(order.id)}','RESTORE')">恢复到本人列表</button>` : ""}${!["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(order.status) ? `<button onclick="ownerOpenAftersales()">申请售后 / 联系处理</button>` : ""}</div>`;
+  }
   renderProgressPage = function () {
     if (owner.loading) return loadingCard("正在加载订单");
     const order = activeOrder();
-    if (!order) return `<div class="space-y-3.5 pt-1"><h1 class="font-hand text-xl">任务线</h1>${errorCard()}${emptyCard("还没有服务订单。", "发个需求", "publish")}</div>`;
-    const events = Array.isArray(order.eventsV13) ? order.eventsV13 : [];
-    const line = window.PetWorldSitter?.renderReadonlyLine ? window.PetWorldSitter.renderReadonlyLine(order) : "";
-    const timeline = events.length ? `<details class="scrap-card p-3.5"><summary class="font-hand text-base cursor-pointer">时间线（${events.length}）</summary><div class="mt-2 space-y-1.5">${events.map((event) => `<div class="flex items-center justify-between text-[15px]"><span>${h(eventLabels[event.eventType] || event.eventType)}</span><span class="font-note text-[#9A8578]">${date(event.createdAt)}</span></div>`).join("")}</div></details>` : "";
-    const transcript = owner.viewSessionId && owner.viewMessages.length ? `<details class="scrap-card p-3.5" data-transcript><summary class="font-hand text-base cursor-pointer">对话记录（${owner.viewMessages.length}）</summary><div class="mt-2 space-y-2.5">${chatMessagesHtml(owner.viewMessages)}</div></details>` : "";
-    return `<div class="space-y-3 pt-1"><div class="flex items-center justify-between px-1"><span class="text-sm text-[#9A8578]">订单 ${h(order.id)} · ${h(orderStatus[order.status] || order.status)} · ${money(order.priceCents)}</span><button onclick="navigateTo('report')" class="text-base font-bold bg-[#A8C6A1]/60 px-3 py-1.5 rounded-full">${window.petWorldIcon("owner", "owner-report-doc", 16)} 本单存档</button></div>${errorCard()}${selectOrderButtons()}${waitingHint(order)}${walkCard(order)}${line}${ownerOrderActions(order)}${timeline}${transcript}<button onclick="ownerReload()" class="w-full text-base py-2 rounded-xl border">刷新订单进度</button></div>`;
+    if (!order) return `<div class="pw-progress"><h1 class="font-hand text-xl">任务进度</h1>${errorCard()}${emptyCard("还没有服务订单。", "发个需求", "publish")}</div>`;
+    const detail = (owner.orderPanel || new URL(location.href).searchParams.get("panel")) === "details";
+    const track = owner.track?.orderId === order.id ? owner.track : null;
+    const timeline = track ? `<ol class="pw-progress-list">${track.nodes.map(node => `<li class="pw-progress-node" data-state="${h(node.state)}"><i class="pw-progress-dot" aria-hidden="true"></i><details class="pw-progress-card" ${progressDisclosureAttrs(node, ["active", "attention"].includes(node.state))}><summary><div class="pw-progress-title"><strong>${h(node.title)}</strong><span class="pw-progress-label">${h(progressStates[node.state] || "待确认")}</span></div><div class="pw-progress-meta"><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</div><p class="pw-progress-text">${h(node.summary)}</p></summary>${node.nextAction ? `<p class="pw-progress-action">${h(node.nextAction)}</p>` : ""}${node.references?.length ? `<div class="pw-progress-links">${node.references.map(progressReference).join("")}</div>` : ""}${progressChildren(node.children)}</details></li>`).join("")}</ol>` : `<div class="pw-inline-error">进度暂时未加载，请重试。<button onclick="ownerReload()">重新加载</button></div>`;
+    return `<div class="pw-progress" data-testid="owner-order-progress" data-progress-scope="${h(progressScope())}"><header class="pw-progress-head"><button type="button" onclick="ownerBackToOrders()">‹ 我的订单</button><strong class="font-hand">${detail ? "本单详情" : "任务进度"}</strong><button onclick="ownerOrderPanel('${detail ? "progress" : "details"}')">${detail ? "任务进度" : "订单详情"} ›</button></header>${errorCard()}${ownerOrderPicker(order)}<section class="pw-progress-summary"><div class="pw-progress-eyebrow">${h(petName(order))} · ${h(SERVICE_NAMES[order.serviceType] || "宠物照护")}</div><h1 class="font-hand text-xl">${h(track?.currentLabel || orderStatus[order.status])}</h1><p class="text-[13px] text-[#9A8578]">订单 ${h(order.id.slice(-8))}</p>${track?.nextAction ? `<p class="pw-progress-action">${h(track.nextAction)}</p>` : ""}</section>${detail ? renderOrderDetail(order) : timeline + ownerOrderActions(order) + renderUserOrderControls(order)}<button onclick="ownerReload()" class="pw-order-picker">刷新本单记录</button></div>`;
   };
   window.ownerPay = () => {
     const order = activeOrder();
@@ -932,12 +1209,17 @@
       }
     });
   };
-  // 订单进行中时，进度页每 10 秒自动刷新，主人能看到服务方一步步完成
+  // 订单进行中时，进度页每 10 秒静默比对，仅在状态/证据真正变化且未在输入时才局部重绘，彻底杜绝闪屏
   setInterval(() => {
     if (appState.role !== "owner" || appState.currentPage !== "progress" || owner.busy || owner.loading || document.visibilityState !== "visible") return;
     const order = activeOrder();
     if (!order || !ACTIVE_ORDER_STATUSES.includes(order.status)) return;
-    void loadOrder(order.id).then(() => { if (appState.currentPage === "progress" && !owner.busy) renderCurrentPage(); }).catch(() => undefined);
+    const prevFp = orderFingerprint(order);
+    void loadOrder(order.id).then(() => {
+      if (appState.currentPage === "progress" && !owner.busy && !isUserEditingLocally() && orderFingerprint(activeOrder()) !== prevFp) {
+        renderCurrentPage();
+      }
+    }).catch(() => undefined);
   }, 10000);
   simulateUploadMissingPhoto = () => { owner.error = "证据只能由服务方现场上传，主人不能模拟补传。"; renderCurrentPage(); };
 
@@ -946,14 +1228,25 @@
   /** 已提交但 AI 还没出结论的任务显示“AI 核验中”（照片先发给主人，核验稍后完成）。 */
   const aiStateName = (task, state) => task.status === "SUBMITTED" && state === "SELF_REPORTED" ? "AI 核验中" : ((window.PetWorldVerification.stateText || {})[state] || state);
   function ownerOverrideBlock(task, report) {
-    if (task.fulfillmentState === "HUMAN_CONFIRMED") return `<p class="text-base font-bold text-[#4F7F4A] mt-1" data-testid="owner-confirmed">✓ 你已通过这项</p>`;
+    if (task.fulfillmentState === "HUMAN_CONFIRMED") return `<p class="text-[13.5px] font-bold text-[#477842] mt-2" data-testid="owner-confirmed">✓ 你已通过这项</p>`;
     const rejected = task.issues?.find((issue) => issue.type === "OWNER_REJECTED" && issue.status !== "RESOLVED");
-    if (rejected) return `<p class="text-base font-bold text-[#B5442E] mt-1" data-testid="owner-rejected">✗ 你已标记不通过：${h(rejected.reason)}</p>`;
+    if (rejected) return `<p class="text-[13.5px] font-bold text-[#B5442E] mt-2" data-testid="owner-rejected">✗ 你已标记不通过：${h(rejected.reason)}</p>`;
     if (report?.status === "ACCEPTED" || !(task.status === "SUBMITTED" || (task.evidences || []).length)) return "";
     const failing = ["INSUFFICIENT", "INCONSISTENT", "HUMAN_REVIEW"].includes(task.fulfillmentState) || task.issues?.some((issue) => issue.status !== "RESOLVED");
     const verifying = task.fulfillmentState === "SELF_REPORTED" && !(task.verifications || []).length;
-    const advice = verifying ? "AI 参考意见：正在核验，稍后更新（你可以先看照片直接选择）" : failing ? "AI 参考意见：没有完全通过" : "AI 参考意见：与任务要求相符";
-    return `<div class="mt-1.5 rounded-lg bg-[#FFF4EC] border border-dashed border-[#E8674A]/50 p-2"><p class="text-base font-bold text-[#3B2B21]">请你看照片和记录，选择通过、不通过，或交给 AI 判定</p><p class="text-sm text-[#9A8578]">${advice}，仅供参考，最终以你的判断为准。</p><label class="block text-sm mt-1.5">理由（选填）<input id="owner-confirm-reason-${h(task.id)}" maxlength="200" placeholder="如：已看过照片，狗狗吃完了" class="w-full rounded-lg border p-2 mt-1 text-base"></label><div class="flex flex-wrap gap-1.5 mt-1.5">${["已看过照片，确认完成", "宠托师现场已沟通清楚", "照片不清晰", "没有按要求完成"].map((text) => `<button type="button" onclick="ownerReasonFill('${h(task.id)}', '${text}')" class="px-2 py-0.5 rounded-full border border-[#E8674A]/50 bg-[#FFF4EC] text-sm">${text}</button>`).join("")}</div><div class="grid grid-cols-3 gap-2 mt-2"><button onclick="ownerConfirmTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary text-lg" data-testid="owner-confirm-task">通过</button><button onclick="ownerRejectTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="pw-btn text-lg border-2 border-[#B5442E] text-[#B5442E] bg-[#FFFDF9]" data-testid="owner-reject-task">不通过</button><button onclick="ownerDelegateTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="pw-btn text-lg border-2 border-[#5C87A8] text-[#3F6B8A] bg-[#F2F8FC]" data-testid="owner-delegate-task">AI 判定</button></div></div>`;
+    const advice = verifying ? "AI 核验中（可先看照片直接选择）" : failing ? "AI 提示需重点核对" : "AI 参考：与要求相符";
+    return `<div class="v4-ev-panel" data-testid="v4-evidence-review">
+      <div class="v4-ev-ai-strip${failing ? " warn" : ""}">
+        <span>${advice} · 最终以你为准</span>
+      </div>
+      <input id="owner-confirm-reason-${h(task.id)}" maxlength="200" placeholder="验收备注（选填，如：已看过照片，吃得很香）" class="v4-ev-input">
+      <div class="flex flex-wrap gap-1.5">${["已确认完成", "沟通清楚", "照片不清晰", "未按要求"].map((text) => `<button type="button" onclick="ownerReasonFill('${h(task.id)}', '${text}')" class="v4-ev-chip">${text}</button>`).join("")}</div>
+      <div class="grid grid-cols-3 gap-2 pt-1">
+        <button type="button" onclick="ownerConfirmTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="v4-ev-btn-pass" data-testid="owner-confirm-task">通过</button>
+        <button type="button" onclick="ownerRejectTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="v4-ev-btn-reject" data-testid="owner-reject-task">不通过</button>
+        <button type="button" onclick="ownerDelegateTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="v4-ev-btn-ai" data-testid="owner-delegate-task">AI 判定</button>
+      </div>
+    </div>`;
   }
   window.ownerOverrideBlock = ownerOverrideBlock;
   window.ownerReasonFill = (taskId, text) => { const field = document.getElementById(`owner-confirm-reason-${taskId}`); if (field) { field.value = text; field.focus(); } };
@@ -1027,15 +1320,23 @@
   };
   renderProfilePage = function () {
     if (owner.loading) return loadingCard("正在加载我的手账");
+    if (typeof window.setV3Modal === "function") window.setV3Modal("");
     const isCat = appState.companionType === "cat";
     const firstPet = activePet();
     const pocketUrl = firstPet ? `/mobile/pocket?petId=${pathId(firstPet.id)}` : "/mobile/archive";
-    const walletText = owner.wallet ? money(owner.wallet.balanceCents) : "¥500.00";
-    return `<div class="space-y-3 pt-0.5">
+    const walletText = owner.wallet ? money(owner.wallet.balanceCents) : "—";
+    return `<div class="space-y-3">
       ${errorCard()}
-      <section class="v2-me-hero">
-        <div class="v2-me-top">
-          <div class="flex items-center gap-2.5 min-w-0">
+      <section class="v3-me-banner v4-me-banner">
+        <svg class="v4-me-deco" aria-hidden="true" viewBox="0 0 360 150" fill="none">
+          <circle cx="315" cy="24" r="56" fill="url(#v4Sun)"/>
+          <path d="M245 148c16-38 48-64 98-72-12 42-46 68-98 72z" fill="#8FB88A" fill-opacity=".22"/>
+          <path d="M245 148c28-22 58-42 88-64" stroke="#5A8755" stroke-opacity=".26" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="48" cy="128" r="38" fill="#F2AE8B" fill-opacity=".18"/>
+          <defs><radialGradient id="v4Sun" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(315 24) rotate(90) scale(56)"><stop stop-color="#F8B086" stop-opacity=".46"/><stop offset="1" stop-color="#F8B086" stop-opacity="0"/></radialGradient></defs>
+        </svg>
+        <div class="v2-me-top relative z-10">
+          <div class="flex items-center gap-3 min-w-0">
             <div class="v2-me-avatar">
               ${owner.user?.avatarUrl
                 ? `<img src="${h(owner.user.avatarUrl)}" alt="${h(owner.user.displayName || "头像")}" referrerpolicy="no-referrer">`
@@ -1043,42 +1344,19 @@
             </div>
             <div class="min-w-0">
               <h1 class="font-hand text-xl text-[#3B2B21] truncate m-0">${h(owner.user?.displayName || "山海铲屎官")}</h1>
-              <p class="text-[11px] text-[#7F6C5D] mt-0.5">我的手账屋 · 暖纸照护记录</p>
+              <p class="text-[11.5px] text-[#7F6C5D] mt-0.5">我的手账屋 · 暖纸照护记录</p>
             </div>
           </div>
           <button type="button" onclick="toggleRole()" class="v2-sitter-pill">
             <svg class="v2-ico v2-ico-sm" viewBox="0 0 24 24"><path d="M7 7h10l-2-3M17 17H7l2 3"/></svg>
-            <span>宠托师</span>
+            <span>切换宠托师</span>
           </button>
         </div>
-        <div class="v2-me-stats" data-wallet>
-          <div><div class="v2-stat-v">${owner.pets.length}</div><div class="v2-stat-l">毛孩子</div></div>
-          <div><div class="v2-stat-v">${owner.orders.length}</div><div class="v2-stat-l">照护订单</div></div>
-          <div><div class="v2-stat-v coral">${walletText}</div><div class="v2-stat-l">演示余额</div></div>
+        <div class="v3-me-stats v4-me-stats-glass relative z-10" data-wallet>
+          <button type="button" onclick="navigateTo('archive')" class="text-center"><div class="v">${owner.pets.length}</div><div class="l">毛孩子</div></button>
+          <button type="button" onclick="navigateTo('orders')" class="text-center"><div class="v">${owner.orders.length}</div><div class="l">照护订单</div></button>
+          <button type="button" onclick="ownerToggleBalanceTip()" class="text-center"><div class="v coral">${walletText}</div><div class="l">演示余额</div></button>
         </div>
-      </section>
-
-      <section class="v2-me-grid" aria-label="快捷入口">
-        <button type="button" onclick="ownerToggleMeOrders()" class="v2-grid-btn">
-          <span class="v2-grid-ico" style="background:#fce8df;color:#c94f35"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6M9 16h4"/></svg></span>
-          <span class="v2-grid-lbl">我的订单</span>
-          <span class="v2-grid-sub">${owner.orders.length} 笔记录</span>
-        </button>
-        <a href="/addresses?next=%2Fmobile%2Fme" class="v2-grid-btn">
-          <span class="v2-grid-ico" style="background:#e9f3ec;color:#6d9a7a"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1112 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg></span>
-          <span class="v2-grid-lbl">上门地址</span>
-          <span class="v2-grid-sub">${owner.addresses.length} 个常用</span>
-        </a>
-        <a href="${pocketUrl}" class="v2-grid-btn">
-          <span class="v2-grid-ico" style="background:#fdf2e3;color:#d99b52"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M4.5 9.5h15v4a7.5 7.5 0 01-15 0v-4z"/><path d="M8 9.5L9.2 6l2 2.2h1.6L14.8 6 16 9.5"/></svg></span>
-          <span class="v2-grid-lbl">口袋陪伴</span>
-          <span class="v2-grid-sub">${firstPet ? h(firstPet.name) : "去建档"}</span>
-        </a>
-        <button type="button" onclick="navigateTo('archive')" class="v2-grid-btn">
-          <span class="v2-grid-ico" style="background:#eaf2f9;color:#557ea3"><svg class="v2-ico" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10h6M7 14h4"/><circle cx="16.5" cy="12" r="2"/></svg></span>
-          <span class="v2-grid-lbl">宠物档案</span>
-          <span class="v2-grid-sub">${owner.pets.length} 只毛孩子</span>
-        </button>
       </section>
 
       <section class="v2-comp-card">
@@ -1096,36 +1374,124 @@
         </div>
       </section>
 
-      ${owner.showMeOrders || owner.orders.length > 0 ? profileOrderCards() : ""}
-
-      <section class="v2-me-list">
-        <a href="/integrations/zhihu" data-zhihu-connection class="v2-me-row">
-          <span class="v2-me-row-l"><svg class="v2-ico" style="color:#0f6fd8" viewBox="0 0 24 24"><path d="M10 13a5 5 0 007.5.5l2-2a5 5 0 00-7-7l-1.5 1.5"/><path d="M14 11a5 5 0 00-7.5-.5l-2 2a5 5 0 007 7l1.5-1.5"/></svg><span>连接知乎资料</span></span>
-          <span class="v2-me-row-r"><span>按需查看</span><span>›</span></span>
+      <section class="v3-me-group" aria-label="功能列表">
+        <button type="button" onclick="navigateTo('orders')" class="v3-me-row" data-testid="me-orders-entry">
+          <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/></svg><span>我的照护订单</span></span>
+          <span class="v2-me-row-r"><span style="color:#C94F35;font-weight:700">${owner.orders.length} 笔记录</span><span>›</span></span>
+        </button>
+        <a href="/addresses?next=%2Fmobile%2Fme" class="v3-me-row" data-testid="me-addresses-entry">
+          <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M12 21s-6-5.2-6-10a6 6 0 1112 0c0 4.8-6 10-6 10z"/><circle cx="12" cy="11" r="2"/></svg><span>常用上门地址</span></span>
+          <span class="v2-me-row-r"><span>${owner.addresses.length} 个常用</span><span>›</span></span>
         </a>
-        <div class="v2-me-row">
-          <span class="v2-me-row-l"><svg class="v2-ico" style="color:#6d9a7a" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/></svg><span>模拟余额说明</span></span>
-          <span class="v2-me-row-r"><span>仅站内记账</span></span>
-        </div>
-        <button type="button" onclick="ownerLogout(this)" class="v2-me-row" style="color:#c45136">
+        <a href="${pocketUrl}" class="v3-me-row">
+          <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M4.5 9.5h15v4a7.5 7.5 0 01-15 0v-4z"/><path d="M8 9.5L9.2 6l2 2.2h1.6L14.8 6 16 9.5"/></svg><span>口袋陪伴空间</span></span>
+          <span class="v2-me-row-r"><span>${firstPet ? h(firstPet.name) : "去建档"}</span><span>›</span></span>
+        </a>
+        <button type="button" onclick="ownerOpenMemorialPicker()" class="v3-me-row" data-testid="me-keepsake-entry">
+          <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 009 9 9 9 0 11-9-9z"/></svg><span>星海时光馆</span></span>
+          <span class="v2-me-row-r"><span>选择宠物</span><span>›</span></span>
+        </button>
+        <button type="button" onclick="ownerToggleBalanceTip()" class="v3-me-row" data-testid="me-balance-explain">
+          <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/></svg><span>模拟余额说明</span></span>
+          <span class="v2-me-row-r"><span>${owner.showBalanceTip ? "收起 ▴" : "查看说明 ▾"}</span></span>
+        </button>
+      </section>
+
+      ${owner.showBalanceTip ? `<section class="v4-balance-tip" data-testid="balance-tip-card">
+        <div class="font-bold text-[13px] text-[#3B2B21] mb-1">什么是站内演示余额？</div>
+        <p class="text-[12px] text-[#6B5546] leading-relaxed m-0">当前为演示结算账户，新用户默认获赠 <b>¥500.00</b> 站内演示余额（当前剩余 <b>${walletText}</b>）。仅用于完整体验下单、现场验收结算扣款与取消订单原路退回流程，<b>不绑定、不扣除任何真实银行卡或微信资金</b>。</p>
+      </section>` : ""}
+
+      <section class="v3-me-group">
+        <button type="button" onclick="ownerLogout(this)" class="v3-me-row" style="color:#c45136">
           <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><path d="M16 17l5-5-5-5M21 12H9"/></svg><span>退出当前登录</span></span>
           <span class="v2-me-row-r"><span>›</span></span>
         </button>
       </section>
     </div>`;
   };
-  window.ownerToggleMeOrders = () => { owner.showMeOrders = !owner.showMeOrders; renderCurrentPage(); };
+  window.ownerToggleBalanceTip = () => { owner.showBalanceTip = !owner.showBalanceTip; renderCurrentPage(); };
+  window.ownerSetOrderFilter = (tab) => {
+    const hidden = tab === "HIDDEN";
+    owner.orderFilter = tab;
+    if (Boolean(owner.showHiddenOrders) !== hidden) {
+      owner.showHiddenOrders = hidden;
+      owner.selectedOrderId = ""; owner.order = null;
+      void reload(true);
+    } else renderCurrentPage();
+  };
+
+  window.renderOrdersPage = function () {
+    if (owner.loading) return loadingCard("正在加载照护订单");
+    const filter = owner.orderFilter || "ALL";
+    const tabs = [
+      { id: "ALL", label: "全部" },
+      { id: "ACTIVE", label: "进行中" },
+      { id: "VERIFY", label: "待验收" },
+      { id: "PAY", label: "待付款" },
+      { id: "DONE", label: "已完成" },
+      { id: "CANCELLED", label: "已取消" },
+      { id: "HIDDEN", label: "已移除" },
+    ];
+    const filtered = owner.orders.filter((o) => {
+      if (filter === "ALL") return true;
+      if (filter === "ACTIVE") return ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS"].includes(o.status);
+      if (filter === "VERIFY") return ["SUBMITTED", "ACCEPTANCE_PENDING"].includes(o.status);
+      if (filter === "PAY") return o.status === "COMPLETED" && !(o.payment?.paid || o.walletEntries?.some(entry => entry.kind === "ORDER_PAYMENT"));
+      if (filter === "DONE") return ["COMPLETED", "ARCHIVED"].includes(o.status);
+      if (filter === "CANCELLED") return o.status === "CANCELLED";
+      return true;
+    });
+    const pills = tabs.map((t) => `<button type="button" onclick="ownerSetOrderFilter('${t.id}')" class="v4-filter-pill${filter === t.id ? " active" : ""}">${t.label}</button>`).join("");
+    const cards = filtered.length
+      ? filtered.map((o) => {
+          const canCancel = ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(o.status);
+          const isPlan = ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(o.status);
+          const ctaLabel = isPlan ? "查看方案" : o.status === "COMPLETED" ? "去结算" : ["SUBMITTED", "ACCEPTANCE_PENDING"].includes(o.status) ? "去验收" : o.status === "ARCHIVED" ? "查看存档" : "查看任务线";
+          const ctaAction = `ownerOpenOrder('${h(o.id)}','details')`;
+          return `<article class="v4-order-card" data-testid="order-list-card">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="font-bold text-[15px] text-[#3B2B21] truncate">${h(petName(o))}</span>
+                <span class="v4-status-badge status-${h(o.status)}">${h(orderStatus[o.status] || o.status)}</span>
+              </div>
+              <span class="font-bold text-[14px] text-[#C94F35] shrink-0">${money(o.priceCents)}</span>
+            </div>
+            <div class="mt-1.5 text-[12px] text-[#8B7668] flex items-center justify-between">
+              <span>订单 ${h(o.id.slice(-8))}</span>
+              <span>${date(o.updatedAt || o.createdAt)}</span>
+            </div>
+            <div class="mt-3 pt-2.5 border-t border-dashed border-[#EFE3D5] flex items-center justify-end gap-2">
+              ${canCancel ? `<button type="button" onclick="ownerCancelOrder('${h(o.id)}')" class="v4-btn-ghost">取消订单</button>` : ""}
+              <button type="button" onclick="${ctaAction}" class="v4-btn-primary">查看订单详情</button><button type="button" onclick="ownerOpenOrder('${h(o.id)}','progress')" class="v4-btn-ghost">任务进度</button>
+            </div>
+          </article>`;
+        }).join("")
+      : `<div class="v4-empty-box"><p class="text-[13.5px] text-[#8B7668] mb-3">当前分类下还没有照护订单</p><button type="button" onclick="ownerStartNewChat()" class="v4-btn-primary">＋ 去发新需求</button></div>`;
+    return `<div class="space-y-3 pt-1" data-testid="orders-page">
+      <div class="flex items-center justify-between px-1">
+        <button type="button" onclick="navigateTo('profile')" class="text-[13.5px] font-semibold text-[#7E6A5D]">‹ 返回我的</button>
+        <h1 class="font-hand text-lg text-[#3B2B21] m-0">我的照护订单</h1>
+        <button type="button" onclick="ownerStartNewChat()" class="text-[12.5px] font-bold text-[#C94F35]">＋ 发需求</button>
+      </div>
+      ${errorCard()}
+      <div class="flex gap-1.5 overflow-x-auto pb-1">${pills}</div>
+      <div class="space-y-2.5">${cards}</div>
+    </div>`;
+  };
+  window.ownerToggleMeOrders = () => { navigateTo("orders"); };
 
   const originalNavigate = navigateTo;
   navigateTo = function (page) {
     if (appState.role !== "owner") { originalNavigate(page); return; }
-    if (!owner.loading && page !== "progress" && page !== "report" && new URL(location.href).searchParams.has("orderId")) {
+    if (!owner.loading && page !== "progress" && page !== "report" && page !== "agreement" && new URL(location.href).searchParams.has("orderId")) {
       history.replaceState({}, "", orderUrl(null));
     }
     if (appState.role === "owner" && page === "publish" && !owner.conversation?.conversationId && !owner.loading) {
       void act(async () => { await ensureConversation(); appState.currentPage = "publish"; });
       return;
     }
+    if (page === "progress") { if (owner.showHiddenOrders) { owner.showHiddenOrders = false; owner.selectedOrderId = ""; owner.order = null; void reload(true); } owner.orderPanel = "progress"; const url = new URL(location.href); url.searchParams.delete("panel"); url.searchParams.delete("section"); history.replaceState(history.state, "", `${url.pathname}${url.search}`); }
     appState.currentPage = page;
     applyRoleChrome(); updateTabHighlight();
     const messages = {
@@ -1149,5 +1515,6 @@
     });
     void reload();
   });
+  window.PetWorldOrderUI = { getOrder: activeOrder, getActions: () => owner.orderActions, api, post, act, reload: () => reload(true), escape: h };
   window.petWorldOwnerReady = true;
 })();

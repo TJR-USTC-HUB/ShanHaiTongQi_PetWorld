@@ -3,12 +3,31 @@
   'use strict';
 
   const STORAGE_KEY = 'shanhai_onboarding_tour_v1';
+  const TRAIL_KEY = 'shanhai_onboarding_tour_trail_v1';
+  const TRAIL_LIMIT = 12;
+  const RETRY_WINDOW_MS = 15000;
+  const FLIGHT_MS = 1200;
+  const RING_PADDING = 6;
+  const MSG_RETRY = '目标暂时未就绪，正在重试…';
+  const TRANSIENT_STATUS = ['正在打开…', '正在处理…', '正在返回上一步…'];
   const COMPASS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/></svg>';
   const BOOK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/><path d="M9 8h6M9 12h4"/></svg>';
 
   let activeHighlight = null;
-  let lastScrolledEl = null;
+  let lastScrollKey = '';
   let rafId = 0;
+  let viewportRaf = 0;
+  let liveStatus = '';
+  let retryTimer = 0;
+  let retrying = false;
+  let inFlight = false;
+  let flightToken = 0;
+
+  function clampStep(value) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return 1;
+    return Math.min(6, Math.max(1, Math.round(n)));
+  }
 
   function loadState() {
     try {
@@ -43,6 +62,92 @@
       }
     }
     return st;
+  }
+
+  /* ---------------------------------------------------------------------
+   * 路径净化：只允许同源 /mobile 路径进内存与持久化，防止跨站/越权跳转
+   * ------------------------------------------------------------------- */
+  function sanitizeMobileUrl(raw) {
+    if (typeof raw !== 'string' || !raw) return null;
+    let parsed;
+    try {
+      parsed = new URL(raw, location.origin);
+    } catch {
+      return null;
+    }
+    if (parsed.origin !== location.origin) return null;
+    const path = parsed.pathname;
+    if (!path.startsWith('/mobile')) return null;
+    if (path.includes('..') || path.includes('//')) return null;
+    const blocked = new Set(['confirm', 'reopen']);
+    const params = new URLSearchParams();
+    parsed.searchParams.forEach((value, key) => {
+      if (!/^[a-zA-Z][a-zA-Z0-9_]{0,31}$/.test(key)) return;
+      if (blocked.has(key)) return;
+      if (typeof value !== 'string' || value.length > 128) return;
+      if (!/^[\w\-.:]{0,128}$/.test(value)) return;
+      params.append(key, value);
+    });
+    const qs = params.toString();
+    return qs ? `${path}?${qs}` : path;
+  }
+
+  function currentSanitizedUrl() {
+    return sanitizeMobileUrl(location.href);
+  }
+
+  /* 页面身份：只取路径，忽略 query 噪音。
+     ?view=archive / ?petId=... 这类参数会在同一页里被路由反复改写，
+     按整串 URL 比对会把「同一个页面」误判成两个位置，导致「上一步」原地打转。 */
+  function pageIdentity(url) {
+    if (!url) return '';
+    return url.split('?')[0].replace(/\/+$/, '') || '/';
+  }
+
+  /* ---------------------------------------------------------------------
+   * 有界同源足迹：URL + step + visitedScrapbook，只记录有意义的位置/步骤变化
+   * ------------------------------------------------------------------- */
+  function loadTrail() {
+    try {
+      const raw = localStorage.getItem(TRAIL_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const out = [];
+      for (const item of parsed) {
+        if (!item || typeof item !== 'object') continue;
+        const url = sanitizeMobileUrl(typeof item.url === 'string' ? item.url : '');
+        if (!url) continue;
+        out.push({
+          url,
+          step: clampStep(item.step),
+          visitedScrapbook: Boolean(item.visitedScrapbook),
+          at: typeof item.at === 'number' && Number.isFinite(item.at) ? item.at : 0,
+        });
+      }
+      return out.slice(-TRAIL_LIMIT);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveTrail(trail) {
+    try {
+      localStorage.setItem(TRAIL_KEY, JSON.stringify(trail.slice(-TRAIL_LIMIT)));
+    } catch {
+      // 忽略无痕模式或存储受限
+    }
+  }
+
+  function recordTrail(st) {
+    const url = currentSanitizedUrl();
+    if (!url) return;
+    const step = clampStep(st.step);
+    const trail = loadTrail();
+    const last = trail[trail.length - 1];
+    if (last && last.url === url && last.step === step) return;
+    trail.push({ url, step, visitedScrapbook: Boolean(st.visitedScrapbook), at: Date.now() });
+    saveTrail(trail);
   }
 
   function clearHighlight() {
@@ -103,9 +208,9 @@
       if (errEl && isVisible(errEl)) {
         return {
           step: 6,
-          title: '提示：请切换至「奶牛」体验星海时光馆',
-          desc: '当前宠物有进行中的照护订单，系统按规范暂不允许开启。可关闭弹窗，在顶部宠物下拉栏切换至无未完成订单的「奶牛」再开启。',
-          hint: '点右上角关闭后切换宠物即可',
+          title: '提示：当前宠物暂不满足开启条件',
+          desc: '系统检测到这只宠物仍有进行中的照护订单。为保护在途服务记录的真实性，订单结束前不会开启星海时光馆；本次操作不会丢失任何已留存的照片、明信片与原声。',
+          hint: '点右上角关闭，待订单结束后再开启',
           preferPos: 'top-tight',
           target: confirmDialog.querySelector('[data-action="close"]'),
           primaryLabel: '我知道了',
@@ -221,8 +326,10 @@
     // 5) P1 口袋陪伴主页（兼容 V5 .pocket-immersive 与 main .archive-seg-tabs）
     if (page === 'pocket') {
       if (firstVisible(['.pocket-loading'])) return null;
-      // 已经逛完 P3 表情包，绝不回退第 2 步：引导切换到顶部「档案与记录」
-      if (st.visitedScrapbook || (st.step || 1) >= 5) {
+      const currentStep = st.step || 1;
+      // 只有真正走到过第 4 步（表情包页）才允许进入第 5 步，避免陈旧标记直接跳步
+      const passedScrapbook = Boolean(st.visitedScrapbook) && currentStep >= 4;
+      if (passedScrapbook || currentStep >= 5) {
         const recordsTab = firstVisible([
           '.archive-seg-tabs a[role="tab"]',
           '.imm-topbar a[href^="/mobile/archive"]:not(.imm-glass-icon)',
@@ -263,9 +370,11 @@
     if (page === 'archive' || view === 'archive') {
       const owner = window.petWorldOwner;
       if (owner && owner.loading) return null;
+      const currentStep = st.step || 1;
+      const passedScrapbook = Boolean(st.visitedScrapbook) && currentStep >= 4;
 
       // 刚从首页点「毛孩子档案」进入且尚未体验 P1-P3：引导切去「口袋陪伴」
-      if (!st.visitedScrapbook && (st.step || 1) < 5) {
+      if (!passedScrapbook && currentStep < 5) {
         const pocketTab = firstVisible([
           '.archive-seg-tabs a[href^="/mobile/pocket"]',
           '.archive-seg-tabs a[role="tab"]',
@@ -356,15 +465,247 @@
     return null;
   }
 
+  /* ---------------------------------------------------------------------
+   * 装饰圆环（根样式负责 fixed / pointer-events:none，这里只更新盒模型）
+   * ------------------------------------------------------------------- */
+  function createRing() {
+    const ring = document.createElement('div');
+    ring.id = 'sh-tour-ring';
+    ring.setAttribute('aria-hidden', 'true');
+    ring.innerHTML = '<span class="sh-tour-ring-inner"></span><span class="sh-tour-ring-outer"></span>';
+    document.body.appendChild(ring);
+    return ring;
+  }
+
+  function updateRing(target) {
+    const existing = document.getElementById('sh-tour-ring');
+    if (!target) {
+      if (existing) {
+        existing.hidden = true;
+        existing.style.width = '0px';
+        existing.style.height = '0px';
+      }
+      return;
+    }
+    const rect = target.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      if (existing) {
+        existing.hidden = true;
+        existing.style.width = '0px';
+        existing.style.height = '0px';
+      }
+      return;
+    }
+    const ring = existing || createRing();
+    ring.hidden = false;
+    ring.style.width = `${Math.round(rect.width + RING_PADDING * 2)}px`;
+    ring.style.height = `${Math.round(rect.height + RING_PADDING * 2)}px`;
+    ring.style.left = `${Math.round(rect.left - RING_PADDING)}px`;
+    ring.style.top = `${Math.round(rect.top - RING_PADDING)}px`;
+  }
+
+  function clearRing() {
+    const ring = document.getElementById('sh-tour-ring');
+    if (!ring) return;
+    ring.hidden = true;
+    ring.style.width = '0px';
+    ring.style.height = '0px';
+  }
+
+  function onViewportChange() {
+    if (viewportRaf) return;
+    viewportRaf = requestAnimationFrame(() => {
+      viewportRaf = 0;
+      updateRing(activeHighlight && isVisible(activeHighlight) ? activeHighlight : null);
+    });
+  }
+
+  /* ---------------------------------------------------------------------
+   * 实时状态提示
+   * ------------------------------------------------------------------- */
+  function updateStatus(text) {
+    liveStatus = text || '';
+    const el = document.querySelector('#sh-tour-card [data-tour-status]');
+    if (!el) return;
+    el.textContent = liveStatus;
+    if (liveStatus) {
+      el.hidden = false;
+      el.setAttribute('role', 'status');
+    } else {
+      el.hidden = true;
+    }
+  }
+
+  function setBusy(busy) {
+    const card = document.getElementById('sh-tour-card');
+    if (!card) return;
+    card.setAttribute('data-busy', busy ? '1' : '0');
+    card.setAttribute('aria-busy', busy ? 'true' : 'false');
+    card.querySelectorAll('[data-tour-next],[data-tour-prev]').forEach((btn) => {
+      if (btn instanceof HTMLButtonElement) btn.disabled = busy;
+    });
+  }
+
+  function stopRetry() {
+    retrying = false;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = 0;
+    }
+  }
+
+  function beginRetry() {
+    retrying = true;
+    updateStatus(MSG_RETRY);
+    if (retryTimer) return;
+    const deadline = Date.now() + RETRY_WINDOW_MS;
+    const tick = () => {
+      retryTimer = 0;
+      if (!retrying) return;
+      const st = loadState();
+      if (!st || !st.active) {
+        stopRetry();
+        updateStatus('');
+        return;
+      }
+      const cfg = resolveStepConfig(st);
+      const ready = Boolean(cfg && (cfg.target ? isVisible(cfg.target) : false));
+      if (ready) {
+        stopRetry();
+        updateStatus('目标已就绪，可以继续了');
+        scheduleRender();
+        return;
+      }
+      if (Date.now() > deadline) {
+        stopRetry();
+        updateStatus('目标暂时未就绪，请刷新页面后重试');
+        scheduleRender();
+        return;
+      }
+      updateStatus(MSG_RETRY);
+      retryTimer = setTimeout(tick, 800);
+    };
+    retryTimer = setTimeout(tick, 400);
+  }
+
+  function endFlight(token, clearMessage) {
+    if (token !== flightToken) return;
+    inFlight = false;
+    setBusy(false);
+    if (clearMessage) updateStatus('');
+    scheduleRender();
+  }
+
+  function startFlight(delay, clearMessage) {
+    inFlight = true;
+    flightToken += 1;
+    const token = flightToken;
+    setBusy(true);
+    setTimeout(() => endFlight(token, clearMessage), delay);
+  }
+
+  /* ---------------------------------------------------------------------
+   * 继续：点击时实时重解析目标，避免旧 cfg 闭包指向被替换的 DOM
+   * ------------------------------------------------------------------- */
+  function activateContinue() {
+    if (inFlight) return;
+    const st = getOrInitState();
+    if (!st.active) {
+      scheduleRender();
+      return;
+    }
+    const cfg = resolveStepConfig(st);
+    if (!cfg) {
+      updateStatus('当前页面暂无可继续的引导目标，请稍候…');
+      return;
+    }
+    if (cfg.primaryLabel && typeof cfg.onPrimary === 'function') {
+      stopRetry();
+      updateStatus('正在处理…');
+      startFlight(600, true);
+      try {
+        cfg.onPrimary();
+      } catch {
+        updateStatus('操作未完成，请重试');
+      }
+      return;
+    }
+    const target = cfg.target && isVisible(cfg.target) ? cfg.target : null;
+    if (!target) {
+      beginRetry();
+      return;
+    }
+    stopRetry();
+    updateStatus('正在打开…');
+    startFlight(FLIGHT_MS, true);
+    try {
+      target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+    } catch {
+      // 忽略旧环境不支持平滑滚动
+    }
+    try {
+      target.click();
+    } catch {
+      updateStatus('目标暂时无法点击，请手动继续');
+    }
+  }
+
+  /* ---------------------------------------------------------------------
+   * 上一步：回到足印里的上一处快照（只做前向 location.assign，不回滚业务写入）
+   * ------------------------------------------------------------------- */
+  function goToPreviousSnapshot() {
+    if (inFlight) return;
+    const st = getOrInitState();
+    if (!st.active) return;
+    const curUrl = currentSanitizedUrl();
+    if (!curUrl) {
+      updateStatus('当前页面不支持返回上一步');
+      return;
+    }
+    const trail = loadTrail();
+    const curPage = pageIdentity(curUrl);
+    let index = -1;
+    for (let i = trail.length - 1; i >= 0; i -= 1) {
+      if (pageIdentity(trail[i].url) !== curPage) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) {
+      updateStatus('已经是引导的起点，无法再返回上一步');
+      return;
+    }
+    const snapshot = trail[index];
+    // 截断到目标快照，避免来回点击产生 A→B→A 回环
+    saveTrail(trail.slice(0, index + 1));
+    saveState({ ...st, step: snapshot.step, visitedScrapbook: snapshot.visitedScrapbook });
+    lastScrollKey = '';
+    if (snapshot.url === curUrl) {
+      scheduleRender();
+      return;
+    }    stopRetry();
+    updateStatus('正在返回上一步…');
+    startFlight(FLIGHT_MS, false);
+    location.assign(snapshot.url);
+  }
+
   function completeTour() {
+    stopRetry();
     clearHighlight();
+    clearRing();
+    updateStatus('');
+    saveTrail([]);
     saveState({ active: false, dismissed: false, completed: true, step: 6, visitedScrapbook: true });
     removeCard();
     renderReopenTriggers();
   }
 
   function skipTour() {
+    stopRetry();
     clearHighlight();
+    clearRing();
+    updateStatus('');
+    saveTrail([]);
     const prev = loadState() || {};
     saveState({ ...prev, active: false, dismissed: true });
     removeCard();
@@ -372,6 +713,10 @@
   }
 
   function restartTour() {
+    stopRetry();
+    updateStatus('');
+    saveTrail([]);
+    lastScrollKey = '';
     saveState({ active: true, dismissed: false, completed: false, step: 1, visitedScrapbook: false });
     if (currentPageKind() !== 'home') {
       location.assign('/mobile/home');
@@ -414,6 +759,8 @@
       pill.type = 'button';
       pill.className = 'sh-tour-reopen';
       pill.setAttribute('aria-label', '重看新手教程');
+      pill.setAttribute('data-float-draggable', 'true');
+      pill.setAttribute('data-float-key', 'onboarding');
       pill.innerHTML = `${COMPASS_SVG}<span>重看教程</span>`;
       pill.addEventListener('click', restartTour);
       document.body.appendChild(pill);
@@ -425,6 +772,7 @@
     const st = getOrInitState();
     if (!st.active) {
       clearHighlight();
+      clearRing();
       removeCard();
       renderReopenTriggers();
       return;
@@ -434,39 +782,64 @@
     const cfg = resolveStepConfig(st);
     if (!cfg) {
       clearHighlight();
+      clearRing();
+      updateStatus('');
       removeCard();
       return;
     }
 
-    // 同步当前步骤进度
-    if (cfg.step && cfg.step !== st.step) {
-      st.step = cfg.step;
+    // 同步当前步骤进度（步骤只跟随已渲染出的页面，不提前自增）
+    const step = clampStep(cfg.step || st.step || 1);
+    if (step !== st.step) {
+      st.step = step;
       saveState(st);
     }
+    recordTrail(st);
 
-    // 更新目标高亮与自动滚动
-    if (activeHighlight !== cfg.target) {
+    const target = cfg.target && isVisible(cfg.target) ? cfg.target : null;
+    const hasPrimary = Boolean(cfg.primaryLabel && typeof cfg.onPrimary === 'function');
+
+    if (activeHighlight !== target) {
       clearHighlight();
-      if (cfg.target && isVisible(cfg.target)) {
-        activeHighlight = cfg.target;
-        activeHighlight.classList.add('sh-tour-highlight');
-        if (lastScrolledEl !== activeHighlight) {
-          lastScrolledEl = activeHighlight;
-          try {
-            activeHighlight.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
-          } catch {
-            // 忽略旧环境不支持平滑滚动
-          }
+      if (target) {
+        activeHighlight = target;
+        target.classList.add('sh-tour-highlight');
+      }
+    }
+    updateRing(target);
+
+    // 只在步骤/页面发生有意义变化时滚动一次，DOM 重渲染不重复滚动
+    if (target) {
+      const scrollKey = `${step}|${location.pathname}`;
+      if (lastScrollKey !== scrollKey) {
+        lastScrollKey = scrollKey;
+        try {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+        } catch {
+          // 忽略旧环境不支持平滑滚动
         }
       }
+    }
+
+    if (target || hasPrimary) {
+      if (retrying) {
+        stopRetry();
+        updateStatus('');
+      }
+    } else if (!retrying && !inFlight) {
+      beginRetry();
+    }
+
+    if (!inFlight && TRANSIENT_STATUS.includes(liveStatus)) {
+      updateStatus('');
     }
 
     // 智能决定浮卡放顶部还是底部，永不遮挡目标按钮
     let posClass = 'pos-bottom';
     if (cfg.preferPos) {
       posClass = `pos-${cfg.preferPos}`;
-    } else if (cfg.target && isVisible(cfg.target)) {
-      const rect = cfg.target.getBoundingClientRect();
+    } else if (target) {
+      const rect = target.getBoundingClientRect();
       if (rect.top > window.innerHeight * 0.46) {
         posClass = 'pos-top';
       } else if (document.body.hasAttribute('data-pocket-standalone') && !document.querySelector('.bottom-nav')) {
@@ -477,6 +850,7 @@
     }
 
     let card = document.getElementById('sh-tour-card');
+    const isNewCard = !card;
     if (!card) {
       card = document.createElement('aside');
       card.id = 'sh-tour-card';
@@ -486,21 +860,20 @@
     }
     card.className = `sh-tour-card ${posClass}`;
 
-    const dots = [1, 2, 3, 4, 5, 6]
-      .map((n) => `<span class="${n < cfg.step ? 'done' : n === cfg.step ? 'active' : ''}"></span>`)
-      .join('');
-
-    const hasPrimary = Boolean(cfg.primaryLabel && typeof cfg.onPrimary === 'function');
-    const canLocate = Boolean(cfg.target && isVisible(cfg.target) && !hasPrimary);
-    const renderKey = `${cfg.step}|${cfg.title}|${cfg.desc}|${cfg.hint || ''}|${cfg.primaryLabel || ''}|${posClass}|${canLocate ? 1 : 0}`;
-    if (card.dataset.renderKey === renderKey) {
+    const primaryLabel = cfg.primaryLabel || (target ? '点这里继续' : '重试定位');
+    const renderKey = `${step}|${cfg.title}|${cfg.desc}|${cfg.hint || ''}|${primaryLabel}|${posClass}|${target ? 1 : 0}`;
+    if (!isNewCard && card.dataset.renderKey === renderKey) {
       return;
     }
     card.dataset.renderKey = renderKey;
 
+    const dots = [1, 2, 3, 4, 5, 6]
+      .map((n) => `<span class="${n < step ? 'done' : n === step ? 'active' : ''}"></span>`)
+      .join('');
+
     card.innerHTML = `
       <div class="sh-tour-head">
-        <span class="sh-tour-badge">${COMPASS_SVG}<span>新手教程 · 第 ${cfg.step}/6 步</span></span>
+        <span class="sh-tour-badge">${COMPASS_SVG}<span>新手教程 · 第 ${step}/6 步</span></span>
         <button type="button" class="sh-tour-skip" data-tour-skip>跳过引导</button>
       </div>
       <h3 class="sh-tour-title">${cfg.title}</h3>
@@ -509,22 +882,19 @@
       <div class="sh-tour-actions">
         <span class="sh-tour-hint">${cfg.hint || ''}</span>
         <div class="sh-tour-btns">
-          ${canLocate ? '<button type="button" class="sh-tour-btn primary" data-tour-go>点这里继续</button>' : ''}
-          ${hasPrimary ? `<button type="button" class="sh-tour-btn primary" data-tour-primary>${cfg.primaryLabel}</button>` : ''}
+          <button type="button" class="sh-tour-btn" data-tour-prev aria-label="上一步">上一步</button>
+          <button type="button" class="sh-tour-btn primary" data-tour-next data-tour-go data-tour-primary>${primaryLabel}</button>
         </div>
       </div>
+      <p class="sh-tour-status" data-tour-status role="status" hidden></p>
     `;
 
     card.querySelector('[data-tour-skip]')?.addEventListener('click', skipTour);
-    card.querySelector('[data-tour-go]')?.addEventListener('click', () => {
-      if (cfg.target && isVisible(cfg.target)) {
-        cfg.target.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        cfg.target.click();
-      }
-    });
-    if (hasPrimary) {
-      card.querySelector('[data-tour-primary]')?.addEventListener('click', cfg.onPrimary);
-    }
+    card.querySelector('[data-tour-prev]')?.addEventListener('click', goToPreviousSnapshot);
+    card.querySelector('[data-tour-next]')?.addEventListener('click', activateContinue);
+
+    updateStatus(liveStatus);
+    setBusy(inFlight);
   }
 
   function scheduleRender() {
@@ -535,25 +905,8 @@
     });
   }
 
-  // 监听点击与页面变动，实现零侵入实时跟进
-  document.addEventListener('click', (event) => {
-    const el = event.target instanceof Element ? event.target : null;
-    if (!el) return;
-    if (el.closest('[data-seed-sample]')) {
-      const st = loadState();
-      if (st?.active) {
-        st.step = 2;
-        saveState(st);
-      }
-    }
-    if (currentPageKind() === 'scrapbook' && el.closest('[data-action="back"]')) {
-      const st = loadState();
-      if (st?.active) {
-        st.visitedScrapbook = true;
-        st.step = Math.max(st.step || 5, 5);
-        saveState(st);
-      }
-    }
+  // 监听点击与页面变动，实现零侵入实时跟进（不在点击时提前自增步骤）
+  document.addEventListener('click', () => {
     setTimeout(scheduleRender, 120);
     setTimeout(scheduleRender, 450);
   }, true);
@@ -575,13 +928,21 @@
     return res;
   };
   window.addEventListener('popstate', () => setTimeout(scheduleRender, 80));
-  window.addEventListener('resize', scheduleRender);
+  window.addEventListener('resize', () => {
+    onViewportChange();
+    scheduleRender();
+  });
+  window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('scroll', onViewportChange);
+    window.visualViewport.addEventListener('resize', onViewportChange);
+  }
 
   function boot() {
     const observer = new MutationObserver((mutations) => {
       const onlySelf = mutations.every((m) => {
         const el = m.target instanceof Element ? m.target : m.target?.parentElement;
-        return Boolean(el && el.closest('#sh-tour-card, #sh-tour-reopen, [data-tour-me-card]'));
+        return Boolean(el && el.closest('#sh-tour-card, #sh-tour-reopen, #sh-tour-ring, [data-tour-me-card]'));
       });
       if (!onlySelf) scheduleRender();
     });
@@ -598,5 +959,10 @@
     boot();
   }
 
-  window.ShanHaiOnboardingTour = { restart: restartTour, skip: skipTour, complete: completeTour };
+  window.ShanHaiOnboardingTour = {
+    restart: restartTour,
+    skip: skipTour,
+    complete: completeTour,
+    previous: goToPreviousSnapshot,
+  };
 })();

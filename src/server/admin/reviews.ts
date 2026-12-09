@@ -1,9 +1,11 @@
+import { z } from "zod";
 import { randomUUID } from "node:crypto";
 import { Prisma, ProviderStatus, type ProviderApplication } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { recordAdminAction } from "./audit";
 import { isDemoSuper } from "./demo";
 import { areaCentre } from "@/lib/regions";
+import { adminListFields, createdAtRange, dateRangeError, isOrderedDateRange, listPagination } from "./list-query";
 
 /** 与种子里的全能宠托师一致：服务半径近似不限（数据库 Int 上限内）。 */
 const ALL_RADIUS_M = 2_000_000_000;
@@ -54,20 +56,32 @@ async function itemProjection(application: ProviderApplication, names: Map<strin
   };
 }
 
-export async function listReviewApplications(input: { status?: ReviewStatus; q?: string; page?: number }) {
-  const page = Math.max(1, input.page ?? 1), pageSize = 20;
-  const filter: Prisma.ProviderApplicationWhereInput = { ...(input.status ? { status: fromStatus[input.status] } : {}) };
-  const [all, total] = await Promise.all([
-    prisma.providerApplication.findMany({ where: filter, orderBy: [{ updatedAt: "desc" }, { id: "desc" }] }),
-    prisma.providerApplication.count({ where: filter }),
-  ]);
+export const adminReviewsListSchema = z.object({
+  ...adminListFields,
+  status: z.enum(["PENDING", "NEEDS_MORE_INFO", "APPROVED", "REJECTED"]).optional(),
+  district: z.string().trim().min(1).max(80).optional(),
+  sortBy: z.enum(["createdAt", "updatedAt", "status"]).optional(),
+}).refine(isOrderedDateRange, dateRangeError);
+
+export async function listReviewApplications(input: Partial<z.infer<typeof adminReviewsListSchema>>) {
+  const { page, pageSize, skip } = listPagination(input);
+  const { status, district, sortBy = "updatedAt", sortDir = "desc" } = input;
+  const createdAt = createdAtRange(input);
+  const where: Prisma.ProviderApplicationWhereInput = {
+    ...(status ? { status: fromStatus[status] } : {}),
+    ...(district ? { districts: { has: district } } : {}),
+    ...(createdAt ? { createdAt } : {}),
+  };
+  const all = await prisma.providerApplication.findMany({ where, orderBy: [{ [sortBy]: sortDir }, { id: sortDir }] });
   const nameRows = await prisma.user.findMany({ where: { id: { in: all.map((row) => row.applicantId) } }, select: { id: true, displayName: true, avatarUrl: true } });
   const names = new Map(nameRows.map((row) => [row.id, { displayName: row.displayName, avatarUrl: row.avatarUrl }]));
   const term = input.q?.trim().toLowerCase() ?? "";
   const matched = term ? all.filter((row) =>
-    row.id.toLowerCase().includes(term) || names.get(row.applicantId)?.displayName.toLowerCase().includes(term)) : all;
-  const items = await Promise.all(matched.slice((page - 1) * pageSize, page * pageSize).map((row) => itemProjection(row, names)));
-  return { items, total: term ? matched.length : total, page, pageSize };
+    row.id.toLowerCase().includes(term) ||
+    names.get(row.applicantId)?.displayName.toLowerCase().includes(term) ||
+    row.districts.some((area) => area.toLowerCase().includes(term))) : all;
+  const items = await Promise.all(matched.slice(skip, skip + pageSize).map((row) => itemProjection(row, names)));
+  return { items, total: matched.length, page, pageSize };
 }
 
 export async function getReviewApplication(id: string) {

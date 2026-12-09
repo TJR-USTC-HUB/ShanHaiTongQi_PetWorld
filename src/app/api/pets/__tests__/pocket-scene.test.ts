@@ -6,7 +6,7 @@ import { GET, POST } from "../[id]/pocket/[[...action]]/route";
 import { POST as createPet } from "../route";
 import { POCKET_PRESET_SCENES } from "@/server/pocket/scenes";
 
-const db = vi.hoisted(() => ({ $transaction: vi.fn(), $executeRaw: vi.fn(), pet: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() }, petPocketTwin: { upsert: vi.fn() }, petPocketAsset: { create: vi.fn(), findMany: vi.fn() }, idempotencyRecord: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() } }));
+const db = vi.hoisted(() => ({ $transaction: vi.fn(), $executeRaw: vi.fn(), pet: { findUnique: vi.fn(), update: vi.fn(), create: vi.fn() }, managedRecordState: { findUnique: vi.fn(), findMany: vi.fn() }, petPocketTwin: { upsert: vi.fn() }, petPocketAsset: { create: vi.fn(), findMany: vi.fn() }, idempotencyRecord: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() } }));
 vi.mock("@/server/db", () => ({ prisma: db }));
 vi.mock("@/server/auth/session", async (original) => ({ ...await original<typeof import("@/server/auth/session")>(), requireCurrentUser: vi.fn() }));
 // Other actions are outside this route test. Keep request-key validation real.
@@ -61,6 +61,14 @@ describe("口袋换场景", () => {
     db.pet.create.mockImplementation(async ({ data }) => ({ id: "new-pet", ...data }));
     const response = await createPet(new NextRequest("http://localhost/api/pets", { method: "POST", body: JSON.stringify({ name: " 奶牛 ", species: " 猫 ", birthApprox: " 2024-02 ", profile: { coatColor: " 黑白 ", weight: 4.2, temperament: " 温顺 ", dietaryTaboo: [" 牛奶 "], careReminders: " 每日梳毛 " } }) }));
     expect(response.status).toBe(201);
-    expect(db.pet.create).toHaveBeenCalledWith({ data: expect.objectContaining({ ownerId: "owner-1", name: "奶牛", species: "猫", birthApprox: "2024-02", profile: { coatColor: "黑白", weight: 4.2, temperament: "温顺", dietaryTaboo: ["牛奶"], careReminders: "每日梳毛" } }) });
+    // 档案同时写入规范字段与手机端历史字段名：旧页面读 color/personality/taboos/careNotes 时不能丢值，
+    // 新页面读 coatColor/temperament/dietaryTaboo/careReminders 时值一致。
+    expect(db.pet.create).toHaveBeenCalledWith({ data: expect.objectContaining({
+      ownerId: "owner-1", name: "奶牛", species: "猫", birthApprox: "2024-02",
+      profile: expect.objectContaining({
+        coatColor: "黑白", weight: 4.2, temperament: "温顺", dietaryTaboo: ["牛奶"], careReminders: "每日梳毛",
+        color: "黑白", personality: "温顺", taboos: ["牛奶"], careNotes: "每日梳毛",
+      }),
+    }) });
   });
 });

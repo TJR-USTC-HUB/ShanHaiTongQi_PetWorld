@@ -4,7 +4,7 @@ import { providerServesArea } from "./area";
 import { prisma as defaultPrisma } from "@/server/db";
 
 export class OrderError extends Error {
-  constructor(public readonly code: "NOT_FOUND" | "FORBIDDEN" | "CONFLICT", message: string, public readonly status = code === "FORBIDDEN" ? 403 : code === "NOT_FOUND" ? 404 : 409) { super(message); }
+  constructor(public readonly code: "NOT_FOUND" | "FORBIDDEN" | "CONFLICT" | "INVALID_INPUT", message: string, public readonly status = code === "FORBIDDEN" ? 403 : code === "NOT_FOUND" ? 404 : code === "INVALID_INPUT" ? 400 : 409) { super(message); }
 }
 
 export const ORDER_TRANSITIONS: Readonly<Record<OrderStatusV13, readonly OrderStatusV13[]>> = {

@@ -1,0 +1,80 @@
+/* Native disclosure chrome for progress child <details>. Scoped strictly here.
+   Existing font family/size rules elsewhere stay authoritative. */
+.pw-progress .pw-progress-child-disclosure {
+  margin: 0;
+}
+
+.pw-progress .pw-progress-child-disclosure > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 6px 4px 6px 0;
+  cursor: pointer;
+  list-style: none;
+  overflow-wrap: anywhere;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pw-progress .pw-progress-child-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pw-progress .pw-progress-child-disclosure > summary::marker {
+  content: '';
+}
+
+/* Tiny chevron drawn with borders (no emoji, no global animation). */
+.pw-progress .pw-progress-child-disclosure > summary::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  margin-right: 2px;
+  border-right: 1.5px solid #a8907c;
+  border-bottom: 1.5px solid #a8907c;
+  transform: rotate(-45deg);
+  transition: transform .15s ease;
+}
+
+.pw-progress .pw-progress-child-disclosure[open] > summary::before {
+  transform: rotate(45deg);
+}
+
+.pw-progress .pw-progress-child-disclosure > summary:focus-visible {
+  outline: 2px solid #e6bfa5;
+  outline-offset: 2px;
+  border-radius: 10px;
+}
+
+/* Slight hierarchy so summary groups read as one block without clutter. */
+.pw-progress .pw-progress-child-disclosure > .pw-progress-title {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.pw-progress .pw-progress-child-disclosure > .pw-progress-text {
+  margin-top: 2px;
+  color: #8b7668;
+}
+
+.pw-progress .pw-progress-child-disclosure > :not(summary) {
+  padding-left: 16px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pw-progress .pw-progress-child-disclosure > summary::before {
+    transition: none;
+  }
+}
+
+.pw-progress .pw-progress-child-heading { flex: 1 1 auto; min-width: 0; display: grid; gap: 4px; }
+
+/* Reserve only the measured companion clearance so the last progress button can
+   scroll above the floating dock/bubble. --pw-companion-clearance is set on the
+   app-frame shell (defaults to 0 via fallback); when the dock is hidden or the
+   clearance is 0 this collapses to the existing 20px padding. No other rules. */
+.pw-progress[data-progress-scope] {
+  padding-bottom: calc(20px + var(--pw-companion-clearance, 0px));
+}
+@media (prefers-reduced-motion: reduce) { .pw-progress .pw-progress-child-disclosure > summary::before { transition: none; } }

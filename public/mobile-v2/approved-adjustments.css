@@ -1,0 +1,69 @@
+/* Scoped spacing and interaction changes. Existing font definitions stay authoritative. */
+.v3-id-card { padding: 12px 14px; }
+.v3-id-head { margin-bottom: 5px; }
+.v3-id-main { gap: 10px; }
+.v3-id-main .v2-pet-avatar { width: 52px; height: 52px; flex-basis: 52px; }
+.v3-id-summary { display: block; overflow: visible; -webkit-line-clamp: unset; margin-top: 3px; }
+.v5-profile-facts { margin-top: 9px; padding-top: 9px; gap: 7px 12px; }
+.v5-profile-facts dt { margin-bottom: 1px; }
+.v5-profile-facts dd { display: block; overflow: visible; -webkit-line-clamp: unset; }
+.v3-id-foot { margin-top: 8px; padding-top: 7px; gap: 10px; }
+.history-header-actions { display: flex; align-items: center; gap: 8px; }
+.history-icon-button { width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center; padding: 0; border: 1px solid #e6d5c3; border-radius: 50%; color: #6b4f3a; background: #fffdf9; flex-shrink: 0; }
+.history-icon-button[data-history-create] { color: #c94f35; background: #fff1e6; }
+.history-icon-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.history-icon-button:disabled { opacity: .45; }
+.history-icon-button[hidden] { display: none; }
+.sh-tour-highlight { animation: none !important; box-shadow: 0 0 0 3px rgba(232,116,42,.10) !important; }
+#sh-tour-ring { position: fixed; z-index: 49; pointer-events: none; border-radius: 18px; }
+#sh-tour-ring > span { position: absolute; inset: 0; border: 2px solid #e8742a; border-radius: inherit; opacity: 0; animation: sh-target-wave 2.4s ease-out infinite; transform-origin: center; }
+#sh-tour-ring > span + span { animation-delay: 1.2s; }
+@keyframes sh-target-wave { 0% { transform: scale(1); opacity: .7; } 85%,100% { transform: scale(1.075,1.1); opacity: 0; } }
+.sh-tour-reopen { top: 45%; right: 8px; width: auto; min-width: 56px; min-height: 44px; padding: 8px 10px; border-radius: 15px; touch-action: none; user-select: none; font-family: inherit; }
+body[data-pocket-standalone] .sh-tour-reopen { top: 45%; right: 8px; }
+.sh-tour-btns { flex-wrap: wrap; justify-content: flex-end; }
+.sh-tour-btn { min-height: 40px; }
+.sh-tour-hint[role=status] { line-height: 1.5; }
+@media (prefers-reduced-motion: reduce) { #sh-tour-ring > span { animation: none; } .sh-tour-highlight { outline-offset: 3px; } }
+
+/* Keep the latest-order overview calm; full evidence is expanded on demand. */
+.pw-progress { display: grid; gap: 14px; padding: 3px 0 20px; }
+.pw-progress-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pw-progress-head button { border: 0; background: none; color: #795d49; min-height: 40px; }
+.pw-progress-summary { border: 1px solid #ead8c4; border-radius: 22px; background: linear-gradient(145deg,#fffdf9,#fff2e6); padding: 18px; box-shadow: 0 5px 0 rgba(219,199,178,.2); }
+.pw-progress-summary h1 { margin: 5px 0 8px; }
+.pw-progress-summary p { margin: 0; line-height: 1.7; }
+.pw-progress-eyebrow { color: #9a7d66; font-size: 12px; letter-spacing: .5px; }
+.pw-progress-action { padding-top: 10px; margin-top: 12px !important; border-top: 1px dashed #dfc7b1; color: #b9531a; }
+.pw-progress-list { list-style: none; padding: 0 0 0 12px; margin: 1px 0; }
+.pw-progress-node { position: relative; padding: 0 0 18px 24px; border-left: 1px solid #dfcdbb; }
+.pw-progress-node:last-child { border-left-color: transparent; padding-bottom: 0; }
+.pw-progress-dot { position: absolute; top: 20px; left: -6px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid #fffaf3; background: #cdbdad; box-shadow: 0 0 0 1px #dfcdbb; }
+.pw-progress-node[data-state=done] > .pw-progress-dot { background: #7a9e87; }
+.pw-progress-node[data-state=active] > .pw-progress-dot { background: #e8674a; box-shadow: 0 0 0 4px #fbe4d9; }
+.pw-progress-node[data-state=attention] > .pw-progress-dot { background: #c0863c; }
+.pw-progress-card { background: rgba(255,253,249,.92); border: 1px solid #eaded1; border-radius: 18px; padding: 14px; }
+.pw-progress-node[data-state=active] > .pw-progress-card { border-color: #efb29a; }
+.pw-progress-card summary { cursor: pointer; list-style: none; display: grid; gap: 6px; }
+.pw-progress-card summary::-webkit-details-marker { display: none; }
+.pw-progress-title { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.pw-progress-title strong { overflow-wrap: anywhere; }
+.pw-progress-label { font-size: 11px; color: #8b7668; background: #f3ece3; border-radius: 999px; padding: 3px 7px; white-space: nowrap; }
+.pw-progress-meta { display: flex; flex-wrap: wrap; gap: 5px 12px; color: #9a8578; font-size: 12px; }
+.pw-progress-text { line-height: 1.7; margin: 8px 0 0; overflow-wrap: anywhere; }
+.pw-progress-links { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 12px; }
+.pw-progress-links button { font: inherit; font-size: 12px; min-height: 36px; border: 1px solid #e4d4c2; border-radius: 10px; padding: 6px 10px; background: #fff7ed; color: #a65a36; }
+.pw-progress-children { list-style: none; margin: 12px 0 0; padding: 0 0 0 12px; border-left: 1px dashed #dfcdbb; }
+.pw-progress-child { padding: 0 0 12px; }
+.pw-progress-child:last-child { padding-bottom: 0; }
+.pw-progress-child p { margin: 4px 0; line-height: 1.6; }
+.pw-order-tabs { display: flex; gap: 7px; overflow-x: auto; padding: 2px 0 6px; }
+.pw-order-tabs button { min-height: 40px; padding: 7px 13px; white-space: nowrap; border: 1px solid #e8d8c8; border-radius: 12px; background: #fffdf9; color: #846d5b; font: inherit; }
+.pw-order-tabs button[aria-selected=true] { background: #fbe7d7; color: #ac5535; border-color: #e6bfa5; }
+.pw-order-fields { display: grid; gap: 12px; margin: 0; }
+.pw-order-fields > div { min-width: 0; }
+.pw-order-fields dt { font-size: 12px; color: #9a8578; margin-bottom: 4px; }
+.pw-order-fields dd { margin: 0; line-height: 1.7; overflow-wrap: anywhere; }
+.pw-order-picker { width: 100%; min-height: 44px; border: 1px solid #e4d4c2; border-radius: 12px; background: #fffdf9; padding: 8px 10px; color: inherit; font: inherit; }
+.pw-inline-error { border: 1px solid #edc1b4; color: #a94932; background: #fff4ee; border-radius: 14px; padding: 12px; line-height: 1.7; }
+

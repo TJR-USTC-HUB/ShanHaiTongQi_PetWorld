@@ -148,7 +148,7 @@ export async function buildStageInput(orderId: string, stage: AgentStage, trigge
           include: {
             tasks: {
               include: {
-                evidences: { select: { id: true, taskId: true, evidenceRole: true, sourceState: true, sha256: true, receivedAt: true }, orderBy: { createdAt: "asc" } },
+                evidences: { where: { withdrawnAt: null }, select: { id: true, taskId: true, evidenceRole: true, sourceState: true, sha256: true, receivedAt: true }, orderBy: { createdAt: "asc" } },
                 verifications: { orderBy: { createdAt: "desc" }, take: 10 },
                 issues: { orderBy: { createdAt: "desc" }, take: 10 },
               },
@@ -291,7 +291,7 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       }) };
     },
     async get_submission(input, context) {
-      const task = await db.taskV13.findFirstOrThrow({ where: { id: String(input.taskId), orderId: context.orderId }, include: { evidences: { select: { id: true, evidenceRole: true, capturedAt: true, receivedAt: true, duplicateFlag: true }, orderBy: { createdAt: "asc" } } } });
+      const task = await db.taskV13.findFirstOrThrow({ where: { id: String(input.taskId), orderId: context.orderId }, include: { evidences: { where: { withdrawnAt: null }, select: { id: true, evidenceRole: true, capturedAt: true, receivedAt: true, duplicateFlag: true }, orderBy: { createdAt: "asc" } } } });
       // 带上每张照片的角色（前图/后图/单张）和协议要求的角色，模型才知道“已传什么、还缺什么”，不用反复查询
       const required = Array.isArray(task.requiredEvidence) ? task.requiredEvidence.filter((item): item is string => typeof item === "string") : [];
       const uploaded = new Set(task.evidences.map((item) => item.evidenceRole));
@@ -332,7 +332,7 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       const taskRef = String(input.taskId);
       const task = await db.taskV13.findFirst({
         where: { orderId: context.orderId, OR: [{ id: taskRef }, { code: taskRef }] },
-        include: { visit: true, evidences: { select: { id: true } } },
+        include: { visit: true, evidences: { where: { withdrawnAt: null }, select: { id: true } } },
       });
       if (!task) throw new Error("AGENT_TASK_NOT_FOUND");
       const contract = await db.careContractV13.findUnique({ where: { orderId_version: { orderId: context.orderId, version: Number(input.contractVersion) } }, select: { content: true, version: true } });
@@ -407,7 +407,7 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       });
     },
     async write_report_draft(input, context) {
-      const order = await db.order.findUnique({ where: { id: context.orderId }, include: { contracts: { orderBy: { version: "desc" }, take: 1 }, tasksV13: { include: { evidences: true, issues: true, verifications: { orderBy: { version: "desc" }, take: 1 } } } } });
+      const order = await db.order.findUnique({ where: { id: context.orderId }, include: { contracts: { orderBy: { version: "desc" }, take: 1 }, tasksV13: { include: { evidences: { where: { withdrawnAt: null } }, issues: true, verifications: { orderBy: { version: "desc" }, take: 1 } } } } });
       if (!order) throw new Error("ORDER_NOT_FOUND");
       const contractVersion = order.contracts[0]?.version ?? order.tasksV13[0]?.contractVersion ?? 1;
       const allowedRefs = new Set(order.tasksV13.flatMap((task) => [task.id, ...task.evidences.map((evidence) => evidence.id), ...task.issues.map((issue) => issue.id), ...task.verifications.map((verification) => verification.id)]));

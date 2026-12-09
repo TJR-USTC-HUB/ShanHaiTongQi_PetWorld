@@ -11,10 +11,10 @@
   <!-- 引入温馨手写感与圆润中文字体 -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@400;500;700&family=ZCOOL+KuaiLe&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Ma+Shan+Zheng&family=Noto+Sans+SC:wght@400;500;700&display=swap" rel="stylesheet">
   <link href="/pet-world-companion.css" rel="stylesheet">
   <link href="/pet-world-sitter-tasks.css" rel="stylesheet">
-  <link href="/mobile-v2/onboarding-tour.css" rel="stylesheet">
+  <link href="/fonts/project-fonts.css" rel="stylesheet">
 
   <style>
     /* ================= 设计令牌与全局质感 ================= */
@@ -612,6 +612,8 @@
     .pw-spinner { display:inline-block; width:11px; height:11px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:pw-spin .7s linear infinite; vertical-align:-2px; }
     body.pw-loading #main-content button.coral-sticker-btn[disabled]::before, body.pw-loading #main-content .pw-btn-primary[disabled]::before { content:""; display:inline-block; width:11px; height:11px; margin-right:6px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; animation:pw-spin .7s linear infinite; vertical-align:-2px; }
   </style>
+<link rel="stylesheet" href="/mobile-v2/onboarding-tour.css">
+  <link rel="stylesheet" href="/mobile-v2/progress-disclosure.css">
 </head>
 <body>
 
@@ -651,7 +653,10 @@
       <div class="history-drawer-frosted" aria-hidden="true"></div>
       <div class="history-drawer-head flex items-center justify-between px-4 pt-4 pb-3">
         <div><h2 class="font-hand text-xl text-[#3B2B21]">历史会话</h2><p id="history-sub" class="text-[11px] text-[#7F6C5D]">每次任务的内容和时间</p></div>
-        <button onclick="closeHistory()" aria-label="关闭历史会话" class="text-xs bg-[#FFFDF9]/90 border border-[#E6D5C3] text-[#4A3A2E] px-3 py-1 rounded-full shadow-xs">关闭</button>
+        <div class="history-header-actions">
+          <button type="button" onclick="PetWorldHistory.startNew()" data-history-create data-testid="history-new-chat" aria-label="新建照护对话" title="新建照护对话" class="history-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" onclick="closeHistory()" aria-label="关闭历史会话" title="关闭历史会话" class="history-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+        </div>
       </div>
       <div id="history-list" class="history-drawer-body flex-1 overflow-y-auto px-4 pb-8"></div>
     </aside>
@@ -663,8 +668,9 @@
 
     <!-- 底部悬浮：AI 宠物伙伴「小栖 / 阿浪」互动区 -->
     <div id="pet-companion-dock" class="absolute bottom-[82px] left-3 right-3 z-30 pointer-events-none flex items-end justify-between px-1">
-      <!-- 左侧/中部对话气泡 -->
-      <div id="pet-bubble" onclick="handlePetTap()" class="pointer-events-auto cursor-pointer max-w-[235px] bg-[#FFFDF9] border-[1.5px] border-[#6B4F3A] rounded-2xl rounded-br-sm px-3 py-1.5 shadow-[2px_3px_0px_rgba(90,70,56,0.12)] mb-2 ml-2 bubble-pop transition-transform hover:scale-[1.02]">
+      <!-- 左侧/中部对话气泡（可关闭） -->
+      <div id="pet-bubble" onclick="handlePetTap()" class="pointer-events-auto cursor-pointer relative max-w-[235px] bg-[#FFFDF9] border-[1.5px] border-[#6B4F3A] rounded-2xl rounded-br-sm pl-3 pr-7 py-1.5 shadow-[2px_3px_0px_rgba(90,70,56,0.12)] mb-2 ml-2 bubble-pop transition-transform hover:scale-[1.02]">
+        <button type="button" aria-label="关闭伙伴提示" onclick="event.stopPropagation(); window.closePetBubble && window.closePetBubble()" class="v3-bubble-close">×</button>
         <div class="flex items-center gap-1 mb-0.5">
           <span id="pet-name-tag" class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-[#8FB8D8]/30 text-[#3B2B21]">小栖 · 照护管家</span>
           <span class="text-[10px] text-[#9A8578]">点我互动</span>
@@ -672,21 +678,27 @@
         <p id="pet-bubble-text" class="text-xs text-[#3B2B21] leading-snug font-medium">我盯着呢，你去忙~</p>
       </div>
 
-      <!-- 右侧小栖/阿浪角色 -->
-      <button type="button" id="pet-avatar-btn" class="pointer-events-auto cursor-pointer relative w-[76px] h-[72px] flex items-end justify-center select-none group" title="点小栖互动，长按查看本单记录">
-        <!-- 爱心飘出容器 -->
-        <div id="pet-hearts-layer" class="absolute -top-4 left-2 right-2 h-8 pointer-events-none"></div>
-        <!-- 宠物形象容器 -->
-        <div id="pet-svg-container" class="w-full h-full pet-breathe"></div>
-      </button>
+      <!-- 右侧小栖/阿浪角色（支持拖拽与隐藏） -->
+      <div id="pet-avatar-wrap" class="pointer-events-auto relative ml-auto select-none">
+        <button type="button" id="pet-dock-close" aria-label="隐藏伙伴形象" onclick="event.stopPropagation(); window.hideCompanionDock && window.hideCompanionDock()" class="v4-dock-close">×</button>
+        <button type="button" id="pet-avatar-btn" class="cursor-grab active:cursor-grabbing relative w-[76px] h-[72px] flex items-end justify-center select-none group touch-none" title="拖动可移动位置，轻触互动，长按看记录">
+          <!-- 爱心飘出容器 -->
+          <div id="pet-hearts-layer" class="absolute -top-4 left-2 right-2 h-8 pointer-events-none"></div>
+          <!-- 宠物形象容器 -->
+          <div id="pet-svg-container" class="w-full h-full pet-breathe"></div>
+        </button>
+      </div>
     </div>
+    <button type="button" id="pet-companion-restore" aria-label="唤出照护伙伴" onclick="window.showCompanionDock && window.showCompanionDock()" class="v4-dock-restore" style="display:none">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="14" r="4"/><circle cx="7" cy="9" r="2"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="7" r="2"/><circle cx="18" cy="10" r="2"/></svg>
+    </button>
 
     <!-- 底部手账风 Tab 导航栏 -->
     <nav id="app-nav" class="h-[72px] bg-[#FFFDF9] px-2 pb-2 pt-1 flex items-center justify-around relative z-20 shrink-0 shadow-[0_-4px_12px_rgba(59,43,33,0.04)]"></nav>
 
-    <!-- 底部对话输入条（仅「发布需求」页显示） -->
-    <div id="chat-composer" class="hidden absolute left-0 right-0 bottom-[80px] z-30 px-3 pt-4 pb-2">
-      <div class="absolute inset-0 bg-gradient-to-t from-[#FFF9F3] via-[#FFF9F3]/92 to-transparent pointer-events-none"></div>
+    <!-- 底部对话输入条（磨砂玻璃渐变过渡，仅「发布需求」页显示） -->
+    <div id="chat-composer" class="hidden absolute left-0 right-0 bottom-[72px] z-30 px-3 pt-6 pb-2.5 v3-frosted-composer">
+      <div id="chat-floating-addr-slot" class="v3-chat-br-slot"></div>
       <div class="relative">
         <!-- 快捷短语 -->
         <div class="flex gap-1.5 overflow-x-auto h-scroll-strip mb-1.5 pl-0.5">
@@ -730,9 +742,28 @@
     </div>
 
     <!-- 轻提示 Toast（替代 alert） -->
-    <div id="toast-msg" class="hidden absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-[#3B2B21] text-[#FFF8F1] text-xs px-4 py-2 rounded-full shadow-lg whitespace-nowrap">
+    <div id="toast-msg" class="hidden absolute top-12 left-1/2 -translate-x-1/2 z-[140] bg-[#3B2B21] text-[#FFF8F1] text-xs px-4 py-2 rounded-full shadow-lg whitespace-nowrap">
       提示信息
     </div>
+    <!-- 顶层全局弹窗宿主（覆盖整机框架，永不被顶栏挤压） -->
+    <div id="v3-modal-root"></div>
+    <script>
+      window.setV3Modal = function (html) {
+        const host = document.getElementById('v3-modal-root');
+        if (host) host.innerHTML = html || '';
+      };
+      window.closePetBubble = function () {
+        const b = document.getElementById('pet-bubble');
+        if (b) { b.style.display = 'none'; window.__petBubbleClosed = true; }
+      };
+      document.addEventListener('click', function (e) {
+        const av = e.target instanceof Element ? e.target.closest('#pet-avatar-btn') : null;
+        if (av && window.__petBubbleClosed) {
+          const b = document.getElementById('pet-bubble');
+          if (b) { b.style.display = ''; window.__petBubbleClosed = false; }
+        }
+      }, true);
+    </script>
   </div>
 
   <script>
@@ -2286,6 +2317,9 @@
         case 'profile':
           container.innerHTML = renderProfilePage();
           break;
+        case 'orders':
+          container.innerHTML = typeof renderOrdersPage === 'function' ? renderOrdersPage() : renderProfilePage();
+          break;
         default:
           container.innerHTML = renderHomePage();
       }
@@ -2312,12 +2346,13 @@
   <script src="/pet-world-photo.js" defer></script>
   <script src="/pet-world-verification.js" defer></script>
   <script src="/pet-world-history.js" defer></script>
+  <script src="/mobile-v2/progress-disclosure.js" defer></script>
   <script src="/pet-world-owner.js" defer></script>
   <script src="/pet-world-archive.js" defer></script>
   <script src="/pet-world-sitter.js" defer></script>
   <script src="/pet-world-companion-state.js" defer></script>
   <script src="/pet-world-companion.js" defer></script>
   <script src="/pet-world-navigation.js" defer></script>
-  <script src="/mobile-v2/onboarding-tour.js" defer></script>
+<script src="/mobile-v2/onboarding-tour.js" defer></script>
 </body>
 </html>

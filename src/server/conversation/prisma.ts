@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, type AgentSession } from "@prisma/client";
 import { normalizeSpecies } from "@/lib/contracts/service-type";
 import {
   conversationContextSchema,
@@ -14,13 +14,16 @@ import {
   type ParsedRequest,
 } from "@/lib/contracts";
 import { prisma as defaultPrisma } from "@/server/db";
+import { profileAliases } from "@/server/pet-profile";
 import { addressIdFromReference, readOwnedServiceAddress } from "@/server/addresses";
 import { areaCentre } from "@/lib/regions";
 import { classifySession } from "./session-lifecycle";
+import { assertRuntimeAvailable, filterActiveIds, lockStateKey, type RuntimeResource } from "@/server/admin/managed-state";
 import { suggestPetProfileUpdate } from "./profile-update";
 import type { LlmAdapter } from "@/server/ai/llm";
 
 type Db = typeof defaultPrisma;
+const CONVERSATIONS: RuntimeResource = "conversations";
 export type ConversationMessageRole = "user" | "assistant" | "system";
 export type ConversationMessage = {
   id: string;
@@ -39,6 +42,11 @@ export class ConversationPersistenceError extends Error {
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+/** Deterministic advisory lock key shared with admin state mutations for one conversation. */
+function conversationLockKey(conversationId: string): string {
+  return `mutate:conversations:${conversationId}`;
 }
 
 function petContext(pet: { id: string; name: string; species: string; profile: Prisma.JsonValue }): ConversationState["context"]["pets"][number] {
@@ -103,7 +111,89 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
    */
   private async refreshPetContext(state: ConversationState): Promise<ConversationState> {
     const pets = await this.db.pet.findMany({ where: { ownerId: state.ownerId }, select: { id: true, name: true, species: true, profile: true }, orderBy: { createdAt: "asc" }, take: 20 });
-    return conversationStateSchema.parse({ ...state, context: { ...state.context, pets: pets.map(petContext) } });
+    // Administratively archived/disabled pets must never be silently handed to
+    // the AI as conversation context, even though the row still exists.
+    const { activeIds } = await filterActiveIds("pets", pets.map((pet) => pet.id), this.db);
+    const activeSet = new Set(activeIds);
+    const active = pets.filter((pet) => activeSet.has(pet.id));
+    return conversationStateSchema.parse({ ...state, context: { ...state.context, pets: active.map(petContext) } });
+  }
+
+  /**
+   * Runtime write gate for one conversation. Historical reads keep working after
+   * admin archive (archive never deletes history); only writes are denied.
+   *
+   * Pass the surrounding transaction (`tx`) when the write itself runs inside a
+   * transaction, so the archived/disabled row is read from the same snapshot
+   * that the write will observe. Callers holding the `mutate:conversations:<id>`
+   * advisory lock guarantee no admin archive can commit between the gate and the
+   * write.
+   */
+  private async assertConversationWritable(conversationId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    try {
+      await assertRuntimeAvailable(CONVERSATIONS, conversationId, {}, tx ?? this.db);
+    } catch (error) {
+      if (error instanceof Error && "code" in error) {
+        const code = (error as { code?: unknown }).code;
+        if (code === "RECORD_ARCHIVED") throw new ConversationPersistenceError("FORBIDDEN", "会话已归档，不可继续写入");
+        if (code === "RECORD_DISABLED") throw new ConversationPersistenceError("FORBIDDEN", "会话已被禁用，不可继续写入");
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Runtime write gate for one pet. Admin archive/disable of a pet must block
+   * profile mutations even though the conversation itself is still live. Pass
+   * the surrounding transaction so the check observes the same snapshot as the
+   * guarded write.
+   */
+  private async assertPetWritable(petId: string, tx?: Prisma.TransactionClient): Promise<void> {
+    if (tx) await lockStateKey(tx, `mutate:pets:${petId}`);
+    try {
+      await assertRuntimeAvailable("pets", petId, {}, tx ?? this.db);
+    } catch (error) {
+      if (error instanceof Error && "code" in error) {
+        const code = (error as { code?: unknown }).code;
+        if (code === "RECORD_ARCHIVED") throw new ConversationPersistenceError("FORBIDDEN", "宠物档案已归档，不可修改");
+        if (code === "RECORD_DISABLED") throw new ConversationPersistenceError("FORBIDDEN", "宠物档案已被禁用，不可修改");
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Find the newest session for an owner (optionally bound to an order) that is
+   * neither archived by lifecycle phase nor hidden by admin ManagedRecordState.
+   *
+   * Pages the actual `agentSession` rows in stable `updatedAt desc, id desc`
+   * order and batch-filters each page through ManagedRecordState until the first
+   * live row appears. This never applies a global numeric cap on managed states,
+   * so >5000 archived sessions cannot silently hide an older valid session.
+   */
+  private async findAvailableSession(ownerId: string, orderId?: string) {
+    const pageSize = 100;
+    let cursor: { updatedAt: Date; id: string } | null = null;
+    for (;;) {
+      const page: AgentSession[] = await this.db.agentSession.findMany({
+        where: {
+          ownerId,
+          phase: { not: "ARCHIVED" },
+          ...(orderId ? { orderId } : {}),
+        },
+        orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+        take: pageSize,
+        ...(cursor ? { cursor: { id: cursor.id }, skip: 1 } : {}),
+      });
+      if (page.length === 0) return null;
+      const { activeIds } = await filterActiveIds(CONVERSATIONS, page.map((row) => row.id), this.db);
+      const activeSet = new Set(activeIds);
+      const live = page.find((row) => activeSet.has(row.id));
+      if (live) return live;
+      if (page.length < pageSize) return null;
+      const last = page[page.length - 1];
+      cursor = { updatedAt: last.updatedAt, id: last.id };
+    }
   }
 
   async createConversation(ownerId: string, orderId?: string): Promise<ConversationState> {
@@ -112,13 +202,16 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       this.db.pet.findMany({ where: { ownerId }, select: { id: true, name: true, species: true, profile: true }, orderBy: { createdAt: "asc" }, take: 20 }),
     ]);
     if (!owner) throw new ConversationPersistenceError("FORBIDDEN", "用户不存在");
+    const { activeIds } = await filterActiveIds("pets", pets.map((pet) => pet.id), this.db);
+    const activeSet = new Set(activeIds);
+    const activePets = pets.filter((pet) => activeSet.has(pet.id));
     if (orderId) {
       const order = await this.db.order.findFirst({ where: { id: orderId, ownerId }, select: { id: true } });
       if (!order) throw new ConversationPersistenceError("FORBIDDEN", "订单不属于当前用户");
     }
     const context = conversationContextSchema.parse({
       referenceTime: new Date().toISOString(),
-      pets: pets.map(petContext),
+      pets: activePets.map(petContext),
       known: {},
       sourceSpans: [],
     });
@@ -153,20 +246,19 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
 
   async readLatestConversation(ownerId: string): Promise<ConversationState | null> {
     await this.archiveSettledSessions(ownerId);
-    const row = await this.db.agentSession.findFirst({
-      where: { ownerId, phase: { not: "ARCHIVED" } },
-      orderBy: { updatedAt: "desc" },
-    });
+    // Managed-conversation archive/disable hides a session from the "current"
+    // slot but never deletes it, so history stays readable. The bounded-window
+    // scan on the actual session rows (not a global managed-state cap) keeps
+    // paginating until a live row is found, so >50 recently archived sessions
+    // cannot hide an older valid current session.
+    const row = await this.findAvailableSession(ownerId);
     return row ? this.refreshPetContext(asState(row)) : null;
   }
 
   async getOrCreateConversation(ownerId: string, orderId?: string): Promise<ConversationState> {
     if (orderId) {
-      const existing = await this.db.agentSession.findFirst({
-        where: { ownerId, orderId },
-        orderBy: { updatedAt: "desc" },
-      });
-      if (existing) return asState(existing);
+      const existing = await this.findAvailableSession(ownerId, orderId);
+      if (existing) return this.refreshPetContext(asState(existing));
     } else {
       const latest = await this.readLatestConversation(ownerId);
       if (latest) return latest;
@@ -188,10 +280,29 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
   }
 
   async appendMessage(input: { sessionId: string; actorId: string; role: ConversationMessageRole; text: string; card?: unknown; clientMessageId?: string }): Promise<ConversationMessage> {
-    await this.readConversation(input.sessionId, input.actorId);
     if (!input.text.trim()) throw new ConversationPersistenceError("INVALID_INPUT", "消息不能为空");
-    try {
-      const row = await this.db.agentMessage.create({ data: {
+    // The gate and the insert run inside one transaction holding the shared
+    // `mutate:conversations:<id>` advisory lock, so a concurrent admin archive
+    // cannot slip between the write check and the write, and a client-message
+    // replay cannot double-insert. Idempotent replay is detected by a pre-read
+    // (never by catching P2002 and querying inside a failed transaction).
+    return this.db.$transaction(async (tx) => {
+      await lockStateKey(tx, conversationLockKey(input.sessionId));
+      const session = await tx.agentSession.findUnique({ where: { id: input.sessionId }, select: { ownerId: true } });
+      if (!session) throw new ConversationPersistenceError("NOT_FOUND", "会话不存在");
+      if (session.ownerId !== input.actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权写入该会话");
+      await this.assertConversationWritable(input.sessionId, tx);
+      if (input.clientMessageId) {
+        const existing = await tx.agentMessage.findUnique({ where: { sessionId_clientMessageId: { sessionId: input.sessionId, clientMessageId: input.clientMessageId } } });
+        if (existing) {
+          const samePayload = existing.role === input.role
+            && existing.text === input.text
+            && JSON.stringify(existing.card) === JSON.stringify(input.card ?? null);
+          if (!samePayload) throw new ConversationPersistenceError("CONFLICT", "消息幂等键已用于另一条消息");
+          return { id: existing.id, sessionId: existing.sessionId, role: existing.role as ConversationMessageRole, text: existing.text, card: existing.card, createdAt: existing.createdAt };
+        }
+      }
+      const row = await tx.agentMessage.create({ data: {
         sessionId: input.sessionId,
         role: input.role,
         text: input.text,
@@ -199,23 +310,18 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
         clientMessageId: input.clientMessageId,
       } });
       return { id: row.id, sessionId: row.sessionId, role: row.role as ConversationMessageRole, text: row.text, card: row.card, createdAt: row.createdAt };
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002" && input.clientMessageId) {
-        const row = await this.db.agentMessage.findUniqueOrThrow({ where: { sessionId_clientMessageId: { sessionId: input.sessionId, clientMessageId: input.clientMessageId } } });
-        if (row.role !== input.role || row.text !== input.text || JSON.stringify(row.card) !== JSON.stringify(input.card ?? null)) {
-          throw new ConversationPersistenceError("CONFLICT", "消息幂等键已用于另一条消息");
-        }
-        return { id: row.id, sessionId: row.sessionId, role: row.role as ConversationMessageRole, text: row.text, card: row.card, createdAt: row.createdAt };
-      }
-      throw error;
-    }
+    });
   }
 
   /** Persist an owner-reviewed update proposal as a message card, never a Pet write. */
   async proposePetProfileUpdate(input: { conversationId: string; petId: string; messageId: string; message: string }, actorId: string, adapter?: LlmAdapter) {
     await this.readConversation(input.conversationId, actorId);
+    await this.assertConversationWritable(input.conversationId);
+    // Owner-scoped lookup first so a foreign pet id never leaks existence via
+    // the managed-state error, then enforce admin archive/disable on the pet.
     const pet = await this.db.pet.findFirst({ where: { id: input.petId, ownerId: actorId } });
     if (!pet) throw new ConversationPersistenceError("FORBIDDEN", "无权修改该宠物档案");
+    await this.assertPetWritable(pet.id);
     const requestKey = `pet-update-request:${input.messageId}`;
     const responseKey = `pet-update-response:${input.messageId}`;
     const digest = createHash("sha256").update(JSON.stringify([input.petId, input.message])).digest("hex");
@@ -245,8 +351,14 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       : "还没有可确认的档案修改。请明确告诉我想修改哪一项和新内容。";
     try {
       await this.db.$transaction(async (tx) => {
+        await lockStateKey(tx, conversationLockKey(input.conversationId));
         const session = await tx.agentSession.findUnique({ where: { id: input.conversationId }, select: { ownerId: true } });
         if (!session || session.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权写入该会话");
+        await this.assertConversationWritable(input.conversationId, tx);
+        // Re-check the pet's managed state inside the transaction that writes
+        // the proposal so a concurrent admin archive of the pet cannot slip in
+        // between the outer gate and the card insert.
+        await this.assertPetWritable(pet.id, tx);
         const currentPet = await tx.pet.findFirst({ where: { id: pet.id, ownerId: actorId }, select: { updatedAt: true } });
         if (!currentPet || currentPet.updatedAt.getTime() !== pet.updatedAt.getTime()) throw new ConversationPersistenceError("CONFLICT", "档案在生成草稿期间已变化，请重新生成");
         await tx.agentMessage.create({ data: { sessionId: input.conversationId, role: "user", text: suggestion.safeMessage || "[REDACTED_PRIVATE]",
@@ -270,9 +382,11 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
   async confirmPetProfileUpdate(input: { conversationId: string; draftId: string; revision: number }, actorId: string) {
     return this.db.$transaction(async (tx) => {
       const key = `pet-update-response:${input.draftId}`;
+      await lockStateKey(tx, conversationLockKey(input.conversationId));
       await tx.$queryRaw`SELECT "id" FROM "AgentMessage" WHERE "sessionId" = ${input.conversationId} AND "clientMessageId" = ${key} FOR UPDATE`;
       const session = await tx.agentSession.findUnique({ where: { id: input.conversationId }, select: { ownerId: true } });
       if (!session || session.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权确认该会话草稿");
+      await this.assertConversationWritable(input.conversationId, tx);
       const message = await tx.agentMessage.findUnique({ where: { sessionId_clientMessageId: { sessionId: input.conversationId, clientMessageId: key } } });
       if (!message || message.role !== "assistant") throw new ConversationPersistenceError("NOT_FOUND", "档案修改草稿不存在");
       const saved = record(message.card);
@@ -282,11 +396,15 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       if (draft.confirmedAt) return { petId: draft.petId, confirmedAt: draft.confirmedAt, alreadyConfirmed: true };
       const pet = await tx.pet.findFirst({ where: { id: draft.petId, ownerId: actorId } });
       if (!pet) throw new ConversationPersistenceError("FORBIDDEN", "无权修改该宠物档案");
+      // A pet archived/disabled by an admin between proposal and confirmation
+      // must not be mutated; the gate runs inside this transaction so a racing
+      // archive cannot commit before the guarded update below.
+      await this.assertPetWritable(pet.id, tx);
       if (pet.updatedAt.toISOString() !== draft.baseUpdatedAt) throw new ConversationPersistenceError("CONFLICT", "宠物档案已变化，请重新生成修改草稿");
       const { name, species, birthApprox, ...profileChanges } = draft.changes;
       const updated = await tx.pet.updateMany({ where: { id: pet.id, ownerId: actorId, updatedAt: pet.updatedAt }, data: {
         ...(name ? { name } : {}), ...(species ? { species } : {}), ...(birthApprox ? { birthApprox } : {}),
-        ...(Object.keys(profileChanges).length ? { profile: { ...record(pet.profile), ...profileChanges } as Prisma.InputJsonValue } : {}),
+        ...(Object.keys(profileChanges).length ? { profile: { ...record(pet.profile), ...profileAliases(profileChanges) } as Prisma.InputJsonValue } : {}),
       } });
       if (updated.count !== 1) throw new ConversationPersistenceError("CONFLICT", "宠物档案已变化，请重新生成修改草稿");
       const confirmedAt = new Date().toISOString();
@@ -319,6 +437,8 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     await this.db.$transaction(async (tx) => {
       const session = await tx.agentSession.findFirst({ where: { ownerId: actorId, order: { is: { requestId } } }, orderBy: { updatedAt: "desc" } });
       if (session) {
+        await lockStateKey(tx, conversationLockKey(session.id));
+        await this.assertConversationWritable(session.id, tx);
         const existing = await tx.agentMessage.findFirst({ where: { sessionId: session.id, clientMessageId: `__parsed_request__:${idempotencyKey}` }, select: { id: true } });
         if (existing) return;
         await tx.agentMessage.create({ data: { sessionId: session.id, role: "system", text: "", clientMessageId: `__parsed_request__:${idempotencyKey}`, card: valid as unknown as Prisma.InputJsonValue } });
@@ -332,6 +452,7 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
    * Raw addresses and coordinates never enter the model conversation. */
   async setServiceLocation(input: { conversationId: string; actorId: string; serviceAddressRef: string; foodLocationRef?: string; district?: string }): Promise<ConversationState> {
     const current = await this.readConversation(input.conversationId, input.actorId);
+    await this.assertConversationWritable(input.conversationId);
     const addressId = addressIdFromReference(input.serviceAddressRef);
     if (addressId) {
       const address = await readOwnedServiceAddress(input.actorId, addressId, this.db);
@@ -369,17 +490,21 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     if (valid.conversationId !== state.conversationId || valid.ownerId !== actorId || valid.revision !== expectedRevision + 1) {
       throw new ConversationPersistenceError("CONFLICT", "会话版本已变化");
     }
-    const current = await this.db.agentSession.findUnique({ where: { id: state.conversationId }, select: { ownerId: true, revision: true } });
-    if (!current) throw new ConversationPersistenceError("NOT_FOUND", "会话不存在");
-    if (current.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权写入该会话");
-    if (valid.orderId && !(await this.db.order.findFirst({ where: { id: valid.orderId, ownerId: actorId }, select: { id: true } }))) {
-      throw new ConversationPersistenceError("FORBIDDEN", "无权绑定该订单");
-    }
     // The idempotency key is represented by a deterministic message marker. It
     // is kept in the same transaction as the state update, so retries never
-    // partially save a request draft.
+    // partially save a request draft. The write gate runs inside the same
+    // transaction under the shared conversation advisory lock so an admin
+    // archive cannot race the update.
     const marker = `__state_write__:${createHash("sha256").update(idempotencyKey).digest("hex")}`;
     await this.db.$transaction(async (tx) => {
+      await lockStateKey(tx, conversationLockKey(state.conversationId));
+      const current = await tx.agentSession.findUnique({ where: { id: state.conversationId }, select: { ownerId: true, revision: true } });
+      if (!current) throw new ConversationPersistenceError("NOT_FOUND", "会话不存在");
+      if (current.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权写入该会话");
+      await this.assertConversationWritable(state.conversationId, tx);
+      if (valid.orderId && !(await tx.order.findFirst({ where: { id: valid.orderId, ownerId: actorId }, select: { id: true } }))) {
+        throw new ConversationPersistenceError("FORBIDDEN", "无权绑定该订单");
+      }
       const replay = await tx.agentMessage.findFirst({ where: { sessionId: state.conversationId, clientMessageId: marker }, select: { id: true } });
       if (replay) return;
       const updated = await tx.agentSession.updateMany({ where: { id: state.conversationId, ownerId: actorId, revision: expectedRevision }, data: {
@@ -403,15 +528,18 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
   }
 
   async confirmPetDraft(input: { conversationId: string; draftId: string; draftRevision: number }, actorId: string, _idempotencyKey: string): Promise<{ petId: string }> {
-    void _idempotencyKey;
     return this.db.$transaction(async (tx) => {
-      // Serialize confirmations for one session. Without the row lock two
-      // concurrent requests could both observe an unconfirmed card and create
-      // duplicate pets before either updates the JSON snapshot.
+      // Serialize confirmations for one session through the shared conversation
+      // advisory lock (same key used by admin archive) plus a row lock on the
+      // session. Without the row lock two concurrent requests could both
+      // observe an unconfirmed card and create duplicate pets before either
+      // updates the JSON snapshot.
+      await lockStateKey(tx, conversationLockKey(input.conversationId));
       await tx.$queryRaw`SELECT "id" FROM "AgentSession" WHERE "id" = ${input.conversationId} FOR UPDATE`;
       const row = await tx.agentSession.findUnique({ where: { id: input.conversationId } });
       if (!row) throw new ConversationPersistenceError("NOT_FOUND", "会话不存在");
       if (row.ownerId !== actorId) throw new ConversationPersistenceError("FORBIDDEN", "无权确认该草稿");
+      await this.assertConversationWritable(input.conversationId, tx);
       const state = asState(row);
       const draft = state.petDrafts.find((item) => item.draftId === input.draftId);
       if (!draft || draft.revision !== input.draftRevision || !normalizeSpecies(draft.fields.species)) throw new ConversationPersistenceError("INVALID_INPUT", "宠物草稿尚未达到确认条件");
@@ -425,7 +553,7 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
       }
       const slug = `${draft.fields.name}-${randomUUID().slice(0, 8)}`;
       const pet = await tx.pet.create({ data: { ownerId: actorId, slug, name: draft.fields.name, species, birthApprox: draft.fields.birthApprox ?? null,
-        profile: petProfileFieldsSchema.parse(draft.fields) as unknown as Prisma.InputJsonValue,
+        profile: profileAliases(petProfileFieldsSchema.parse(draft.fields)) as Prisma.InputJsonValue,
         publicPrefs: { isPublic: false } as Prisma.InputJsonValue,
       } });
       draft.confirmedPetId = pet.id;
@@ -440,4 +568,3 @@ export class PrismaConversationDomainServices implements ConversationDomainServi
     });
   }
 }
-

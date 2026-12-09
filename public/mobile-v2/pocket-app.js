@@ -72,11 +72,47 @@
   function mountStage(motionId) { const el = document.getElementById('stage-media'); if (!el) return; stage = new window.PocketStage(el); stage.show(stageSpec(ui.screen === 'keepsake', motionId)); }
   function jobRows() { return data().jobs.filter((j) => j.status !== 'SUCCEEDED').slice(0,3).map((j) => `<div class="job"><div class="between"><strong>${j.status === 'FAILED' ? '这次整理还没完成' : '正在为它整理新的片刻'}</strong>${j.status === 'FAILED' || j.status === 'QUEUED' ? btn('retry','继续处理','text-btn',`data-id="${h(j.id)}"`) : '<small>处理中</small>'}</div>${j.status === 'FAILED' ? '<p class="muted">原素材仍保留，可以稍后重试。</p>' : '<div class="progress"></div>'}</div>`).join(''); }
   function pocketPage() {
-    const d = data(), card = d.postcards[0], poster = card && asset(d.stickers.find((s) => s.postcardId === card.id)?.posterAssetId);
-    return `<div class="page"><header class="pocket-top"><a href="${archive('records')}" class="icon-btn" aria-label="返回宠物档案">${icon('back')}</a><span class="page-title">口袋陪伴</span>${btn('upload',icon('mail'),'icon-btn','aria-label="留一份真实记录"')}</header><div class="pet-bar"><div style="min-width:0;flex:1"><select data-pet aria-label="选择口袋空间的宠物">${ui.pets.map((p) => `<option value="${h(p.id)}" ${p.id === ui.petId ? 'selected' : ''}>${h(p.name)}${petModes.get(p.id)?.keepsakeEnabledAt ? ' ✦' : ''}</option>`).join('')}</select></div><span class="pet-count">${ui.pets.length} 只 · 切换 ↕</span></div><div class="archive-seg-tabs" role="tablist" aria-label="档案视图切换"><button type="button" role="tab" aria-selected="true" class="seg-tab active">口袋陪伴</button><a href="${archive('records')}" role="tab" aria-selected="false" class="seg-tab">档案与记录</a></div>
-    <div class="summary-strip">${btn('scrapbook',`已收藏 ${d.stats.stickers} 个名场面 · ${d.stats.voices} 段原声 ›`)}${btn('focus',ui.focusEnd ? '专注中 <span data-timer></span>' : '陪你专注 25min ▸','pill')}</div>
-    <section class="stage" aria-label="${h(pet().name)}的口袋陪伴舞台" data-emotion="${ui.mood}"><div class="stage-media" id="stage-media"></div>${d.stats.unread ? btn('latest',`收到 ${d.stats.unread} 封明信片 ↗`,'stage-badge') : ''}${ui.speech ? `<p class="speech" id="stage-speech">${h(ui.speech)}</p>` : '<p class="speech" id="stage-speech">忙完的时候，<br>也来摸摸我的头呀～</p>'}${btn('pat','','hotspot head','data-zone="head" aria-label="摸摸头"')}${btn('pat','','hotspot paw','data-zone="paw" aria-label="摸摸前爪"')}<span class="stage-source">${sourceText()}</span></section>
-    <div class="tools tools-5">${[['pat','paw','摸摸头'],['focus','clock','一起专注'],['sounds','sound','听它撒娇'],['chat','chat','跟它吐槽'],['scene','image','换场景']].map(([a,i,t]) => btn(a,icon(i)+`<span>${t}</span>`,'tool'+(a==='sounds'?' highlight':''))).join('')}</div><div class="stack">${jobRows()}<button class="tape-card postcard-teaser" data-action="${card ? 'latest' : 'upload'}"><img src="${h(poster?.url || ART+'avatar-postcard-box.jpg')}" alt="${card ? '最新明信片预览' : '明信片场景示意'}"><span class="copy"><strong>${card ? `${date(card.createdAt)} · ${h(card.title)}` : '第一封小记，留给今天'}</strong><p>${card ? h(card.storyText) : '上传一段日常，或选择一次已完成的照护。'}</p></span><span class="pill">${card ? '拆信 ›' : '留一份 ›'}</span></button></div><p class="quiet-line">每一份记忆，都从真实相伴开始。</p>${nav()}</div>`;
+    const d = data(), card = d.postcards[0];
+    return `<div class="pocket-immersive">
+      <section class="imm-stage-full" aria-label="${h(pet().name)}的口袋陪伴舞台" data-emotion="${ui.mood}">
+        <div class="stage-media" id="stage-media"></div>
+        ${btn('pat','','hotspot head','data-zone="head" aria-label="摸摸头"')}
+        ${btn('pat','','hotspot paw','data-zone="paw" aria-label="摸摸前爪"')}
+      </section>
+      <div class="imm-top-grad" aria-hidden="true"></div>
+      <div class="imm-bot-grad" aria-hidden="true"></div>
+      <div class="imm-ui-layer">
+        <header class="imm-topbar">
+          <div class="imm-bar-group">
+            <a href="${archive('records')}" class="imm-glass imm-glass-icon" aria-label="返回宠物档案">${icon('back')}</a>
+            <label class="imm-glass imm-pet-select-wrap">
+              <select data-pet aria-label="选择口袋空间的宠物">${ui.pets.map((p) => `<option value="${h(p.id)}" ${p.id === ui.petId ? 'selected' : ''}>${h(p.name)}${petModes.get(p.id)?.keepsakeEnabledAt ? ' ✦' : ''}</option>`).join('')}</select>
+              <span aria-hidden="true">▾</span>
+            </label>
+          </div>
+          <div class="imm-bar-group">
+            <a href="${archive('records')}" class="imm-glass">档案与记录</a>
+            ${btn('upload', icon('mail'), 'imm-glass imm-glass-icon', 'aria-label="留一份真实记录"')}
+          </div>
+        </header>
+
+        ${d.stats.unread ? btn('latest', `收到 ${d.stats.unread} 封明信片 ↗`, 'imm-unread-badge') : ''}
+        <p class="imm-speech" id="stage-speech">${ui.speech ? h(ui.speech) : '忙完的时候，也来摸摸我的头呀～'}</p>
+
+        <div class="imm-bottom">
+          ${jobRows()}
+          <div class="imm-meta-row">
+            ${btn('scrapbook', `已收藏 ${d.stats.stickers} 名场面 · ${d.stats.voices} 原声 ›`, 'imm-dark-chip')}
+            ${btn('focus', ui.focusEnd ? '专注中 <span data-timer></span>' : '陪你专注 25:00 ▸', 'imm-dark-chip imm-focus-chip')}
+          </div>
+          <div class="imm-dock-5">${[['pat','paw','摸摸头'],['focus','clock','一起专注'],['sounds','sound','听它撒娇'],['chat','chat','跟它吐槽'],['scene','image','换场景']].map(([a,i,t]) => btn(a, icon(i)+`<span>${t}</span>`, 'imm-tool'+(a==='scene'?' accent':''))).join('')}</div>
+          <button type="button" class="imm-mini-card" data-action="${card ? 'latest' : 'upload'}">
+            <span class="truncate">${card ? `最新明信片 · ${h(card.title)}` : '第一封小记，留给今天'}</span>
+            <span class="imm-mini-cta">${card ? '拆信 ›' : '留一份 ›'}</span>
+          </button>
+        </div>
+      </div>
+    </div>`;
   }
   function voicePlayer(v) { return `<div class="voice-player">${btn('play-voice',icon('play'),'voice-play',`data-id="${h(v.id)}" aria-label="播放${h(v.label)}"`)}<canvas width="280" height="64" data-wave="${h(v.assetId)}" aria-label="${h(v.label)}的真实音轨波形"></canvas><small>${(v.durationMs/1000).toFixed(1)}s</small></div>`; }
   function voiceRows(list) { return list.map((v) => `<div class="voice-row" data-voice-long="${h(v.id)}"><div class="between"><div><strong style="font-size:13px">${h(v.label)}</strong><p class="muted">${date(v.createdAt)} · 来自原视频 ${v.startMs/1000}s 起</p></div>${btn('manage-voice','管理','text-btn',`data-id="${h(v.id)}" aria-label="管理${h(v.label)}"`)}</div>${voicePlayer(v)}</div>`).join(''); }
@@ -92,8 +128,40 @@
     return `<div class="page">${top(`${pet().name}的名场面与原声`,btn('story','生成故事卡 ↗','text-btn'))}<div class="stack">${ui.newCard?`<div class="collected-banner"><strong>这次的片刻，已收入手账 ✓</strong><p class="muted">共 ${stickers().length} 个表情 · ${voices().length} 段原声</p></div>`:''}<div class="between"><h2>专属名场面与表情包</h2><small>${stickers().length} 份收藏</small></div>${stickers().length?`<div class="grid">${stickers().map((s)=>`<article class="sticker ${s.postcardId===ui.newCard?'new':''}">${s.postcardId===ui.newCard?'<span class="new-badge">NEW</span>':''}${btn('preview',`<img src="${h(asset(s.posterAssetId)?.url)}" alt="${h(s.title)}">`,'art',`data-id="${h(s.motionAssetId||s.posterAssetId)}"`)}<h3>${h(s.title)}</h3><div class="sticker-actions"><a href="${endpoint(`/stickers/${s.id}/export`)}" download>保存表情</a>${btn('active',data().twin.activeStickerId===s.id?'当前待机':'设为待机',data().twin.activeStickerId===s.id?'active':'',`data-id="${h(s.id)}"`)}</div></article>`).join('')}</div>`:'<div class="card empty">还没有收藏的名场面。<br>留下一段真实日常，制作第一封小记吧。</div>'}<section class="card"><div class="between"><h2>它的声音小盒</h2><small>${voices().length} 段原声</small></div>${voices().length?voiceRows(voices()):'<p class="muted" style="margin-top:12px">上传带叫声或呼噜声的视频，试听确认后收录。</p>'}</section>${btn('generate','生成它的专属形象与动态','secondary wide')}${btn('upload','＋ 传一段日常视频，继续抓拍新名场面','secondary dashed wide')}${btn('back',`返回${h(pet().name)}的口袋空间`,'return-link')}</div></div>`;
   }
   function keepsakePage() {
-    const stats=data().stats;
-    return `<div class="night-page">${top(`${pet().name} · 星海时光馆`,btn('menu',icon('more'),'icon-btn','aria-label="时光馆设置"'))}${btn('sources',`✦ 已留存 ${stats.photos} 张实拍 · ${stats.videos} 段视频 · ${stats.voices} 段原声　溯源 ›`,'source-pill')}<section class="night-stage" aria-label="星海窗台互动舞台"><div class="stage-media" id="stage-media"></div><span class="night-status">✦ ${stageSpec(true).url.startsWith(ART)?'夜灯场景示意':'已收藏专属影像'}</span>${btn('hide',ui.hidden?'显示心声':'隐藏心声','hide-subtitle')}${btn('pat','','hotspot head','data-zone="head" aria-label="轻轻摸摸头部"')}${btn('pat','','hotspot chin','data-zone="chin" aria-label="轻轻挠挠下巴"')}<p class="speech" id="stage-speech" ${ui.hidden?'hidden':''}>${h(ui.speech||'想念的时候，可以在这里安静坐一会儿。')}</p></section><div class="motions">${[['calm','窗台守望'],['curious','歪头看碗'],['affectionate','慢热蹭手'],['sleepy','趴灯打盹']].map(([m,t])=>btn('motion',t,ui.mood===m?'active':'',`data-id="${m}"`)).join('')}</div><button class="hold-talk" data-hold>${icon('mic')}<span>${speechSupported()?`按住和${h(pet().name)}说话`:`和${h(pet().name)}说说话`}</span></button><p class="night-caption">数字陪伴 · 回忆源于真实记录 · ${data().capabilities.text==='real'?'AI 已连接':'规则模式'}</p><div class="night-tools">${btn('sounds',icon('sound')+'听声音')}${btn('timeline',icon('book')+'时光手账')}${btn('letters',icon('mail')+'写封信')}</div></div>`;
+    const stats = data().stats;
+    return `<div class="pocket-immersive keepsake-immersive">
+      <section class="imm-stage-full" aria-label="星海窗台互动舞台" data-emotion="${ui.mood}">
+        <div class="stage-media" id="stage-media"></div>
+        ${btn('pat','','hotspot head','data-zone="head" aria-label="轻轻摸摸头部"')}
+        ${btn('pat','','hotspot chin','data-zone="chin" aria-label="轻轻挠挠下巴"')}
+      </section>
+      <div class="imm-top-grad" aria-hidden="true"></div>
+      <div class="ks-bot-grad" aria-hidden="true"></div>
+      <div class="imm-ui-layer">
+        <header class="imm-topbar">
+          <div class="imm-bar-group">
+            <a href="${archive('records')}" class="ks-glass imm-glass-icon" aria-label="返回宠物档案">${icon('back')}</a>
+            <span class="ks-glass">${h(pet().name)} · 星海时光馆</span>
+          </div>
+          <div class="imm-bar-group">
+            ${btn('sources', `记忆溯源 (${stats.photos + stats.videos + stats.voices})`, 'ks-glass')}
+            ${btn('menu', icon('more'), 'ks-glass imm-glass-icon', 'aria-label="时光馆设置"')}
+          </div>
+        </header>
+
+        <div class="imm-bottom" style="gap:11px">
+          <p class="ks-speech" id="stage-speech" data-action="hide" title="轻点可隐藏/显示心声" ${ui.hidden ? 'hidden' : ''}>${h(ui.speech || '想念的时候，可以在星海窗台安静坐一会儿，我一直都在。')}</p>
+          ${ui.hidden ? btn('hide', '显示心声', 'ks-glass', 'style="align-self:center"') : ''}
+          <button type="button" class="ks-talk-btn" data-hold>${icon('mic')}<span>${speechSupported() ? `按住和${h(pet().name)}说说话` : `和${h(pet().name)}说说话`}</span></button>
+          <div class="ks-dock-3">
+            ${btn('sounds', icon('sound') + '<span>听原声</span>', 'ks-tool')}
+            ${btn('timeline', icon('book') + '<span>时光手账</span>', 'ks-tool')}
+            ${btn('letters', icon('mail') + '<span>写封信</span>', 'ks-tool')}
+          </div>
+          <p class="ks-caption">数字陪伴 · 全部回忆均源于真实照片与原声</p>
+        </div>
+      </div>
+    </div>`;
   }
   function render() {
     stage?.destroy();stage=null;

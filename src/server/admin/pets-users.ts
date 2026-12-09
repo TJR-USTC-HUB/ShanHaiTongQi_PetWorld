@@ -3,33 +3,72 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/server/db";
 import { V5ApiError } from "@/lib/auth/guard";
-import { corePetProfileSchema, jsonRecord } from "@/server/pet-profile";
+import { corePetProfileSchema, jsonRecord, profileAliases } from "@/server/pet-profile";
 import { sceneAssetUrl, validateSceneUrl } from "@/server/pocket/scenes";
 import { recordAdminAction } from "./audit";
 
-export const adminListSchema = z.object({ q: z.string().trim().max(80).optional(), page: z.coerce.number().int().min(1).max(10000).default(1), mode: z.enum(["POCKET", "KEEPSAKE"]).optional() });
+import { adminListFields, createdAtRange, dateRangeError, isOrderedDateRange, listPagination } from "./list-query";
+
+export const adminPetsListSchema = z.object({
+  ...adminListFields,
+  mode: z.enum(["POCKET", "KEEPSAKE"]).optional(),
+  species: z.string().trim().min(1).max(30).optional(),
+  sortBy: z.enum(["name", "species", "birthApprox", "createdAt", "orders"]).optional(),
+}).refine(isOrderedDateRange, dateRangeError);
+
+export const adminUsersListSchema = z.object({
+  ...adminListFields,
+  zhihu: z.enum(["bound", "unbound"]).optional(),
+  hasPets: z.enum(["yes", "no"]).optional(),
+  orderRole: z.enum(["owner", "sitter", "none"]).optional(),
+  sortBy: z.enum(["displayName", "phone", "walletCents", "pets", "ownedOrders", "sitterOrders", "createdAt"]).optional(),
+}).refine(isOrderedDateRange, dateRangeError);
+
 const petPatchSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(), species: z.string().trim().min(1).max(30).optional(),
   birthApprox: z.string().trim().max(30).nullable().optional(), profile: corePetProfileSchema.optional(),
   pocketSceneUrl: z.string().max(2048).nullable().optional(), pocketSceneLabel: z.string().trim().max(80).optional(),
   mode: z.enum(["POCKET", "KEEPSAKE"]).optional(), remindersMuted: z.boolean().optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "请填写修改内容");
-const userPatchSchema = z.object({ displayName: z.string().trim().min(1).max(80).optional(), walletDeltaCents: z.number().int().min(-2147483647).max(2147483647).optional(), unlinkOAuthId: z.string().min(1).max(128).optional() }).strict().refine((value) => Object.keys(value).length > 0, "请填写修改内容");
+// Wallet adjustments must be accompanied by a trimmed operator reason (3..500 chars).
+export const walletAdjustmentReasonSchema = z.string().trim().min(3, "请填写余额调整原因（至少 3 个字）").max(500, "余额调整原因不能超过 500 个字");
+const userPatchSchema = z.object({
+  displayName: z.string().trim().min(1).max(80).optional(),
+  walletDeltaCents: z.number().int().min(-2147483647).max(2147483647).optional(),
+  walletAdjustmentReason: walletAdjustmentReasonSchema.optional(),
+  unlinkOAuthId: z.string().min(1).max(128).optional(),
+}).strict()
+  .refine((value) => Object.keys(value).length > 0, "请填写修改内容")
+  .refine((value) => value.walletDeltaCents === undefined || value.walletAdjustmentReason !== undefined, "余额调整请填写原因");
 export const maskPhone = (phone: string | null) => phone ? phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : "****" : null;
 const ownerSelect = { id: true, displayName: true, phone: true } as const;
 
-export async function listAdminPets(input: z.infer<typeof adminListSchema>) {
-  const { q, mode, page } = input;
+/** Extract the operator-supplied reason into a bounded, safe audit detail value. */
+function auditWalletReason(body: unknown): string | undefined {
+  const record = jsonRecord(body);
+  const value = record.walletAdjustmentReason;
+  return typeof value === "string" ? value.trim() : undefined;
+}
+
+export async function listAdminPets(input: z.infer<typeof adminPetsListSchema>) {
+  const { q, mode, species, sortBy = "createdAt", sortDir = "desc" } = input;
+  const { page, pageSize, skip } = listPagination(input);
+  const createdAt = createdAtRange(input);
+  const orderBy: Prisma.PetOrderByWithRelationInput = sortBy === "orders"
+    ? { ordersV13: { _count: sortDir } }
+    : { [sortBy]: sortDir };
   const contains = q ? { contains: q, mode: "insensitive" as const } : undefined;
   const where: Prisma.PetWhereInput = {
+    ...(species ? { species } : {}),
+    ...(createdAt ? { createdAt } : {}),
     ...(mode ? { pocketTwin: { is: { mode } } } : {}),
     ...(contains ? { OR: [{ name: contains }, { species: contains }, { profile: { path: ["breed"], string_contains: q } }, { owner: { displayName: contains } }, { owner: { phone: { contains: q } } }] } : {}),
   };
   const [pets, total] = await Promise.all([
-    prisma.pet.findMany({ where, select: { id: true, name: true, species: true, birthApprox: true, publicPrefs: true, owner: { select: ownerSelect }, pocketTwin: { select: { mode: true, remindersMuted: true, _count: { select: { assets: true, postcards: true, stickers: true, voices: true } } } }, _count: { select: { ordersV13: true } } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], skip: (page - 1) * 20, take: 20 }),
+    prisma.pet.findMany({ where, select: { id: true, name: true, species: true, birthApprox: true, createdAt: true, publicPrefs: true, owner: { select: ownerSelect }, pocketTwin: { select: { mode: true, remindersMuted: true, _count: { select: { assets: true, postcards: true, stickers: true, voices: true } } } }, _count: { select: { ordersV13: true } } }, orderBy: [orderBy, { id: sortDir }], skip, take: pageSize }),
     prisma.pet.count({ where }),
   ]);
-  return { pets: pets.map((pet) => ({ ...pet, owner: { ...pet.owner, phone: maskPhone(pet.owner.phone) }, publicPrefs: { pocketSceneUrl: jsonRecord(pet.publicPrefs).pocketSceneUrl ?? null } })), total, page, pageSize: 20 };
+  return { pets: pets.map((pet) => ({ ...pet, owner: { ...pet.owner, phone: maskPhone(pet.owner.phone) }, publicPrefs: { pocketSceneUrl: jsonRecord(pet.publicPrefs).pocketSceneUrl ?? null } })), total, page, pageSize };
 }
 
 export async function readAdminPet(id: string) {
@@ -49,8 +88,10 @@ export async function readAdminPet(id: string) {
 async function adminMutation(adminId: string, request: Request, action: string, targetType: string, targetId: string, body: unknown, handler: (tx: Prisma.TransactionClient, key: string) => Promise<Record<string, string | boolean | number>>) {
   const key = request.headers.get("idempotency-key");
   if (!key || !/^[a-zA-Z0-9_:\-]{8,100}$/.test(key)) throw new V5ApiError("INVALID_INPUT", "请提供有效的 Idempotency-Key", 400);
+  // The reason participates in the replay hash, so the same key with a different reason is a conflict.
   const requestHash = createHash("sha256").update(JSON.stringify([action, targetId, body])).digest("hex");
   const lock = createHash("sha256").update(JSON.stringify([adminId, key])).digest().readBigInt64BE();
+  const walletAdjustmentReason = auditWalletReason(body);
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lock})`;
     const prior = await tx.adminActionLog.findFirst({ where: { adminId, detail: { path: ["key"], equals: key } } });
@@ -60,7 +101,8 @@ async function adminMutation(adminId: string, request: Request, action: string, 
       return detail.result;
     }
     const result = await handler(tx, `${adminId}:${key}`);
-    await recordAdminAction({ adminId, action, targetType, targetId, detail: { key, requestHash, result, fields: Object.keys(jsonRecord(body)), trace_id: randomUUID() } }, tx);
+    // Store the reason explicitly (bounded, trimmed) instead of only recording field names.
+    await recordAdminAction({ adminId, action, targetType, targetId, detail: { key, requestHash, result, fields: Object.keys(jsonRecord(body)), ...(walletAdjustmentReason !== undefined ? { walletAdjustmentReason } : {}), trace_id: randomUUID() } }, tx);
     return result;
   });
 }
@@ -76,7 +118,7 @@ export async function patchAdminPet(adminId: string, id: string, request: Reques
     if (pocketSceneUrl) await validateSceneUrl(tx, id, pocketSceneUrl);
     if (pocketSceneUrl !== undefined) { prefs.pocketSceneUrl = pocketSceneUrl || null; prefs.pocketSceneLabel = pocketSceneUrl ? pocketSceneLabel || "管理员设置的场景" : null; }
     else if (pocketSceneLabel !== undefined) prefs.pocketSceneLabel = pocketSceneLabel;
-    await tx.pet.update({ where: { id }, data: { ...core, ...(profile ? { profile: { ...jsonRecord(pet.profile), ...profile } as Prisma.InputJsonValue } : {}), ...(Object.keys(core).length || profile ? { profileVersion: { increment: 1 } } : {}), publicPrefs: prefs as Prisma.InputJsonValue } });
+    await tx.pet.update({ where: { id }, data: { ...core, ...(profile ? { profile: { ...jsonRecord(pet.profile), ...profileAliases(profile) } as Prisma.InputJsonValue } : {}), ...(Object.keys(core).length || profile ? { profileVersion: { increment: 1 } } : {}), publicPrefs: prefs as Prisma.InputJsonValue } });
     if (mode !== undefined || remindersMuted !== undefined) {
       const twinData = { ...(mode ? { mode, keepsakeEnabledAt: mode === "KEEPSAKE" ? new Date() : null } : {}), ...(remindersMuted !== undefined ? { remindersMuted } : mode ? { remindersMuted: mode === "KEEPSAKE" } : {}) };
       await tx.petPocketTwin.upsert({ where: { petId: id }, create: { petId: id, ...twinData }, update: twinData });
@@ -98,14 +140,39 @@ export async function deleteAdminPet(adminId: string, id: string, request: Reque
   });
 }
 
-export async function listAdminUsers(input: z.infer<typeof adminListSchema>) {
-  const { q, page } = input;
-  const where: Prisma.UserWhereInput = q ? { OR: [{ displayName: { contains: q, mode: "insensitive" } }, { phone: { contains: q } }, { oauthIdentities: { some: { displayName: { contains: q, mode: "insensitive" } } } }] } : {};
+export async function listAdminUsers(input: z.infer<typeof adminUsersListSchema>) {
+  const { q, zhihu, hasPets, orderRole, sortBy = "createdAt", sortDir = "desc" } = input;
+  const { page, pageSize, skip } = listPagination(input);
+  const createdAt = createdAtRange(input);
+  const contains = q ? { contains: q, mode: "insensitive" as const } : undefined;
+  const zhihuProvider = { provider: "ZHIHU" as const };
+  const where: Prisma.UserWhereInput = {
+    ...(createdAt ? { createdAt } : {}),
+    ...(zhihu ? { oauthIdentities: zhihu === "bound" ? { some: zhihuProvider } : { none: zhihuProvider } } : {}),
+    ...(hasPets ? { pets: hasPets === "yes" ? { some: {} } : { none: {} } } : {}),
+    ...(orderRole === "owner" ? { ownedOrdersV13: { some: {} } } : {}),
+    ...(orderRole === "sitter" ? { sitterOrdersV13: { some: {} } } : {}),
+    ...(orderRole === "none" ? { ownedOrdersV13: { none: {} }, sitterOrdersV13: { none: {} } } : {}),
+    ...(contains ? { OR: [
+      { displayName: contains },
+      { phone: contains },
+      { oauthIdentities: { some: { ...zhihuProvider, displayName: contains } } },
+    ] } : {}),
+  };
+  const orderBy: Prisma.UserOrderByWithRelationInput = {
+    pets: { pets: { _count: sortDir } },
+    ownedOrders: { ownedOrdersV13: { _count: sortDir } },
+    sitterOrders: { sitterOrdersV13: { _count: sortDir } },
+    displayName: { displayName: sortDir },
+    phone: { phone: sortDir },
+    walletCents: { walletCents: sortDir },
+    createdAt: { createdAt: sortDir },
+  }[sortBy];
   const [users, total] = await Promise.all([
-    prisma.user.findMany({ where, select: { id: true, displayName: true, phone: true, walletCents: true, oauthIdentities: { select: { id: true, provider: true, displayName: true } }, _count: { select: { pets: true, ownedOrdersV13: true, sitterOrdersV13: true } } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 20, skip: (page - 1) * 20 }),
+    prisma.user.findMany({ where, select: { id: true, displayName: true, phone: true, walletCents: true, createdAt: true, oauthIdentities: { select: { id: true, provider: true, displayName: true } }, _count: { select: { pets: true, ownedOrdersV13: true, sitterOrdersV13: true } } }, orderBy: [orderBy, { id: sortDir }], skip, take: pageSize }),
     prisma.user.count({ where }),
   ]);
-  return { users: users.map((user) => ({ ...user, phone: maskPhone(user.phone) })), total, page, pageSize: 20 };
+  return { users: users.map((user) => ({ ...user, phone: maskPhone(user.phone) })), total, page, pageSize };
 }
 
 export async function patchAdminUser(adminId: string, id: string, request: Request) {
@@ -123,7 +190,10 @@ export async function patchAdminUser(adminId: string, id: string, request: Reque
       await tx.oAuthIdentity.delete({ where: { id: identity.id } });
     }
     await tx.user.update({ where: { id }, data: { ...(body.displayName !== undefined ? { displayName: body.displayName } : {}), ...(body.walletDeltaCents !== undefined ? { walletCents: balance } : {}) } });
-    if (body.walletDeltaCents !== undefined) await tx.walletEntry.create({ data: { userId: id, kind: "ADMIN_ADJUSTMENT", amountCents: body.walletDeltaCents, balanceAfterCents: balance, idempotencyKey: `admin:${key}`, simulated: true } });
+    if (body.walletDeltaCents !== undefined) {
+      // Ledger and audit both record the real admin-supplied reason; balance never moves without a ledger row.
+      await tx.walletEntry.create({ data: { userId: id, kind: "ADMIN_ADJUSTMENT", amountCents: body.walletDeltaCents, balanceAfterCents: balance, idempotencyKey: `admin:${key}`, simulated: true } });
+    }
     return { id, updated: true, walletCents: balance };
   });
 }

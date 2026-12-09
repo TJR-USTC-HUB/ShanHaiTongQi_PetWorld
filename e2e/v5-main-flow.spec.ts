@@ -14,9 +14,9 @@ const projectFont = /^(PingFang SC|Microsoft YaHei|Noto Sans SC|ZCOOL KuaiLe)$/i
 const serifFallback = /^(Times\b.*|SimSun\b.*|serif)$/i;
 
 async function auditPage(page: Page, route: string, screenshot: string) {
-  const migrated: Record<string, string> = { "/assistant": "publish", "/pets": "archive", "/me": "profile" };
+  const migrated: Record<string, string> = { "/assistant": "publish", "/pets": "archive", "/me": "me" };
   await expect(page).toHaveURL((url) => migrated[route]
-    ? url.pathname === "/mobile" && url.searchParams.get("view") === migrated[route]
+    ? url.pathname === `/mobile/${migrated[route]}`
     : url.pathname === route);
   await expect(page.getByRole("main")).toBeVisible();
   await page.evaluate(async () => { await document.fonts.ready; });
@@ -30,7 +30,7 @@ async function auditPage(page: Page, route: string, screenshot: string) {
     return { tokens, overflow: root.scrollWidth - window.innerWidth };
   }, Object.keys(themeTokens));
 
-  if (new URL(page.url()).pathname !== "/mobile") expect.soft(audit.tokens, `${route} 的主题令牌`).toEqual(themeTokens);
+  if (!migrated[route]) expect.soft(audit.tokens, `${route} 的主题令牌`).toEqual(themeTokens);
   expect.soft(audit.overflow, `${route} 的横向溢出宽度`).toBeLessThanOrEqual(1);
 
   const typography = await page.locator("body, button:visible, h1:visible, h2:visible, input:visible")
@@ -100,7 +100,7 @@ test("V5 移动端主流程与视觉巡检", async ({ page }) => {
 
     await test.step("演示账号登录并巡检助手页", async () => {
       await loginDemoViaForm(page, "A", { goto: false });
-      await page.goto("/mobile?view=publish");
+      await page.goto("/mobile/publish");
       await auditPage(page, "/assistant", "02-assistant.png");
     });
 

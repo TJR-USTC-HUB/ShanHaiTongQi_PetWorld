@@ -37,10 +37,23 @@
       const [, relevance, subject, model, reason] = m;
       if (relevance === 'RELEVANT') return { kind: 'vision', tone: 'ok', icon: '🖼️', title: `图片内容检查：与「${subject}」相关`, detail: `${model} · ${reason}` };
       if (relevance === 'IRRELEVANT') return { kind: 'vision', tone: 'warn', icon: '⚠️', title: `图片内容检查：没有明显看到「${subject}」`, detail: `${model} · ${reason}；请按要求补拍` };
-      return { kind: 'vision', tone: 'unknown', icon: '❔', title: `图片内容检查：无法判断是否为「${subject}」`, detail: `${model} · ${reason}；不影响本次结论` };
+      // Generic uncertainty: never claim the task is unaffected; defer to human review.
+      return { kind: 'vision', tone: 'unknown', icon: '❔', title: `图片内容检查：无法判断是否为「${subject}」`, detail: `${model} · ${reason}；无法据此判定已完成，请人工复核或补充清晰照片` };
     }
+    // Food-vision uncertainty routed to human review. Empty icon (no emoji); never infer physical state.
+    m = /^VISION_UNCLEAR:(.*?)（([^；）]*)；(.*)）$/s.exec(text);
+    if (m) {
+      const [subject, model, reason] = [m[1], m[2], m[3]];
+      return {
+        kind: 'vision', tone: 'unknown', icon: '',
+        title: `无法判断「${subject}」，等待人工复核`,
+        detail: `${model} · ${reason}；请等待人工复核，或补充更清晰的照片`,
+      };
+    }
+    // Legacy marker kept only for compatibility. The old wording implied the pet was physically unfed;
+    // that inference is unsupported by a photo alone, so the title is corrected and the icon is dropped.
     m = /^VISION_NOT_FED:(.*?)（([^；）]*)；(.*)）$/s.exec(text);
-    if (m) return { kind: 'vision', tone: 'warn', icon: '🥣', title: '没有识别到食物，按空碗处理：尚未喂食', detail: `${m[2]} · ${m[3]}；请盛好食物后重新拍摄` };
+    if (m) return { kind: 'vision', tone: 'warn', icon: '', title: '照片中未明显看到食物，请补充符合要求的照片', detail: `${m[2]} · ${m[3]}；请盛好食物后重新拍摄` };
     m = /^VISION_UNAVAILABLE:([A-Za-z_]+)/.exec(text);
     if (m) return { kind: 'vision', tone: 'off', icon: '🔍', title: '图片内容未经模型核验', detail: `${unavailableText[m[1]] || m[1]}；本次只核对了照片数量、角色和时段` };
     m = /^CAPTURE_TIME_SKEW:(.*)$/.exec(text);

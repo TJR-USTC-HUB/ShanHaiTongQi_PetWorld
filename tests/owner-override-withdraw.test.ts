@@ -27,22 +27,27 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
   it("服务方可以撤销已上传的照片，任务回到待提交；主人不能撤销", async () => {
     const token = await issueCaptureToken({ taskId, actorId: sitterId });
     const { evidence } = await submitTaskEvidence({ taskId, actorId: sitterId, buffer: await png(), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: token.token, idempotencyKey: `${suffix}-photo-1` });
-    expect(await prisma.evidenceV13.count({ where: { taskId } })).toBe(1);
+    expect(await prisma.evidenceV13.count({ where: { taskId, withdrawnAt: null } })).toBe(1);
     await expect(withdrawEvidence({ evidenceId: evidence.id, actorId: ownerId })).rejects.toThrow();
     const root = path.resolve(process.env.STORAGE_LOCAL_DIR ?? "./uploads");
     expect(existsSync(path.resolve(root, evidence.originalObjectKey))).toBe(true);
+    await Promise.all([withdrawEvidence({ evidenceId: evidence.id, actorId: sitterId }), withdrawEvidence({ evidenceId: evidence.id, actorId: sitterId })]);
+    // Withdrawn evidence and private files remain available for audit.
+    expect(existsSync(path.resolve(root, evidence.originalObjectKey))).toBe(true);
+    expect(existsSync(path.resolve(root, evidence.previewObjectKey))).toBe(true);
+    expect(await prisma.evidenceV13.count({ where: { taskId, withdrawnAt: null } })).toBe(0);
+    const withdrawn = await prisma.evidenceV13.findUniqueOrThrow({ where: { id: evidence.id } });
+    expect(withdrawn.withdrawnAt).not.toBeNull(); expect(withdrawn.withdrawnById).toBe(sitterId);
+    expect(withdrawn.withdrawalReason).toBe("宠托师撤回错图");
     await withdrawEvidence({ evidenceId: evidence.id, actorId: sitterId });
-    // 记录和文件（原图、预览图）都被物理删除
-    expect(existsSync(path.resolve(root, evidence.originalObjectKey))).toBe(false);
-    expect(existsSync(path.resolve(root, evidence.previewObjectKey))).toBe(false);
-    expect(await prisma.evidenceV13.count({ where: { taskId } })).toBe(0);
+    await expect(withdrawEvidence({ evidenceId: evidence.id, actorId: sitterId, reason: " " })).rejects.toThrow("请填写撤回原因");
     const task = await prisma.taskV13.findUniqueOrThrow({ where: { id: taskId } });
     expect(task.status).toBe("PENDING"); expect(task.fulfillmentState).toBe("SELF_REPORTED");
     expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "EVIDENCE_WITHDRAWN" } })).toBe(1);
     // 撤销后可以重新上传
     const again = await issueCaptureToken({ taskId, actorId: sitterId });
     await submitTaskEvidence({ taskId, actorId: sitterId, buffer: await png(), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: again.token, idempotencyKey: `${suffix}-photo-2` });
-    expect(await prisma.evidenceV13.count({ where: { taskId } })).toBe(1);
+    expect(await prisma.evidenceV13.count({ where: { taskId, withdrawnAt: null } })).toBe(1);
   });
 
   it("AI 核验与填写不一致时，主人可以确认通过，以主人为准；报告里显示主人已确认", async () => {
@@ -61,10 +66,13 @@ describe("主人确认（以主人为准）与服务方撤销照片", () => {
     const report = await draftFulfillmentReport(orderId, ownerId);
     const item = (report.snapshot as { items: Array<{ taskId: string; fulfillmentState: string }> }).items.find((entry) => entry.taskId === taskId);
     expect(item?.fulfillmentState).toBe("HUMAN_CONFIRMED");
+    const withdrawn = await prisma.evidenceV13.findFirstOrThrow({ where: { taskId, withdrawnAt: { not: null } } });
+    expect(JSON.stringify(report.snapshot)).not.toContain(withdrawn.id);
+    expect(await prisma.evidenceV13.count({ where: { taskId } })).toBe(2);
     // 重复确认不报错也不重复留痕
     await ownerConfirmTask({ taskId, ownerId, note: "再点一次" });
     expect(await prisma.orderEventV13.count({ where: { orderId, eventType: "OWNER_CONFIRMED_TASK" } })).toBe(1);
-    expect(await prisma.issueV13.findFirst({ where: { taskId }, select: { resolution: true } })).toMatchObject({ resolution: { ownerOverride: true, note: "我看了照片，没问题" } });
+    expect(await prisma.issueV13.findMany({ where: { taskId }, select: { resolution: true } })).toEqual(expect.arrayContaining([expect.objectContaining({ resolution: expect.objectContaining({ ownerOverride: true, note: "我看了照片，没问题" }) })]));
   });
 
   it("以主人为准：照片还没点“提交”也能通过（任务算完成，不卡签退）；不通过会退回重做或转人工；没有提交内容不能评判", async () => {

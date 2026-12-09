@@ -11,7 +11,7 @@ test("用户会话不能进入独立人工后台；管理员可审核并查看�
   await page.getByLabel("手机号").fill(`137${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码").fill(process.env.DEV_OTP_CODE ?? "246810");
   await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile$/);
+  await expect(page).toHaveURL(/\/mobile\/home$/);
   await expect(page.locator("#main-content")).toContainText("山海同栖");
   const create = await page.request.post("/api/provider-applications", { data: {
     serviceTypes: ["home_feeding"], species: ["猫"], districts: ["海淀区"],

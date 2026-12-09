@@ -6,7 +6,7 @@ async function newOwner(page: Page) {
   await page.getByLabel("手机号", { exact: true }).fill(`139${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码", { exact: true }).fill("246810");
   await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile(?:\?view=publish)?$/);
+  await expect(page).toHaveURL(/\/mobile\/(?:home|publish)(?:\?.*)?$/);
 }
 
 test("真实界面完成建档、补充资料、后端报价和同版本双方确认", async ({ browser }, testInfo) => {
@@ -81,7 +81,7 @@ test("真实界面完成建档、补充资料、后端报价和同版本双方�
     await expect(owner.getByText(/主人已确认，等待服务方确认，方案尚未生效/)).toBeVisible();
 
     await loginDemoViaForm(provider, "C");
-    await expect(provider).toHaveURL(/\/mobile(?:\?view=publish)?$/);
+    await expect(provider).toHaveURL(/\/mobile\/(?:home|publish)(?:\?.*)?$/);
     await provider.goto(orderPath);
     await expect(provider.getByText(/本次投喂40g/)).toBeVisible();
     await expect(provider.getByText(/不强行抱起/).first()).toBeVisible();

@@ -161,19 +161,30 @@ export function createLlmAdapter(options: {
   const usageStore = options.usageStore;
   const now = options.now ?? Date.now;
   const route = config.purposes[purpose];
-  const selected = purpose === "text" ? (env.LLM_PROVIDER?.trim() || route.provider || config.default_provider) : route.provider;
+  // 视觉用途默认走配置里的供应商；部署可用 VISION_PROVIDER/VISION_MODEL 覆盖（如统一 AIKeyHub 网关），
+  // 不改配置文件也能切换，单测仍能固定在自己的供应商上。
+  const visionOverride = purpose === "vision" ? (env.VISION_PROVIDER?.trim() || undefined) : undefined;
+  const selected = purpose === "text"
+    ? (env.LLM_PROVIDER?.trim() || route.provider || config.default_provider)
+    : (visionOverride ?? route.provider);
   if (!Object.hasOwn(config.providers, selected)) throw new LlmError("LLM_PROVIDER_UNKNOWN");
   const provider = selected as LlmProvider;
   const settings = config.providers[provider];
-  const visionRoute = purpose === "vision" ? config.purposes.vision : undefined;
+  // When the vision provider is overridden at runtime we must not leak the
+  // old purposes.vision model/fallback (e.g. a Qwen model) into the request.
+  // The overridden provider's own settings.model / settings flags apply
+  // unless VISION_MODEL explicitly overrides the model name.
+  const useVisionRoute = purpose === "vision" && !visionOverride;
+  const visionRoute = useVisionRoute ? config.purposes.vision : undefined;
   const envModel = purpose === "text" ? (env[`${provider.toUpperCase()}_MODEL`]?.trim() || env.LLM_MODEL?.trim()) : undefined;
+  const visionEnvModel = purpose === "vision" && visionOverride ? (env.VISION_MODEL?.trim() || undefined) : undefined;
   const metadata: LlmMetadata = {
     mode: "real",
     provider,
-    model: options.model ?? visionRoute?.model ?? envModel ?? settings.model,
-    supportsImages: visionRoute?.supports_images ?? settings.supports_images,
+    model: options.model ?? visionEnvModel ?? visionRoute?.model ?? envModel ?? settings.model,
+    supportsImages: useVisionRoute ? (visionRoute?.supports_images ?? settings.supports_images) : settings.supports_images,
     supportsToolCalls: Boolean(settings.supports_tool_calls),
-    supportsVision: Boolean(visionRoute?.supports_images ?? settings.supports_vision),
+    supportsVision: useVisionRoute ? Boolean(visionRoute?.supports_images ?? settings.supports_vision) : Boolean(settings.supports_vision),
   };
   const isAiKeyHub = provider === "aikeyhub";
   const aiKeyHubDevice = isAiKeyHub ? loadAiKeyHubDevice(env[settings.key_env]) : undefined;

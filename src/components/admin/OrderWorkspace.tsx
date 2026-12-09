@@ -2,8 +2,11 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import { useAdminListBack } from "./AdminListControls";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminRequest, displayDate, shortId, writeRequest } from "./client";
+import { AdminTaskReverify } from "./AdminTaskReverify";
+import { AdminOrderCancellation } from "./AdminOrderCancellation";
 import { AdminFulfillmentSummary } from "./AdminFulfillmentSummary";
 import {
   contractStatusLabels, eventLabels, evidenceRoleLabels, evidenceSourceLabels,
@@ -11,7 +14,7 @@ import {
   orderStatusLabels, reportStatusLabels, taskStatusLabels,
 } from "./labels";
 
-type Evidence = { id: string; evidenceRole: string; sourceState: string; duplicateFlag: boolean; receivedAt: string; capturedAt: string | null; capturedAtSource: string | null };
+type Evidence = { withdrawnAt?: string | null; withdrawalReason?: string | null; id: string; evidenceRole: string; sourceState: string; duplicateFlag: boolean; receivedAt: string; capturedAt: string | null; capturedAtSource: string | null };
 type Task = { id: string; code: string; title: string; subjectName: string | null; status: string; fulfillmentState: string; contractVersion: number; submittedAt: string | null; submission: unknown; evidences: Evidence[]; verifications: Array<{ id: string; version: number; fulfillmentState: string; reason: string | null; createdAt: string }>; issues: Array<{ id: string; type: string; status: string; reason: string }>; _count: { trackPoints: number } };
 type Visit = { id: string; plannedStart: string | null; plannedEnd: string | null; checkinState: string; checkoutState: string; checkinAt: string | null; checkoutAt: string | null; createdAt: string; tasks: Task[] };
 type Order = {
@@ -70,14 +73,15 @@ function EvidenceImage({ orderId, evidence }: { orderId: string; evidence: Evide
       {failed ? <span className="admin-evidence-failed">图片读取失败，点此重试</span> :
         <Image src={url} alt={`${label(evidenceRoleLabels, evidence.evidenceRole, "现场照片")}的水印预览`} width={180} height={120} unoptimized onError={() => setFailed(true)} />}
     </a>
-    <strong>{label(evidenceRoleLabels, evidence.evidenceRole, "现场照片")}</strong>
+    <strong>{label(evidenceRoleLabels, evidence.evidenceRole, "现场照片")}{evidence.withdrawnAt ? " · 已撤回" : ""}</strong>
+    {evidence.withdrawnAt && <small>撤回于 {displayDate(evidence.withdrawnAt)} · {evidence.withdrawalReason || "原因未记录"}；不参与后续核验</small>}
     <small>{label(evidenceSourceLabels, evidence.sourceState, "来源待核实")} · 接收于 {displayDate(evidence.receivedAt)}</small>
     {evidence.capturedAt && <small>设备记录拍摄于 {displayDate(evidence.capturedAt)}</small>}
     {evidence.duplicateFlag && <small className="admin-attention-text">与已有影像重复，待核对</small>}
   </div>;
 }
 
-function TaskView({ task, orderId }: { task: Task; orderId: string }) {
+function TaskView({ task, orderId, onChanged }: { task: Task; orderId: string; onChanged: () => void }) {
   const notes = taskNotes(task.submission);
   const verification = task.verifications[0];
   return <article className="admin-task-card">
@@ -86,6 +90,7 @@ function TaskView({ task, orderId }: { task: Task; orderId: string }) {
     {task._count.trackPoints > 0 && <p className="admin-task-note">定位轨迹已记录 {task._count.trackPoints} 个点；不据此判断已完成照护。</p>}
     {task.evidences.length ? <div className="admin-evidence-grid">{task.evidences.map((evidence) => <EvidenceImage key={evidence.id} orderId={orderId} evidence={evidence} />)}</div> : <p className="admin-muted">本项暂无上传图片；文字或定位任务以提交记录为准。</p>}
     {verification?.reason && <p className="admin-task-note">核验说明：{verification.reason}</p>}
+    <AdminTaskReverify key={task.id} orderId={orderId} taskId={task.id} onChanged={onChanged} />
     {task.issues.map((issue) => <p className="admin-alert" key={issue.id}>{label(issueTypeLabels, issue.type, "异常事项")} · {label(issueStatusLabels, issue.status, "待核实")}：{issue.reason}</p>)}
   </article>;
 }
@@ -149,9 +154,10 @@ export function AdminOrderWorkspace({ id, demoAdmin = false }: { id: string; dem
   }
   const stage = order ? statusStage[order.status] ?? -1 : -1;
   const tasks = order?.visitsV13.flatMap((visit) => visit.tasks) ?? [];
+  const backHref = useAdminListBack("/admin/orders");
   const submitted = tasks.filter((task) => task.status === "SUBMITTED").length;
   const imageCount = tasks.reduce((count, task) => count + task.evidences.length, 0);
-  return <><div className="admin-page-heading"><div><Link className="admin-link-button" href="/admin/orders">← 返回订单列表</Link><p className="admin-eyebrow">订单进度与资料</p><h1>订单详情</h1><p className="admin-muted">订单编号：<span className="admin-order-id">{id}</span></p></div>{order && <span className="admin-badge brand">{label(orderStatusLabels, order.status)}</span>}</div>
+  return <><div className="admin-page-heading"><div><Link className="admin-link-button" href={backHref}>← 返回订单列表</Link><p className="admin-eyebrow">订单进度与资料</p><h1>订单详情</h1><p className="admin-muted">订单编号：<span className="admin-order-id">{id}</span></p></div>{order && <span className="admin-badge brand">{label(orderStatusLabels, order.status)}</span>}</div>
     {error && <p className="admin-alert error" role="alert">{error} <button className="admin-link-button" onClick={() => void load()}>重试</button></p>}
     {loading && !order ? <p className="admin-empty">正在加载订单…</p> : order && timeline ? <div className="admin-order-workspace">
       <section className="admin-panel"><div className="admin-panel-heading"><h2>真实业务进度</h2><span className="admin-badge trust">{label(orderStatusLabels, order.status)}</span></div>
@@ -163,9 +169,10 @@ export function AdminOrderWorkspace({ id, demoAdmin = false }: { id: string; dem
         <section className="admin-panel"><h2>订单概览</h2><div className="admin-order-pet">{order.pet.avatarMediaId && <Image src={`/api/admin/orders/${encodeURIComponent(id)}/pet-avatar`} alt={`${order.pet.name}的照片`} width={64} height={64} unoptimized />}<span>{order.pet.name} · {order.pet.species}</span></div><dl className="admin-kv"><dt>订单编号</dt><dd className="admin-order-id">{order.id}</dd><dt>真实状态</dt><dd>{label(orderStatusLabels, order.status)}</dd><dt>来源</dt><dd>{label(orderSourceLabels, order.source, "其他来源")}</dd><dt>服务类型</dt><dd>{label(serviceLabels, order.serviceType, "其他服务")}</dd><dt>服务区域</dt><dd>{order.district || "待补充"}</dd><dt>主人</dt><dd>{order.owner.displayName}（{shortId(order.owner.id)}）</dd><dt>服务方</dt><dd>{order.provider?.businessName || order.sitter?.displayName || "尚未确定"}</dd><dt>服务报价</dt><dd>{order.priceCents == null ? "待确认" : money(order.priceCents)}</dd><dt>主人确认</dt><dd>{order.ownerConfirmedAt ? displayDate(order.ownerConfirmedAt) : "尚未确认"}</dd><dt>服务方确认</dt><dd>{order.providerConfirmedAt ? displayDate(order.providerConfirmedAt) : "尚未确认"}</dd><dt>创建时间</dt><dd>{displayDate(order.createdAt)}</dd></dl></section>
         <section className="admin-panel"><div className="admin-panel-heading"><h2>服务地址与联系方式</h2><button className="admin-button" disabled={contactBusy} onClick={() => void revealContact()}>{contactBusy ? "正在读取" : contact ? "隐藏资料" : "查看资料并记录操作"}</button></div><p className="admin-muted">仅人工处理订单时按需查看；每次读取都会留下管理员记录。</p>{contact && <dl className="admin-kv"><dt>服务地点</dt><dd>{[contact.serviceAddress.city, contact.serviceAddress.district, contact.serviceAddress.detail].filter(Boolean).join(" ") || "待补充"}</dd><dt>主人电话</dt><dd>{contact.ownerPhone || "未填写"}</dd><dt>服务方电话</dt><dd>{contact.sitterPhone || "未填写"}</dd></dl>}</section>
         <section className="admin-panel"><h2>照护方案与协议版本</h2>{order.contracts.length ? order.contracts.map((contract) => <div className="admin-section" key={contract.id}><strong>第 {contract.version} 版 · {label(contractStatusLabels, contract.approvalStatus, "待核实")}</strong><p className="admin-muted">主人确认：{contract.approvedByOwnerAt ? displayDate(contract.approvedByOwnerAt) : "尚未确认"}；服务方接受：{contract.acceptedByProviderAt ? displayDate(contract.acceptedByProviderAt) : "尚未接受"}</p>{contract.taskTitles.length > 0 && <p>任务：{contract.taskTitles.join("、")}</p>}</div>) : <p className="admin-empty">尚未生成照护方案。</p>}</section>
+        <AdminOrderCancellation key={id} orderId={id} onChanged={() => void load()} />
         {demoAdmin && <DemoOrderStatusPanel id={id} />}
         <AdminFulfillmentSummary id={id} />
-        <section className="admin-panel"><div className="admin-panel-heading"><h2>上门任务与现场资料</h2><span className="admin-badge">{tasks.length} 项任务 · {imageCount} 张图片</span></div>{order.visitsV13.length ? order.visitsV13.map((visit, index) => <div className="admin-section" key={visit.id}><h3>第 {index + 1} 次上门</h3><p className="admin-muted">计划开始：{visit.plannedStart ? displayDate(visit.plannedStart) : "待确定"} · 签到：{label(visitLabels, visit.checkinState, "状态待核实")}{visit.checkinAt ? `（${displayDate(visit.checkinAt)}）` : ""} · 签退：{label(visitLabels, visit.checkoutState, "状态待核实")}{visit.checkoutAt ? `（${displayDate(visit.checkoutAt)}）` : ""}</p>{visit.tasks.length ? visit.tasks.map((task) => <TaskView task={task} orderId={id} key={task.id} />) : <p className="admin-empty">本次上门暂无任务。</p>}</div>) : <p className="admin-empty">服务尚未开始，暂无上门任务和现场图片。</p>}</section>
+        <section className="admin-panel"><div className="admin-panel-heading"><h2>上门任务与现场资料</h2><span className="admin-badge">{tasks.length} 项任务 · {imageCount} 张图片</span></div>{order.visitsV13.length ? order.visitsV13.map((visit, index) => <div className="admin-section" key={visit.id}><h3>第 {index + 1} 次上门</h3><p className="admin-muted">计划开始：{visit.plannedStart ? displayDate(visit.plannedStart) : "待确定"} · 签到：{label(visitLabels, visit.checkinState, "状态待核实")}{visit.checkinAt ? `（${displayDate(visit.checkinAt)}）` : ""} · 签退：{label(visitLabels, visit.checkoutState, "状态待核实")}{visit.checkoutAt ? `（${displayDate(visit.checkoutAt)}）` : ""}</p>{visit.tasks.length ? visit.tasks.map((task) => <TaskView task={task} orderId={id} key={task.id} onChanged={() => void load()} />) : <p className="admin-empty">本次上门暂无任务。</p>}</div>) : <p className="admin-empty">服务尚未开始，暂无上门任务和现场图片。</p>}</section>
         <section className="admin-panel"><h2>报告与费用</h2>{order.reportsV13.length ? order.reportsV13.map((report) => <div className="admin-section" key={report.id}><strong>报告第 {report.version} 版 · {label(reportStatusLabels, report.status, "状态待核实")}</strong><p>{report.summary || "报告已保存，暂无文字摘要。"}</p><p className="admin-muted">生成于 {displayDate(report.createdAt)}{report.acceptedAt ? ` · 主人验收于 ${displayDate(report.acceptedAt)}` : ""}</p></div>) : <p className="admin-muted">服务尚未生成报告。</p>}{order.billingEntriesV13.map((entry) => <p className="admin-task-note" key={entry.id}>费用记录：{money(entry.grossAmountCents)} · {entry.state === "SIMULATED" ? "模拟费用，未发生真实扣款" : entry.state === "PAID" ? "已支付记录" : "费用状态待核实"}</p>)}</section>
       </div><div className="admin-order-side">
         <section className="admin-panel"><div className="admin-panel-heading"><h2>订单时间线</h2><button className="admin-button" onClick={() => void load()} disabled={loading}>刷新</button></div>{timeline.eventsV13.length ? <div className="admin-timeline">{timeline.eventsV13.map((event) => <div className="admin-timeline-item" key={event.id}><strong>{label(eventLabels, event.eventType, "系统记录")}</strong><small>{displayDate(event.createdAt)} · 追踪编号 {event.traceId}</small></div>)}</div> : <p className="admin-empty">暂无订单事件。</p>}</section>

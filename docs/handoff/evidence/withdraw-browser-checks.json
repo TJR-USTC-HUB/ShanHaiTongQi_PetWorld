@@ -1,0 +1,13 @@
+{
+  "datasetId": "cmxftdxtn000jv634eyhgmewq",
+  "orderId": "cmxftdxts000mv634avh6qfys",
+  "evidenceId": "cmxftdxvn0010v634wfrh8pcr",
+  "checks": [
+    "actual sitter withdrawal prompt and save",
+    "original bytes and row retained",
+    "repeat request produces one event",
+    "owner can access historical preview and sees withdrawal node",
+    "admin sees withdrawn badge and reason"
+  ],
+  "pageErrors": []
+}

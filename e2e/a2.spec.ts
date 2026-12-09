@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { loginDemoViaForm } from "./support/demo-login";
 
 const mobileViewport = { width: 390, height: 844 };
-const publishUrl = "/mobile?view=publish";
+const publishUrl = "/mobile/publish";
 const draftTimeout = { timeout: 60_000 };
 
 test.use({ viewport: mobileViewport });
@@ -12,7 +12,7 @@ async function loginFreshOwner(page: Page, prefix = "137") {
   await page.getByLabel("手机号", { exact: true }).fill(`${prefix}${String(Date.now()).slice(-8)}`);
   await page.getByLabel("验证码", { exact: true }).fill(process.env.DEV_OTP_CODE ?? "246810");
   await page.getByRole("button", { name: "进入山海同栖", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile$/);
+  await expect(page).toHaveURL(/\/mobile\/home$/);
   await expect(page.locator("#role-pill")).toHaveText("主人");
 }
 
@@ -38,7 +38,7 @@ function requestDraft(page: Page) {
 
 async function openPublish(page: Page) {
   await page.goto(publishUrl);
-  await expect(page).toHaveURL(/\/mobile\?view=publish$/);
+  await expect(page).toHaveURL(/\/mobile\/publish$/);
   await expect(main(page).getByRole("heading", { name: "跟小栖说一声", exact: true })).toBeVisible();
   await expect(page.locator("#chat-input")).toBeVisible();
 }
@@ -112,12 +112,12 @@ async function prepareOwnerReview(page: Page, orderId: string) {
 }
 
 async function expectOwnerOrder(page: Page, orderId: string, petName: string) {
-  await page.goto("/mobile?view=profile");
+  await page.goto("/mobile/me");
   await expect(main(page).getByRole("heading", { name: "我的手账屋", exact: true })).toBeVisible();
   const card = main(page).locator(`[data-order-card="${orderId}"]`);
   await expect(card).toContainText(petName);
   await card.click();
-  await expect(page).toHaveURL(/\/mobile\?orderId=[^&]+$/);
+  await expect(page).toHaveURL(/\/mobile\/service\?orderId=[^&]+$/);
   expect(new URL(page.url()).searchParams.get("orderId")).toBe(orderId);
   await expect(main(page)).toContainText(`订单 ${orderId}`);
   await expect(main(page)).toContainText(petName);
@@ -126,11 +126,11 @@ async function expectOwnerOrder(page: Page, orderId: string, petName: string) {
 async function expectSitterTaskLine(page: Page) {
   await page.goto("/mobile");
   if (await page.locator("#role-pill").textContent() !== "宠托师") await page.getByRole("button", { name: "切换身份", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile\?view=tasks$/);
+  await expect(page).toHaveURL(/\/mobile\/sitter$/);
   await expect(page.locator("#role-pill")).toHaveText("宠托师");
   await expect(main(page)).toContainText("可接任务");
   await nav(page).getByRole("button", { name: "任务线", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile\?view=line$/);
+  await expect(page).toHaveURL(/\/mobile\/sitter$/);
 }
 
 async function ownerHistory(page: Page) {
@@ -142,10 +142,10 @@ async function ownerHistory(page: Page) {
 test("新用户在对话中确认两张宠物卡后只写入两只宠物", async ({ page }) => {
   await loginFreshOwner(page, "139");
   await page.goto("/pets");
-  await expect(page).toHaveURL(/\/mobile\?view=archive$/);
+  await expect(page).toHaveURL(/\/mobile\/archive$/);
   await expect(main(page)).toContainText("还没有宠物档案");
   await main(page).getByRole("button", { name: "去对话建档", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile\?view=publish$/);
+  await expect(page).toHaveURL(/\/mobile\/publish$/);
   await sendChat(page, "我有两只猫：小雪是白色猫，怕生；小墨是黑色猫，亲人。");
 
   const drafts = petDrafts(page);
@@ -159,11 +159,11 @@ test("新用户在对话中确认两张宠物卡后只写入两只宠物", async
   await ink.getByRole("button", { name: "确认这只宠物", exact: true }).click();
   await expect(drafts).toHaveCount(0);
 
-  await page.goto("/mobile?view=profile");
+  await page.goto("/mobile/me");
   await page.reload();
   await expect(main(page)).toContainText("2 只宠物 · 0 笔订单");
   await nav(page).getByRole("button", { name: "档案", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile\?view=archive$/);
+  await expect(page).toHaveURL(/\/mobile\/archive$/);
   const saved = (await (await page.request.get("/api/pets")).json()).data.pets as Array<{ id: string; name: string }>;
   expect(saved.map((pet) => pet.name).sort()).toEqual(["小墨", "小雪"].sort());
   for (const pet of saved) {
@@ -193,7 +193,7 @@ test("两个浏览器上下文完成平台单到 CONFIRMED 并生成上门任务
     const orderId = (await created.json()).data.order.id as string;
     const consent = await prepareOwnerReview(owner, orderId);
     await loginDemoViaForm(provider, "C");
-    await expect(provider).toHaveURL(/\/mobile$/);
+    await expect(provider).toHaveURL(/\/mobile\/home$/);
     const accepted = await provider.request.post(`/api/orders/${orderId}/provider-accept`, { data: consent });
     expect(accepted.ok(), await accepted.text()).toBeTruthy();
     const body = (await accepted.json()).data;
@@ -222,7 +222,7 @@ test("商家自有单由宠主确认协议后由绑定商家接单", async ({ br
     const ownerId = (await me.json()).data.user.id as string;
     const pet = await createPet(owner, `自有单猫${Date.now().toString(36)}`, { personality: "亲人" });
     await loginDemoViaForm(merchant, "C");
-    await expect(merchant).toHaveURL(/\/mobile$/);
+    await expect(merchant).toHaveURL(/\/mobile\/home$/);
     const providers = await merchant.request.get("/api/providers", {
       params: { type: "business", serviceType: "CAT_HOME_VISIT", district: "海淀区", species: "猫" },
     });
@@ -253,11 +253,11 @@ test("商家自有单由宠主确认协议后由绑定商家接单", async ({ br
 
 test("主人与宠托师身份的导航和历史抽屉按当前身份过滤", async ({ page }) => {
   await loginDemoViaForm(page, "A");
-  await expect(page).toHaveURL(/\/mobile$/);
+  await expect(page).toHaveURL(/\/mobile\/home$/);
   const mode = await page.request.post("/api/auth/view-mode", { data: { mode: "owner" } });
   expect(mode.ok(), await mode.text()).toBeTruthy();
   await page.goto("/assistant");
-  await expect(page).toHaveURL(/\/mobile\?view=publish$/);
+  await expect(page).toHaveURL(/\/mobile\/publish$/);
   await expect(page.locator("#role-pill")).toHaveText("主人");
   await expect(nav(page)).toContainText("发需求");
   const historyTrigger = page.getByRole("button", { name: /历史会话|历史记录/ });
@@ -269,7 +269,7 @@ test("主人与宠托师身份的导航和历史抽屉按当前身份过滤", as
 
   await page.getByRole("button", { name: "切换身份", exact: true }).click();
   await expect(page.locator("#role-pill")).toHaveText("宠托师");
-  await expect(page).toHaveURL(/\/mobile\?view=tasks$/);
+  await expect(page).toHaveURL(/\/mobile\/sitter$/);
   await expect(main(page)).toContainText("可接任务");
   await expect(nav(page)).toContainText("任务线");
   await expect(nav(page)).not.toContainText("发需求");
@@ -383,9 +383,9 @@ test("确认完整需求后对话页显示真实照护方案卡", async ({ page 
   const confirm = draft.getByRole("button", { name: "确认需求并建单", exact: true });
   await expect(confirm).toBeEnabled();
   await confirm.click();
-  await expect(page).toHaveURL(/\/mobile\?view=agreement(?:&|$)/, { timeout: 30_000 });
+  await expect(page).toHaveURL(/\/mobile\/publish\?view=agreement(?:&|$)/, { timeout: 30_000 });
   await nav(page).getByRole("button", { name: "发需求", exact: true }).click();
-  await expect(page).toHaveURL(/\/mobile\?view=publish$/);
+  await expect(page).toHaveURL(/\/mobile\/publish$/);
   const plan = main(page).getByTestId("chat-plan-card");
   await expect(plan.getByRole("heading", { name: /^照护规划 v\d+$/ })).toBeVisible({ timeout: 30_000 });
   await expect(plan).toContainText(pet.name);

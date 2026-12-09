@@ -1,36 +1,37 @@
 "use client";
 
+import { AdminListControls, AdminSortHeader, listConfig, useAdminList, createdDateFields } from "./AdminListControls";
+import { AdminPager } from "./AdminPager";
+
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { adminRequest, displayDate, shortId, writeRequest } from "./client";
 
-type PetRow = { id: string; name: string; species: string; birthApprox: string | null; publicPrefs: { pocketSceneUrl?: string | null; pocketSceneLabel?: string | null }; owner: { displayName: string; phone: string | null }; _count: { ordersV13: number }; pocketTwin: { mode: string; remindersMuted: boolean; _count: { assets: number; stickers: number; postcards: number; voices: number } } | null };
+type PetRow = { id: string; name: string; species: string; birthApprox: string | null; createdAt?: string; publicPrefs: { pocketSceneUrl?: string | null; pocketSceneLabel?: string | null }; owner: { displayName: string; phone: string | null }; _count: { ordersV13: number }; pocketTwin: { mode: string; remindersMuted: boolean; _count: { assets: number; stickers: number; postcards: number; voices: number } } | null };
 type PocketItem = { id: string; label?: string; title?: string; storyText?: string; ownerContent?: string; replyContent?: string };
 type PetDetail = Omit<PetRow, "pocketTwin"> & { profile: Record<string, unknown>; pocketTwin: { mode: string; remindersMuted: boolean; assets: PocketItem[]; stickers: PocketItem[]; postcards: PocketItem[]; voices: PocketItem[]; letters: PocketItem[] } | null; ordersV13: { id: string; status: string; serviceType: string; createdAt: string }[] };
 const profileLabels = { coatColor: "毛色", weight: "体重", temperament: "性格", dietaryTaboo: "饮食禁忌", careReminders: "照护提醒" };
 const textValue = (value: unknown) => Array.isArray(value) ? value.join("\n") : value == null ? "" : String(value);
 
+const config = listConfig({
+  path: "/api/admin/pets", key: "pets", sorts: ["name", "species", "orders", "birthApprox", "createdAt"],
+  fields: [
+    { name: "q", label: "搜索宠物或主人", placeholder: "宠物名、品种、主人名或手机号" },
+    { name: "mode", label: "口袋模式", options: { POCKET: "口袋陪伴", KEEPSAKE: "留念" } },
+    { name: "species", label: "种类 / 品种", placeholder: "输入种类或品种", secondary: true },
+    ...createdDateFields,
+  ],
+});
+
 export function AdminPets({ canDelete }: { canDelete: boolean }) {
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [mode, setMode] = useState("");
-  const [page, setPage] = useState(1);
-  const [rows, setRows] = useState<PetRow[]>([]);
-  const [total, setTotal] = useState(0);
+  const list = useAdminList<PetRow>(config);
+  const { items: rows, total, loading, page, setPage, refresh: load } = list;
   const [selected, setSelected] = useState<PetDetail | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [deleteReady, setDeleteReady] = useState(false);
   const selection = useRef(0);
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { const data = await adminRequest<{ pets: PetRow[]; total: number }>(`/api/admin/pets?${new URLSearchParams({ q: query, page: String(page), ...(mode ? { mode } : {}) })}`); setRows(data.pets); setTotal(data.total); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "宠物列表加载失败"); }
-    finally { setLoading(false); }
-  }, [query, mode, page]);
-  useEffect(() => { void load(); }, [load]);
   async function open(id: string) {
     const token = ++selection.current;
     setError(""); setNotice(""); setDeleteReady(false); setSelected(null);
@@ -45,24 +46,38 @@ export function AdminPets({ canDelete }: { canDelete: boolean }) {
     for (const key of ["dietaryTaboo", "careReminders"]) if (Array.isArray(selected.profile[key])) profile[key] = String(values.get(key)).split("\n").map((value) => value.trim()).filter(Boolean);
     const body = { name: values.get("name"), species: values.get("species"), birthApprox: values.get("birthApprox"), profile: { ...profile, ...(typeof selected.profile.weight === "number" && String(values.get("weight")).trim() ? { weight: Number(values.get("weight")) } : {}) }, pocketSceneUrl: String(values.get("scene") || "").trim() || null, pocketSceneLabel: values.get("sceneLabel"), mode: values.get("mode"), remindersMuted: values.get("muted") === "on" };
     setBusy(true); setError(""); setNotice("");
-    try { await adminRequest(`/api/admin/pets/${encodeURIComponent(selected.id)}`, { ...writeRequest(body), method: "PATCH" }); await open(selected.id); await load(); setNotice("宠物档案已保存"); }
+    try { await adminRequest(`/api/admin/pets/${encodeURIComponent(selected.id)}`, { ...writeRequest(body), method: "PATCH" }); await open(selected.id); load(); setNotice("宠物档案已保存"); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "保存失败"); }
     finally { setBusy(false); }
   }
   async function remove() {
     if (!selected) return;
     setBusy(true); setError("");
-    try { await adminRequest(`/api/admin/pets/${encodeURIComponent(selected.id)}`, { ...writeRequest({}), method: "DELETE" }); setSelected(null); setDeleteReady(false); await load(); setNotice("宠物已删除"); }
+    try { await adminRequest(`/api/admin/pets/${encodeURIComponent(selected.id)}`, { ...writeRequest({}), method: "DELETE" }); setSelected(null); setDeleteReady(false); load(); setNotice("宠物已删除"); }
     catch (reason) { setError(reason instanceof Error ? reason.message : "删除失败"); }
     finally { setBusy(false); }
   }
   return <>
     <div className="admin-page-heading"><div><p className="admin-eyebrow">宠物档案</p><h1>宠物与口袋管理</h1><p className="admin-muted">管理宠物档案、场景与留念模式，回查关联订单。</p></div></div>
-    {error && <p role="alert" className="admin-alert error">{error}</p>}{notice && <p role="status" className="admin-alert">{notice}</p>}
+    {(error || list.error) && <p role="alert" className="admin-alert error">{error || list.error}</p>}{notice && <p role="status" className="admin-alert">{notice}</p>}
     <section className="admin-panel"><div className="admin-panel-heading"><h2>宠物列表</h2><span className="admin-muted">共 {total} 只</span></div>
-      <form className="admin-toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); setQuery(search.trim()); }}><input aria-label="搜索宠物或主人" placeholder="宠物名、品种、主人名或手机号" value={search} onChange={(event) => setSearch(event.target.value)} /><select aria-label="口袋模式" value={mode} onChange={(event) => { setMode(event.target.value); setPage(1); }}><option value="">全部模式</option><option value="POCKET">口袋陪伴</option><option value="KEEPSAKE">留念</option></select><button className="admin-button" type="submit">搜索</button><button className="admin-button" type="button" onClick={() => void load()}>刷新</button></form>
-      {loading ? <p className="admin-empty">正在加载宠物…</p> : !rows.length ? <p className="admin-empty">暂无符合条件的宠物</p> : <div className="admin-table-wrap"><table className="admin-table"><thead><tr><th>宠物</th><th>种类 / 品种</th><th>主人</th><th>模式</th><th>场景</th><th>资产 / 贴纸 / 明信片 / 语音</th><th>订单</th><th>操作</th></tr></thead><tbody>{rows.map((pet) => <tr key={pet.id}><td>{pet.name}</td><td>{pet.species}</td><td>{pet.owner.displayName}<br />{pet.owner.phone || "未绑定手机"}</td><td>{pet.pocketTwin ? pet.pocketTwin.mode === "KEEPSAKE" ? "留念" : "口袋陪伴" : "未开启"}</td><td>{pet.publicPrefs.pocketSceneUrl ? "已设置" : "默认场景"}</td><td>{pet.pocketTwin ? [pet.pocketTwin._count.assets, pet.pocketTwin._count.stickers, pet.pocketTwin._count.postcards, pet.pocketTwin._count.voices].join(" / ") : "—"}</td><td>{pet._count.ordersV13}</td><td><button className="admin-button" disabled={busy} onClick={() => void open(pet.id)}>查看与编辑</button></td></tr>)}</tbody></table></div>}
-      <div className="admin-actions admin-record-pagination"><button className="admin-button" disabled={page === 1 || loading} onClick={() => setPage(page - 1)}>上一页</button><span>第 {page} 页</span><button className="admin-button" disabled={page * 20 >= total || loading} onClick={() => setPage(page + 1)}>下一页</button></div>
+      <AdminListControls list={list} />
+      <div className="admin-table-wrap"><table className="admin-table"><thead><tr>
+          <AdminSortHeader field="name" label="宠物" list={list} />
+          <AdminSortHeader field="species" label="种类 / 品种" list={list} />
+          <th>主人</th>
+          <th>模式</th>
+          <th>场景</th>
+          <th>资产 / 贴纸 / 明信片 / 语音</th>
+          <AdminSortHeader field="orders" label="订单" list={list} />
+          <AdminSortHeader field="birthApprox" label="大致生日" list={list} />
+          <AdminSortHeader field="createdAt" label="创建时间" list={list} />
+          <th>操作</th>
+        </tr></thead><tbody>
+          {rows.map((pet) => <tr key={pet.id}><td>{pet.name}</td><td>{pet.species}</td><td>{pet.owner.displayName}<br />{pet.owner.phone || "未绑定手机"}</td><td>{pet.pocketTwin ? pet.pocketTwin.mode === "KEEPSAKE" ? "留念" : "口袋陪伴" : "未开启"}</td><td>{pet.publicPrefs.pocketSceneUrl ? "已设置" : "默认场景"}</td><td>{pet.pocketTwin ? [pet.pocketTwin._count.assets, pet.pocketTwin._count.stickers, pet.pocketTwin._count.postcards, pet.pocketTwin._count.voices].join(" / ") : "—"}</td><td>{pet._count.ordersV13}</td><td>{pet.birthApprox?.slice(0, 10) || "—"}</td><td>{displayDate(pet.createdAt)}</td><td><button className="admin-button" disabled={busy} onClick={() => void open(pet.id)}>查看与编辑</button></td></tr>)}
+        </tbody></table></div>
+        {loading ? <p className="admin-empty" role="status">正在加载宠物…</p> : !rows.length && !list.error && <p className="admin-empty">暂无符合条件的宠物</p>}
+      <AdminPager total={total} page={page} onPageChange={setPage} pageSize={list.pageSize} onPageSizeChange={list.setPageSize} disabled={loading} />
     </section>
     {selected && <section className="admin-panel"><div className="admin-panel-heading"><h2>{selected.name} · 完整档案</h2><button className="admin-button" disabled={busy} onClick={() => { selection.current++; setSelected(null); }}>关闭</button></div>
       <form key={JSON.stringify(selected)} className="admin-form" onSubmit={(event) => { event.preventDefault(); void save(event.currentTarget); }}><fieldset disabled={busy} className="admin-record-fields">

@@ -24,3 +24,44 @@ body[data-pocket-standalone] .page-title,body[data-pocket-standalone] h1,body[da
 .scene-option{display:flex;flex-direction:column;gap:6px;padding:6px;border-radius:14px;border:1.5px solid #e7d8c6;background:#fffdf9;cursor:pointer;text-align:center;font-size:12px;color:#4a3a2e;font-weight:600}
 .scene-option.active{border-color:#e8674a;background:#fce8df;color:#c94f35}
 .scene-option img{width:100%;height:88px;object-fit:cover;border-radius:10px}
+
+/* ================= V3.2 全屏沉浸式口袋陪伴 & 星海时光馆 ================= */
+.pocket-immersive{position:relative;width:100%;min-height:100dvh;height:100dvh;overflow:hidden;display:flex;flex-direction:column;background:#1f1916}
+.imm-stage-full{position:absolute;inset:0;width:100%;height:100%;z-index:1}
+.imm-stage-full .stage-media,.imm-stage-full .stage-media img,.imm-stage-full .stage-media video{width:100%;height:100%;object-fit:cover;display:block}
+.imm-stage-full .hotspot{position:absolute;border:0;background:transparent;cursor:pointer;z-index:3}
+.imm-stage-full .hotspot.head{top:24%;left:24%;width:52%;height:28%}
+.imm-stage-full .hotspot.paw,.imm-stage-full .hotspot.chin{top:52%;left:24%;width:52%;height:22%}
+.imm-top-grad{position:absolute;top:0;left:0;right:0;height:132px;background:linear-gradient(180deg,rgba(28,20,14,.52) 0%,rgba(28,20,14,.14) 58%,rgba(28,20,14,0) 100%);pointer-events:none;z-index:2}
+.imm-bot-grad{position:absolute;bottom:0;left:0;right:0;height:260px;background:linear-gradient(180deg,rgba(28,20,14,0) 0%,rgba(28,20,14,.32) 44%,rgba(24,16,12,.78) 100%);pointer-events:none;z-index:2}
+.ks-bot-grad{position:absolute;bottom:0;left:0;right:0;height:310px;background:linear-gradient(180deg,rgba(12,15,24,0) 0%,rgba(12,15,24,.58) 44%,rgba(10,13,22,.92) 100%);pointer-events:none;z-index:2}
+.imm-ui-layer{position:relative;z-index:4;flex:1;display:flex;flex-direction:column;padding:calc(12px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom));pointer-events:none}
+.imm-ui-layer a,.imm-ui-layer button,.imm-ui-layer label,.imm-ui-layer select,.imm-ui-layer .imm-speech,.imm-ui-layer .ks-speech{pointer-events:auto}
+.imm-topbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.imm-bar-group{display:flex;align-items:center;gap:6px}
+.imm-glass,.ks-glass{display:inline-flex;align-items:center;gap:5px;height:36px;padding:0 12px;border-radius:999px;font-size:12px;font-weight:600;text-decoration:none;cursor:pointer;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.imm-glass{background:rgba(255,253,249,.22);border:1px solid rgba(255,253,249,.38);color:#fffdf9;text-shadow:0 1px 4px rgba(0,0,0,.28)}
+.ks-glass{background:rgba(255,232,196,.16);border:1px solid rgba(255,224,178,.32);color:#fff2dc}
+.imm-glass-icon{width:36px;padding:0;justify-content:center}
+.imm-glass svg,.ks-glass svg{width:17px;height:17px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.imm-pet-select-wrap select{appearance:none;background:transparent;border:0;color:inherit;font:inherit;font-weight:700;outline:none;cursor:pointer;padding-right:2px}
+.imm-pet-select-wrap option{color:#3b2b21;background:#fffdf9}
+.imm-unread-badge{align-self:flex-start;margin-top:10px;padding:5px 11px;border-radius:999px;border:1px solid rgba(255,255,255,.4);background:rgba(240,113,79,.88);color:#fff;font-size:11.5px;font-weight:600;cursor:pointer}
+.imm-speech{margin:14px 0 0 auto;max-width:228px;background:rgba(255,253,249,.90);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.85);border-radius:18px 18px 4px 18px;padding:10px 13px;color:#3b2b21;font-size:12.5px;line-height:1.5;box-shadow:0 10px 24px rgba(32,20,12,.22)}
+.imm-bottom{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.imm-meta-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.imm-dark-chip{background:rgba(24,18,14,.46);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,253,249,.24);color:#fffaf3;border-radius:999px;padding:6px 12px;font-size:11px;font-weight:600;cursor:pointer}
+.imm-focus-chip{background:rgba(240,113,79,.82);border-color:rgba(255,255,255,.36)}
+.imm-dock-5{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;background:rgba(255,253,249,.18);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid rgba(255,253,249,.32);border-radius:20px;padding:7px 5px}
+.imm-tool{display:flex;flex-direction:column;align-items:center;gap:4px;border:0;background:transparent;color:#fffdf9;font-size:10.5px;font-weight:600;padding:6px 2px;border-radius:13px;cursor:pointer;text-shadow:0 1px 4px rgba(0,0,0,.3)}
+.imm-tool.accent{background:rgba(240,113,79,.85)}
+.imm-tool svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.imm-mini-card{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;background:rgba(255,253,249,.20);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid rgba(255,253,249,.30);border-radius:15px;padding:10px 13px;color:#fffdf9;font-size:12px;cursor:pointer;text-align:left}
+.imm-mini-cta{font-weight:700;color:#ffd4b8;flex-shrink:0}
+.ks-speech{align-self:center;text-align:center;background:rgba(16,20,32,.56);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(255,224,178,.26);border-radius:18px;padding:11px 16px;color:#fff4e2;font-size:13px;line-height:1.55;max-width:320px;margin:0;cursor:pointer}
+.ks-talk-btn{height:46px;border:0;border-radius:999px;background:linear-gradient(135deg,rgba(246,196,132,.95),rgba(226,154,88,.95));color:#2b1d12;font-size:13.5px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:7px;box-shadow:0 8px 24px rgba(240,176,104,.32);cursor:pointer}
+.ks-talk-btn svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:2}
+.ks-dock-3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ks-tool{background:rgba(255,242,220,.13);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(255,224,178,.24);border-radius:15px;padding:10px 6px;color:#ffeed4;font-size:11.5px;font-weight:600;display:flex;align-items:center;justify-content:center;gap:5px;cursor:pointer}
+.ks-tool svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.9}
+.ks-caption{text-align:center;font-size:10.5px;color:rgba(255,238,212,.68);margin:0}

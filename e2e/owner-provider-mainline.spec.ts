@@ -41,7 +41,7 @@ test("主人和宠托师通过页面点击完成撮合单主线", async ({ brows
     const pet = (await (await owner.request.post("/api/pets", { data: { name: "页面链路猫", species: "猫", profile: { personality: "怕生", feeding: { amountG: 40 }, careNotes: "保持安静" } } })).json()).data.pet as { id: string; name: string };
     const conversation = (await (await owner.request.post("/api/conversations", { data: { fresh: true } })).json()).data.conversation as { conversationId: string };
 
-    await owner.goto(`/mobile?view=publish&conversationId=${conversation.conversationId}`);
+    await owner.goto(`/mobile/publish?conversationId=${conversation.conversationId}`);
     expect(new URL(owner.url()).searchParams.get("conversationId")).toBe(conversation.conversationId);
     await owner.locator('#chat-input').fill(`请为${pet.name}安排猫咪上门照护，2030-01-02 09:00到10:00，海淀区，预算80元。`);
     await owner.getByRole("button", { name: "发送" }).click();

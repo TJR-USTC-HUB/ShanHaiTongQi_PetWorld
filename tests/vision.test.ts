@@ -74,11 +74,13 @@ describe("vision relevance check (unit)", () => {
 
 describe("vision in the verification loop (database)", () => {
   const suffix = `vision-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-  const saved = { LLM_DAILY_MODEL_CALLS: process.env.LLM_DAILY_MODEL_CALLS, LLM_MAX_MODEL_CALLS_PER_ORDER: process.env.LLM_MAX_MODEL_CALLS_PER_ORDER, VISION_VERIFY: process.env.VISION_VERIFY, AI_MODE: process.env.AI_MODE, OPENDEV_API_KEY: process.env.OPENDEV_API_KEY, STORAGE_LOCAL_DIR: process.env.STORAGE_LOCAL_DIR };
+  const saved = { VISION_PROVIDER: process.env.VISION_PROVIDER, VISION_MODEL: process.env.VISION_MODEL, LLM_DAILY_MODEL_CALLS: process.env.LLM_DAILY_MODEL_CALLS, LLM_MAX_MODEL_CALLS_PER_ORDER: process.env.LLM_MAX_MODEL_CALLS_PER_ORDER, VISION_VERIFY: process.env.VISION_VERIFY, AI_MODE: process.env.AI_MODE, OPENDEV_API_KEY: process.env.OPENDEV_API_KEY, STORAGE_LOCAL_DIR: process.env.STORAGE_LOCAL_DIR };
   let root = ""; let ownerId = ""; let sitterId = ""; let petId = ""; let providerId = ""; let orderId = ""; let visitId = "";
   const taskIds: string[] = [];
 
   beforeAll(async () => {
+    delete process.env.VISION_PROVIDER;
+    delete process.env.VISION_MODEL;
     root = await mkdtemp(path.join(os.tmpdir(), "vision-test-"));
     process.env.STORAGE_LOCAL_DIR = root;
     const owner = await prisma.user.create({ data: { displayName: `${suffix}-owner`, phone: `${suffix}-owner` } });
@@ -149,24 +151,30 @@ describe("vision in the verification loop (database)", () => {
     expect(models).toEqual(["qwen3-vl-plus", "qwen3-omni-flash"]);
     expect(JSON.stringify(verification.ruleFindings)).toContain("qwen3-omni-flash");
   });
-  it("IRRELEVANT asks for a re-shoot through the existing missing-evidence issue", async () => {
+  it("IRRELEVANT asks for a re-shoot without asserting the pet was not fed", async () => {
     enable();
     vi.stubGlobal("fetch", vi.fn(async () => chatReply(JSON.stringify({ relevance: "IRRELEVANT", observed_objects: ["沙发"], reason: "图片里是沙发" }))));
     const taskId = await feedTask("irrelevant");
     const verification = await verifyTask(taskId, sitterId);
     expect(verification.fulfillmentState).toBe("INSUFFICIENT");
-    expect(verification.reason).toContain("尚未喂食");
-    expect(JSON.stringify(verification.ruleFindings)).toContain("VISION_NOT_FED:盛好猫粮的猫碗");
+    expect(verification.reason).toContain("结果照片未显示食物，暂不满足本项图片要求，请补充盛粮后的清晰照片");
+    expect(verification.reason).not.toContain("尚未喂食");
+    expect(JSON.stringify(verification.ruleFindings)).not.toContain("VISION_NOT_FED");
     expect(await prisma.issueV13.count({ where: { taskId, type: "MISSING_EVIDENCE" } })).toBe(1);
   });
-  it("feeding photo the model could not recognise counts as an empty bowl: not fed yet", async () => {
+  it("UNKNOWN feeding photo goes to human review and never claims empty/full", async () => {
     enable();
     vi.stubGlobal("fetch", vi.fn(async () => chatReply(JSON.stringify({ relevance: "UNKNOWN", observed_objects: [], reason: "图片太暗，看不清碗里" }))));
     const taskId = await feedTask("unknown-feed");
     const dark = await verifyTask(taskId, sitterId);
-    expect(dark.fulfillmentState).toBe("INSUFFICIENT"); expect(dark.reason).toContain("尚未喂食");
-    expect(JSON.stringify(dark.ruleFindings)).toContain("VISION_NOT_FED:盛好猫粮的猫碗"); expect(JSON.stringify(dark.ruleFindings)).toContain("未识别到食物");
-    expect(await prisma.issueV13.count({ where: { taskId, type: "MISSING_EVIDENCE" } })).toBe(1);
+    expect(dark.fulfillmentState).toBe("HUMAN_REVIEW");
+    expect(dark.reason).toContain("照片内容无法判断，等待主人或平台复核，也可补充清晰照片");
+    const findings = JSON.stringify(dark.ruleFindings);
+    expect(findings).toContain("VISION_UNCLEAR:盛好猫粮的猫碗");
+    expect(findings).toContain("qwen3-vl-plus");
+    expect(dark.reason).not.toContain("尚未喂食");
+    expect(dark.reason).not.toContain("空碗");
+    expect(findings).not.toContain("VISION_NOT_FED");
   });
   it("other photos the model cannot judge, or an unavailable model, never block: state unchanged, finding recorded", async () => {
     enable();

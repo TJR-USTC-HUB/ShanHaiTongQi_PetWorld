@@ -32,16 +32,23 @@
     return state.mode === 'owner' && owner && owner.conversation ? owner.conversation.conversationId : '';
   }
 
+  function newChatButtonHtml() {
+    const button = document.querySelector('[data-history-create]');
+    if (button) button.hidden = state.mode !== 'owner';
+    return '';
+  }
+
   function render() {
     const list = document.getElementById('history-list');
     const sub = document.getElementById('history-sub');
     if (!list) return;
     if (sub) sub.textContent = state.mode === 'sitter' ? '已完成的服务订单' : '每次任务的内容和时间';
-    if (state.loading && !state.items.length) { list.innerHTML = '<p class="text-base text-[#9A8578] py-6 text-center" role="status">正在读取历史会话…</p>'; return; }
-    if (state.error) { list.innerHTML = `<p class="text-base text-[#B5442E] py-6 text-center" role="alert">${esc(state.error)}</p><button onclick="PetWorldHistory.reload()" class="pw-btn pw-btn-primary mx-auto" style="display:flex">重试</button>`; return; }
-    if (!state.items.length) { list.innerHTML = '<p class="text-base text-[#9A8578] py-6 text-center" data-history-empty>还没有历史会话。完成一次任务并付款后，会出现在这里。</p>'; return; }
+    const topBtn = newChatButtonHtml();
+    if (state.loading && !state.items.length) { list.innerHTML = `${topBtn}<p class="text-base text-[#9A8578] py-6 text-center" role="status">正在读取历史会话…</p>`; return; }
+    if (state.error) { list.innerHTML = `${topBtn}<p class="text-base text-[#B5442E] py-6 text-center" role="alert">${esc(state.error)}</p><button onclick="PetWorldHistory.reload()" class="pw-btn pw-btn-primary mx-auto" style="display:flex">重试</button>`; return; }
+    if (!state.items.length) { list.innerHTML = `${topBtn}<p class="text-base text-[#9A8578] py-6 text-center" data-history-empty>还没有历史会话。完成一次任务并付款后，会出现在这里。</p>`; return; }
     const current = currentId();
-    list.innerHTML = state.items.map((item, index) => `<button class="history-row ${item.id === current ? 'current' : ''}" data-history-item onclick="PetWorldHistory.pick(${index})"><span class="min-w-0"><span class="history-title block text-[15px] font-bold text-[#3B2B21] truncate">${esc(item.title || '新对话')}</span><span class="block text-sm text-[#9A8578] mt-0.5">${esc(describe(item))}</span></span><span class="shrink-0 text-sm text-[#9A8578] pt-0.5" data-history-time>${esc(formatTime(item.updatedAt))}</span></button>`).join('');
+    list.innerHTML = topBtn + state.items.map((item, index) => `<button class="history-row ${item.id === current ? 'current' : ''}" data-history-item onclick="PetWorldHistory.pick(${index})"><span class="min-w-0"><span class="history-title block text-[15px] font-bold text-[#3B2B21] truncate">${esc(item.title || '新对话')}</span><span class="block text-sm text-[#9A8578] mt-0.5">${esc(describe(item))}</span></span><span class="shrink-0 text-sm text-[#9A8578] pt-0.5" data-history-time>${esc(formatTime(item.updatedAt))}</span></button>`).join('');
   }
 
   async function load() {
@@ -71,6 +78,18 @@
   document.addEventListener('keydown', event => { if (event.key === 'Escape' && state.open) setOpen(false); });
   window.PetWorldHistory = {
     reload() { void load(); },
+    async startNew() {
+      const button = document.querySelector('[data-history-create]');
+      if (button?.disabled) return;
+      if (button) button.disabled = true;
+      if (typeof window.ownerStartNewChat === 'function') {
+        try { if (await window.ownerStartNewChat()) setOpen(false); }
+        finally { if (button) button.disabled = false; }
+        return;
+      }
+      if (button) button.disabled = false;
+      if (typeof navigateTo === 'function') navigateTo('publish');
+    },
     pick(index) {
       const item = state.items[index];
       if (!item) return;
