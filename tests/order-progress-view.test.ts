@@ -409,6 +409,26 @@ describe("buildOrderProgress", () => {
     expect(progress.nextAction).toBe("等待售后处理结果");
   });
 
+  it("extracts cancellation reason from ORDER_CANCELLED even when an earlier bare ORDER_STATUS_CANCELLED exists", () => {
+    const order: OrderProgressInput = {
+      ...confirmedBase(),
+      status: "CANCELLED",
+      eventsV13: [
+        {
+          id: "evt_status", eventType: "ORDER_STATUS_CANCELLED", actorType: "OWNER",
+          payload: { from: "PROVIDER_PENDING", to: "CANCELLED" }, createdAt: "2026-01-03T00:00:00.000Z",
+        },
+        {
+          id: "evt_cancel", eventType: "ORDER_CANCELLED", actorType: "ADMIN",
+          payload: { reason: "行程临时改期，服务方尚未接单先取消" }, createdAt: "2026-01-03T00:00:00.010Z",
+        },
+      ],
+    };
+    const cancel = flatten(buildOrderProgress(order).nodes).find((node) => node.id === "cancelled");
+    expect(cancel?.actorLabel).toBe("平台");
+    expect(cancel?.summary).toContain("行程临时改期，服务方尚未接单先取消");
+  });
+
   it("does not invent timestamps or stages for a bare draft order", () => {
     const progress = buildOrderProgress({ id: "order_2", status: "DRAFT", priceCents: 5000 });
     expect(progress.nodes.some((node) => node.phase === "visit")).toBe(false);

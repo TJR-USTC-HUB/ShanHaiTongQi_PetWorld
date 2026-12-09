@@ -627,11 +627,18 @@ function buildCancellationNode(order: OrderProgressInput): ProgressNode {
   const events = dedupeById(order.eventsV13)
     .filter((event) => CANCEL_EVENT_TYPES.has(event.eventType))
     .sort((a, b) => (iso(a.createdAt) ?? "") < (iso(b.createdAt) ?? "") ? -1 : 1);
+  const reasonOf = (event: ProgressEventInput | undefined): string | null => {
+    if (!event?.payload || typeof event.payload !== "object" || Array.isArray(event.payload)) return null;
+    const raw = (event.payload as Record<string, unknown>).reason;
+    return trimmed(typeof raw === "string" ? raw : null);
+  };
   const first = events[0];
-  const at = first ? iso(first.createdAt) : null;
-  const payload = first?.payload && typeof first.payload === "object" && !Array.isArray(first.payload) ? first.payload as Record<string, unknown> : {};
-  const reason = trimmed(typeof payload.reason === "string" ? payload.reason : null);
-  const actorType = first ? trimmed(first.actorType) : null;
+  // Prefer the cancellation event carrying an explicit reason (e.g. ORDER_CANCELLED)
+  // over an earlier bare ORDER_STATUS_CANCELLED transition record.
+  const detailed = [...events].reverse().find((event) => reasonOf(event) !== null) ?? first;
+  const at = detailed ? iso(detailed.createdAt) : first ? iso(first.createdAt) : null;
+  const reason = reasonOf(detailed);
+  const actorType = detailed ? trimmed(detailed.actorType) : first ? trimmed(first.actorType) : null;
   const actorLabel = actorType ? ACTOR_LABELS[actorType.toUpperCase()] ?? "系统" : "系统";
   return {
     id: "cancelled", phase: "cancelled", title: "订单已取消", state: "cancelled", actorLabel,
