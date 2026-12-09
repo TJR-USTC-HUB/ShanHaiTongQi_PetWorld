@@ -59,6 +59,7 @@ export async function executeAdminTaskReverify(raw: { adminId: string; orderId: 
   const requestKey = `${KIND}:${createHash("sha256").update(JSON.stringify([raw.adminId, input.clientKey])).digest("hex")}`;
   const lease = randomUUID();
   const claim = await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-reverify:${input.orderId}:${input.taskId}`}))`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${requestKey}))`;
     await assertFreshAdmin(raw.adminId, tx);
     const prior = await tx.dataMaintenanceJob.findUnique({ where: { requestKey } });
@@ -68,6 +69,19 @@ export async function executeAdminTaskReverify(raw: { adminId: string; orderId: 
       if (prior.status === "EXECUTING" && Date.now() - prior.updatedAt.getTime() < LEASE_MS) throw new V5ApiError("CONFLICT", "该重验正在进行，请稍后刷新结果", 409);
       if (!["FAILED", "EXECUTING"].includes(prior.status)) throw new V5ApiError("CONFLICT", "该请求状态无法恢复，请核对记录", 409);
     }
+    // Prevent starting a second concurrent round for the same task while another
+    // unexpired EXECUTING job is still within the 10-minute recovery lease.
+    const activeOther = await tx.dataMaintenanceJob.findFirst({
+      where: {
+        kind: KIND,
+        status: "EXECUTING",
+        updatedAt: { gt: new Date(Date.now() - LEASE_MS) },
+        ...(prior ? { id: { not: prior.id } } : {}),
+        AND: [{ input: { path: ["orderId"], equals: input.orderId } }, { input: { path: ["taskId"], equals: input.taskId } }],
+      },
+      select: { id: true },
+    });
+    if (activeOther) throw new V5ApiError("CONFLICT", "该任务已有正在进行中的重验请求，请稍后刷新结果", 409);
     const blocked = await capability(input.orderId, input.taskId, tx);
     if (blocked) throw new V5ApiError("CONFLICT", blocked, 409);
     const preview = { lease, startedAt: new Date().toISOString() };

@@ -7,6 +7,7 @@ import {
   type ManagedResource,
 } from "@/server/admin/data-catalog";
 import { recordAdminAction } from "@/server/admin/audit";
+import { invalidateKnowledge } from "@/server/ai/knowledge";
 import { Prisma } from "@prisma/client";
 import { createHmac } from "node:crypto";
 
@@ -668,7 +669,7 @@ export async function applyState(actor: SuperActor, resourceKey: string, id: str
   const lockKey = `mutate:${resource.key}:${id}`;
   const del = delegateFor(resource.model);
 
-  return prisma.$transaction(async (tx) => {
+  const outcome = await prisma.$transaction(async (tx) => {
     await acquireResourceLock(tx, lockKey);
     const existingJob = await tx.dataMaintenanceJob.findUnique({
       where: { requestKey },
@@ -726,13 +727,24 @@ export async function applyState(actor: SuperActor, resourceKey: string, id: str
     );
     return { revision: next.revision, archivedAt: resultJson.archivedAt ?? null, disabledAt: resultJson.disabledAt ?? null };
   });
+  if (resource.key === "knowledge-cards") invalidateKnowledge();
+  return outcome;
 }
 
 async function assertArchiveAllowedTx(tx: Prisma.TransactionClient, resource: ManagedResource, id: string): Promise<void> {
-  if (resource.key !== "orders") return;
-  const order = await tx.order.findUnique({ where: { id }, select: { status: true } });
-  if (!order) throw new V5ApiError("NOT_FOUND", "记录不存在", 404);
-  if (!TERMINAL_STATUSES.has(order.status)) throw new V5ApiError("ORDER_ACTIVE", "活跃订单不可归档", 409);
+  if (resource.key === "orders") {
+    const order = await tx.order.findUnique({ where: { id }, select: { status: true } });
+    if (!order) throw new V5ApiError("NOT_FOUND", "记录不存在", 404);
+    if (!TERMINAL_STATUSES.has(order.status)) throw new V5ApiError("ORDER_ACTIVE", "活跃订单不可归档", 409);
+    return;
+  }
+  if (resource.key === "contracts") {
+    const contract = await tx.careContractV13.findUnique({ where: { id }, select: { approvalStatus: true, order: { select: { status: true } } } });
+    if (!contract) throw new V5ApiError("NOT_FOUND", "记录不存在", 404);
+    if (contract.approvalStatus === "ACTIVE" && !TERMINAL_STATUSES.has(contract.order.status)) {
+      throw new V5ApiError("CONTRACT_ACTIVE", "进行中订单的已生效协议不可归档", 409);
+    }
+  }
 }
 
 async function assertDisableAllowedTx(tx: Prisma.TransactionClient, resource: ManagedResource, id: string, adminId: string): Promise<void> {

@@ -503,8 +503,15 @@ function latestCheckout(order: OrderProgressInput): { id: string; at: string } |
   return best;
 }
 
+function latestAcceptedReport(reports: readonly ProgressReportInput[] | null | undefined): ProgressReportInput | null {
+  const accepted = dedupeById(reports).filter((item) => item.status === "ACCEPTED" || Boolean(item.acceptedAt));
+  return latestByVersion(accepted);
+}
+
 function buildReportNode(order: OrderProgressInput): ProgressNode | null {
-  const report = latestByVersion(order.reportsV13);
+  const latest = latestByVersion(order.reportsV13);
+  const acceptedReport = latestAcceptedReport(order.reportsV13);
+  const report = acceptedReport ?? latest;
   const checkout = latestCheckout(order);
   if (!report && !checkout && !REPORTING_ORDER_STATES.has(order.status)) return null;
 
@@ -527,6 +534,14 @@ function buildReportNode(order: OrderProgressInput): ProgressNode | null {
       id: `report:${report.id}`, phase: "report", title: reportTitle, state: reportState, actorLabel: "服务方",
       at: iso(report.createdAt), summary: reportSummary, nextAction: null,
       references: [{ kind: "report", id: report.id, label: reportTitle }], children: [],
+    });
+  }
+  if (acceptedReport && latest && latest.id !== acceptedReport.id) {
+    const correctionTitle = `服务报告${latest.version ? ` v${latest.version}` : ""}（更正版）`;
+    children.push({
+      id: `report:${latest.id}`, phase: "report", title: correctionTitle, state: "done", actorLabel: "平台",
+      at: iso(latest.createdAt), summary: "平台已生成新版本更正说明，原验收报告保留。", nextAction: null,
+      references: [{ kind: "report", id: latest.id, label: correctionTitle }], children: [],
     });
   }
   if (checkout) {
@@ -649,9 +664,10 @@ function nextActionFor(order: OrderProgressInput): string | null {
   if (tasks.some((task) => needsCorrection(task))) return "补充材料后重新提交";
   // A pending human review must not be silently ignored nor assumed resolved.
   if (tasks.some(needsHumanReview)) return "等待主人或平台复核";
-  const report = latestByVersion(order.reportsV13);
+  const acceptedReport = latestAcceptedReport(order.reportsV13);
+  const report = acceptedReport ?? latestByVersion(order.reportsV13);
   const reportStatus = report?.status ?? null;
-  if (report && !report.acceptedAt && reportStatus !== "DRAFT") return "确认服务报告";
+  if (report && !report.acceptedAt && reportStatus !== "ACCEPTED" && reportStatus !== "DRAFT") return "确认服务报告";
 
   if (FINISHED_ORDER_STATES.has(order.status)) {
     if (order.priceCents != null && !isPaid(order)) return "完成模拟钱包支付";

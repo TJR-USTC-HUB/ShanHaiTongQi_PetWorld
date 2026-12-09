@@ -2,6 +2,7 @@ import { Prisma, OrderStatusV13, OrderSource } from "@prisma/client";
 import { ALL_SPECIES, providerCoversService, providerCoversSpecies } from "@/lib/contracts/service-type";
 import { providerServesArea } from "./area";
 import { prisma as defaultPrisma } from "@/server/db";
+import { filterActiveIds } from "@/server/admin/managed-state";
 
 export class OrderError extends Error {
   constructor(public readonly code: "NOT_FOUND" | "FORBIDDEN" | "CONFLICT" | "INVALID_INPUT", message: string, public readonly status = code === "FORBIDDEN" ? 403 : code === "NOT_FOUND" ? 404 : code === "INVALID_INPUT" ? 400 : 409) { super(message); }
@@ -92,7 +93,10 @@ export async function listCandidateProviders(orderId: string, actorId: string, d
   if (order.ownerId !== actorId) throw new OrderError("FORBIDDEN", "只有宠主可以查看候选服务方");
   const location = locationFromJson(order.pricingSnapshot) ?? locationFromJson(order.requestParsed);
   if (!location) return [];
-  const providers = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true, tierPricing: true } });
+  const rawProviders = await db.providerProfile.findMany({ where: { status: "approved", isListed: true, userId: { not: null } }, select: { id: true, userId: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, demoFlag: true, businessName: true, type: true, priceText: true, tierPricing: true } });
+  const { activeIds } = await filterActiveIds("providers", rawProviders.map((provider) => provider.id), db as unknown as Parameters<typeof filterActiveIds>[2]);
+  const activeSet = new Set(activeIds);
+  const providers = rawProviders.filter((provider) => activeSet.has(provider.id));
   return providers
     .filter((provider) => provider.userId !== order.ownerId)
     .filter((provider) => providerCoversService(provider.serviceTypes, order.serviceType) && providerCoversSpecies(provider.species, order.pet.species) && providerServesArea(provider.districts, order))

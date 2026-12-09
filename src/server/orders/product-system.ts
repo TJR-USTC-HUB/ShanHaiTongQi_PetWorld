@@ -9,6 +9,7 @@ import { contractConsentSchema, contractReviewDetailsSchema, type ContractConsen
 import { generateCareContract } from "@/server/ai/care-contract";
 import { sanitizeConversationText } from "@/server/ai/conversation-extractor";
 import { prisma as defaultPrisma } from "@/server/db";
+import { assertRuntimeAvailable, filterActiveIds, ManagedStateError, type RuntimeResource } from "@/server/admin/managed-state";
 import { addressIdFromReference, addressReference, markServiceAddressUsed, readOwnedServiceAddress } from "@/server/addresses";
 import { assertCurrentConsent, buildProductContractInput, contractReview, fingerprint, makeConsentPayload, readReviewOrder, reviewDetails, reviewInputFingerprint } from "./contract-review";
 import {
@@ -21,6 +22,15 @@ const parsedKnownSchema = z.record(z.unknown());
 const publicVerificationQuestionSchema = z.object({ id: z.string(), prompt: z.string(), kind: z.string(), options: z.array(z.string()).optional() });
 
 function record(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
+
+async function assertManagedActive(resource: RuntimeResource, recordId: string, message: string, db: Prisma.TransactionClient | Db = defaultPrisma) {
+  try {
+    await assertRuntimeAvailable(resource, recordId, {}, db as unknown as Parameters<typeof assertRuntimeAvailable>[3]);
+  } catch (error) {
+    if (error instanceof ManagedStateError) throw new OrderError("CONFLICT", message);
+    throw error;
+  }
+}
 
 function providerContractReview(review: ReturnType<typeof contractReview>) {
   const safeText = (value: string) => sanitizeConversationText(value);
@@ -164,7 +174,9 @@ export async function listProviderTaskOffers(providerUserId: string, db: Db = de
     select: { id: true, userId: true, status: true, isListed: true, serviceTypes: true, species: true, districts: true, latitude: true, longitude: true, serviceRadiusM: true, tierPricing: true },
   });
   if (!profile || profile.status !== "approved" || !profile.isListed) return { profile, recommended: [], accepted: [], history: [] };
-  const orders = await db.order.findMany({
+  const { activeIds: activeProfileIds } = await filterActiveIds("providers", [profile.id], db as unknown as Parameters<typeof filterActiveIds>[2]);
+  if (!activeProfileIds.includes(profile.id)) return { profile, recommended: [], accepted: [], history: [] };
+  const rawOrders = await db.order.findMany({
     where: {
       ownerId: { not: providerUserId },
       OR: [
@@ -176,6 +188,9 @@ export async function listProviderTaskOffers(providerUserId: string, db: Db = de
     orderBy: { updatedAt: "asc" },
     select: { id: true, ownerId: true, status: true, updatedAt: true, providerId: true, priceCents: true, district: true, serviceAddressSnapshot: true, serviceType: true, pricingSnapshot: true, requestParsed: true, pet: { select: { name: true, species: true } } },
   });
+  const { activeIds: activeOrderIds } = await filterActiveIds("orders", rawOrders.map((o) => o.id), db as unknown as Parameters<typeof filterActiveIds>[2]);
+  const activeOrderSet = new Set(activeOrderIds);
+  const orders = rawOrders.filter((o) => activeOrderSet.has(o.id));
   const withOffer = orders.flatMap((order) => {
     const offer = providerOffer(order, profile);
     if (!offer) return [];
@@ -211,6 +226,8 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
     if (!petId) throw new OrderError("CONFLICT", "请先确认本次服务对应的宠物");
     const pet = await tx.pet.findUnique({ where: { id: petId }, select: { id: true, ownerId: true } });
     if (!pet || pet.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只能为自己的宠物建单");
+    await assertManagedActive("pets", petId, "该宠物档案已归档，不能用于新订单", tx);
+    if (existing) await assertManagedActive("orders", existing.id, "该订单草稿已归档，请新建对话发起新需求", tx);
     if (existing && existing.petId !== petId) throw new OrderError("CONFLICT", "本次需求已绑定另一只宠物，请重新确认服务对象");
     // 一次发布多只宠物：全部必须是这位主人的；主宠物排第一
     const requestedPetIds = Array.isArray((request.known as Record<string, unknown>).petIds) ? ((request.known as Record<string, unknown>).petIds as string[]) : [];
@@ -218,6 +235,7 @@ export async function createPlatformOrderFromConversation(sessionId: string, own
     if (allPetIds.length) {
       const owned = await tx.pet.count({ where: { id: { in: allPetIds }, ownerId } });
       if (owned !== allPetIds.length) throw new OrderError("FORBIDDEN", "只能为自己的宠物建单");
+      for (const extraPetId of allPetIds) await assertManagedActive("pets", extraPetId, "所选宠物档案已归档，不能用于新订单", tx);
     }
     // A retry after plan review returns the saved order. It must not replace
     // a protocol's input or create another order from the same session.
@@ -274,6 +292,7 @@ export async function selectProductOrderAddress(orderId: string, ownerId: string
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
     if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只能选择自己的订单地址");
+    await assertManagedActive("orders", orderId, "该订单已归档，不能更换服务地址", tx);
     if (order.source !== OrderSource.PLATFORM_MATCHED || !["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(order.status) || order.ownerConfirmedAt) throw new OrderError("CONFLICT", "当前方案已确认，服务地址不能直接替换");
     const same = order.addressRef === reference && fingerprint(order.serviceAddressSnapshot) === fingerprint(addressSnapshot);
     if (same) return { changed: false, needsDraft: false };
@@ -379,7 +398,7 @@ export async function getProductOrder(orderId: string, actorId: string, db: Db =
     : null;
   const walletPayment = await getOrderPayment(order.id, db);
   const payment = isOwner ? walletPayment : { paid: walletPayment.paid, simulated: walletPayment.simulated, amountCents: walletPayment.amountCents, paidAt: walletPayment.paidAt };
-  return { ...order, eventsV13: order.eventsV13.map(event => ({ ...event, actorType: event.actorId === order.ownerId ? "OWNER" : event.actorId === order.provider?.userId ? "PROVIDER" : /ADMIN|COMPLAINT_(ANSWERED|REFUND_EXECUTED|ACCEPTED)/.test(event.eventType) ? "ADMIN" : "SYSTEM" })), ...(payment ? { payment } : {}), viewerRole: isOwner ? "owner" as const : "provider" as const,
+  return { ...order, eventsV13: order.eventsV13.map(event => ({ ...event, actorType: record(event.payload).actorType === "ADMIN" ? "ADMIN" : event.actorId === order.ownerId ? "OWNER" : event.actorId === order.provider?.userId ? "PROVIDER" : /ADMIN|COMPLAINT_(ANSWERED|REFUND_EXECUTED|ACCEPTED)/.test(event.eventType) ? "ADMIN" : "SYSTEM" })), ...(payment ? { payment } : {}), viewerRole: isOwner ? "owner" as const : "provider" as const,
     pet: isOwner ? order.pet : { id: order.pet.id, name: order.pet.name, species: order.pet.species },
     requestRaw: isOwner ? order.requestRaw : null, requestParsed: isOwner ? order.requestParsed : null,
     addressRef: isOwner || providerHasAccepted ? order.addressRef : null,
@@ -408,7 +427,14 @@ function ownerOrderStatuses(filter?: OwnerOrderFilter): readonly OrderStatusV13[
 /** List only orders owned by the current主人, with a stable page boundary. */
 export async function listOwnerOrders(input: { ownerId: string; filter?: OwnerOrderFilter; page: number; pageSize: number; hidden?: boolean; search?: string }, db: Db = defaultPrisma) {
   const statuses = ownerOrderStatuses(input.filter);
-  const where: Prisma.OrderWhereInput = { ownerId: input.ownerId, ...(statuses ? { status: { in: [...statuses] } } : {}), viewPreferences: input.hidden ? { some: { userId: input.ownerId, hiddenAt: { not: null } } } : { none: { userId: input.ownerId, hiddenAt: { not: null } } }, ...(input.search?.trim() ? { OR: [{ id: { contains: input.search.trim(), mode: "insensitive" } }, { pet: { name: { contains: input.search.trim(), mode: "insensitive" } } }] } : {}) };
+  const archivedRows = !input.hidden
+    ? await db.managedRecordState.findMany({
+      where: { resource: "orders", OR: [{ archivedAt: { not: null } }, { disabledAt: { not: null } }] },
+      select: { recordId: true },
+    })
+    : [];
+  const archivedIds = archivedRows.map((row) => row.recordId);
+  const where: Prisma.OrderWhereInput = { ownerId: input.ownerId, ...(archivedIds.length ? { id: { notIn: archivedIds } } : {}), ...(statuses ? { status: { in: [...statuses] } } : {}), viewPreferences: input.hidden ? { some: { userId: input.ownerId, hiddenAt: { not: null } } } : { none: { userId: input.ownerId, hiddenAt: { not: null } } }, ...(input.search?.trim() ? { OR: [{ id: { contains: input.search.trim(), mode: "insensitive" } }, { pet: { name: { contains: input.search.trim(), mode: "insensitive" } } }] } : {}) };
   const [total, orders] = await Promise.all([
     db.order.count({ where }),
     db.order.findMany({
@@ -487,6 +513,7 @@ export async function updateProductContractDetails(orderId: string, ownerId: str
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
     const order = await readReviewOrder(orderId, ownerId, tx);
     if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以补充本次照护资料");
+    await assertManagedActive("orders", orderId, "该订单已归档，不能修改照护资料", tx);
     const currentDetails = reviewDetails(order);
     const merged = contractReviewDetailsSchema.parse({ ...currentDetails, ...details });
     const unchanged = fingerprint(currentDetails) === fingerprint(merged) && order.contracts.length > 0;
@@ -549,6 +576,8 @@ export async function approveProductContract(contractId: string, ownerId: string
     const full = await readReviewOrder(selected.orderId, ownerId, tx);
     let order = await tx.order.findUniqueOrThrow({ where: { id: selected.orderId } });
     if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以确认协议");
+    await assertManagedActive("orders", order.id, "该订单已归档，不能确认协议", tx);
+    await assertManagedActive("contracts", contractId, "该照护协议草稿已归档，不能确认", tx);
     const { contract: current, review } = assertCurrentConsent(full, consent);
     if (review.ownerConfirmed) return { contract: current, order };
     if (!["PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) throw new OrderError("CONFLICT", "当前订单阶段不能确认新的协议");
@@ -567,6 +596,8 @@ export async function selectProductProvider(orderId: string, ownerId: string, pr
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
     if (order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有宠主可以选择服务方");
+    await assertManagedActive("orders", orderId, "该订单已归档，不能选择服务方", tx);
+    await assertManagedActive("providers", providerId, "该服务方已归档或停用，不能选择", tx);
     if (!["PLAN_REVIEW", "PROVIDER_PENDING"].includes(order.status)) throw new OrderError("CONFLICT", "请先补齐需求，再选择服务方");
     if (order.source === "MERCHANT_OWNED" && order.providerId !== providerId) throw new OrderError("CONFLICT", "商家自有单不能未经授权更换绑定商家");
     const candidate = (await listCandidateProviders(orderId, ownerId, tx)).find((item) => item.providerId === providerId);
@@ -593,7 +624,10 @@ export async function providerAcceptProductOrder(orderId: string, providerUserId
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
     const order = await readReviewOrder(orderId, providerUserId, tx);
     if (!(order.provider?.userId === providerUserId && order.provider.status === "approved" && order.provider.isListed)) throw new OrderError("FORBIDDEN", "只有被指定的服务方可以接单");
+    await assertManagedActive("orders", orderId, "该订单已归档，不能接单", tx);
+    if (order.providerId) await assertManagedActive("providers", order.providerId, "当前服务方档案已归档或停用，暂不可接单", tx);
     const { contract, review } = assertCurrentConsent(order, consent);
+    await assertManagedActive("contracts", contract.id, "该照护协议草稿已归档，不能接单生效", tx);
     if (!review.ownerConfirmed) throw new OrderError("CONFLICT", "主人尚未确认当前版本及当前报价");
     if (review.providerConfirmed) return acceptOrderByProvider({ orderId, providerUserId, quoteCents: consent.quoteCents, idempotencyKey: `provider-accept:${orderId}` }, tx);
     if (order.status !== "PROVIDER_PENDING" || contract.approvalStatus !== "OWNER_CONFIRMED") throw new OrderError("CONFLICT", "当前订单阶段不能接单");

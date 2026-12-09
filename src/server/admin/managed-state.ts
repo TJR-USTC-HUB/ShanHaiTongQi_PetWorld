@@ -36,6 +36,10 @@ export type RuntimeResource =
   | "pets"
   | "addresses"
   | "providers"
+  | "provider-applications"
+  | "orders"
+  | "contracts"
+  | "knowledge-cards"
   | "pocket-twins"
   | "postcards"
   | "moments"
@@ -48,6 +52,10 @@ const RUNTIME_RESOURCES: readonly RuntimeResource[] = [
   "pets",
   "addresses",
   "providers",
+  "provider-applications",
+  "orders",
+  "contracts",
+  "knowledge-cards",
   "pocket-twins",
   "postcards",
   "moments",

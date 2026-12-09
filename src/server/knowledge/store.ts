@@ -35,10 +35,32 @@ export async function syncSeedCards(db: Db | Tx = prisma) {
   return { created: result.count };
 }
 
-/** 运行时生效的卡片：种子卡片的数据库版本（含已下线，用来覆盖种子），加兽医审核通过的新卡片；信号起草的草稿不生效。 */
+/** 运行时生效的卡片：种子卡片的数据库版本（含已下线，用来覆盖种子），加兽医审核通过的新卡片；信号起草的草稿和后台已归档/停用的卡片不生效。 */
 export async function loadActiveCardsFromDb(db: Db = prisma): Promise<KnowledgeCard[]> {
-  const rows = await db.knowledgeCard.findMany({ where: { OR: [{ origin: "SEED" }, { status: { in: ["REVIEWED", "RETIRED"] } }] } });
-  return rows.flatMap((row) => { try { return [rowToCard(row)]; } catch { return []; } });
+  const [rows, blockedStates] = await Promise.all([
+    db.knowledgeCard.findMany({ where: { OR: [{ origin: "SEED" }, { status: { in: ["REVIEWED", "RETIRED"] } }] } }),
+    db.managedRecordState.findMany({
+      where: { resource: "knowledge-cards", OR: [{ archivedAt: { not: null } }, { disabledAt: { not: null } }] },
+      select: { recordId: true },
+    }),
+  ]);
+  const blocked = new Set(blockedStates.map((row) => row.recordId));
+  const seen = new Set<string>();
+  const cards = rows.flatMap((row) => {
+    try {
+      const card = rowToCard(row);
+      seen.add(card.id);
+      return [blocked.has(card.id) ? { ...card, status: "retired" as const } : card];
+    } catch {
+      return [];
+    }
+  });
+  for (const seed of SEED_CARDS) {
+    if (blocked.has(seed.id) && !seen.has(seed.id)) {
+      cards.push({ ...seed, status: "retired" });
+    }
+  }
+  return cards;
 }
 // 单元测试默认只用种子卡片（KNOWLEDGE_DB=on 时才读数据库），避免测试之间互相影响
 registerKnowledgeLoader(process.env.NODE_ENV === "test" && process.env.KNOWLEDGE_DB !== "on" ? null : () => loadActiveCardsFromDb());

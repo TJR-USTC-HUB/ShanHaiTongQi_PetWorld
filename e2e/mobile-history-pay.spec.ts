@@ -54,12 +54,11 @@ test("历史会话、只读任务进度、付款扣余额并归档、下一个�
     await owner.getByLabel("我同意上述取消条款", { exact: true }).check();
     await owner.getByRole("button", { name: "确认报价与照护方案", exact: true }).click();
 
-    // 点击确认后直接看到任务完成进度：与宠托师任务线同样的版式，但只读
+    // 点击确认后直接看到纵向任务进度：只读，没有宠托师提交类按钮
     const main = owner.locator("#main-content");
-    await expect(main.locator("[data-readonly-line]")).toBeVisible({ timeout: 30_000 });
-    await expect(main).toContainText("任务线");
-    await expect(main).toContainText("任务完成 0/");
-    await expect(main).toContainText("等待服务方确认接单");
+    await expect(main.locator('[data-testid="owner-order-progress"]')).toBeVisible({ timeout: 30_000 });
+    await expect(main).toContainText("任务进度");
+    await expect(main).toContainText("等待服务方");
     for (const label of ["提交任务记录", "打开水印相机", "从相册选图", "演示定位", "我出发了", "到达签到", "补证后重新核验", "提交离开定位"]) {
       await expect(main, `主人端不应出现“${label}”`).not.toContainText(label);
     }
@@ -103,11 +102,14 @@ test("历史会话、只读任务进度、付款扣余额并归档、下一个�
     await owner.reload();
     await owner.evaluate((id) => (window as unknown as { ownerSelectOrder: (id: string) => void }).ownerSelectOrder(id), orderId);
     await navigate(owner, "progress");
-    await expect(owner.locator("#main-content [data-readonly-task]").first()).toBeVisible({ timeout: 30_000 });
-    await expect(owner.locator("#main-content")).toContainText(/任务完成 [1-9]\d*\//);
-    await expect(owner.locator("#main-content img[alt]").first()).toBeVisible();
-    await expect(owner.locator("#main-content")).toContainText("核验");
+    await expect(owner.locator('#main-content [data-testid="owner-order-progress"]')).toBeVisible({ timeout: 30_000 });
+    await expect(owner.locator("#main-content")).toContainText("服务签退");
     await expect(owner.locator("#main-content")).not.toContainText("提交任务记录");
+    await owner.getByRole("button", { name: "订单详情 ›" }).click();
+    await owner.getByRole("tab", { name: "任务与材料" }).click();
+    await expect(owner.locator("#main-content img[alt]").first()).toBeVisible({ timeout: 15_000 });
+    await expect(owner.locator("#main-content")).toContainText("证据与任务要求相符");
+    await owner.getByRole("button", { name: "任务进度 ›" }).click();
 
     // —— 验收 → 付款（模拟余额）——
     const before = (await json<{ wallet: { balanceCents: number } }>(await owner.request.get("/api/wallet"), "余额")).wallet.balanceCents;
@@ -155,10 +157,9 @@ test("历史会话、只读任务进度、付款扣余额并归档、下一个�
     await expect(owner.locator("[data-history-item]")).toHaveCount(2, { timeout: 30_000 });
     await expect(owner.locator("[data-history-item]").nth(1)).toContainText("已付款");
 
-    // 点开已付款的那次：看到它的任务进度和对话记录
+    // 点开已付款的那次：看到它的纵向任务进度和已付款状态
     await owner.locator("[data-history-item]").nth(1).click();
-    await expect(owner.locator("#main-content [data-readonly-line]")).toBeVisible({ timeout: 30_000 });
-    await expect(owner.locator("#main-content [data-transcript]")).toBeVisible();
+    await expect(owner.locator('#main-content [data-testid="owner-order-progress"]')).toBeVisible({ timeout: 30_000 });
     await expect(owner.locator('#main-content [data-pay-state="paid"]')).toBeVisible();
   } finally {
     await ownerContext.close();

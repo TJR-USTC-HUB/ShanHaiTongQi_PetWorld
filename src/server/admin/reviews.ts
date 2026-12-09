@@ -1,8 +1,12 @@
 import { z } from "zod";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { mkdir, open, unlink } from "node:fs/promises";
+import path from "node:path";
 import { Prisma, ProviderStatus, type ProviderApplication } from "@prisma/client";
 import { prisma } from "@/server/db";
 import { recordAdminAction } from "./audit";
+import { AdminAuthError } from "./auth";
+import { assertRuntimeAvailable, ManagedStateError } from "./managed-state";
 import { isDemoSuper } from "./demo";
 import { areaCentre } from "@/lib/regions";
 import { adminListFields, createdAtRange, dateRangeError, isOrderedDateRange, listPagination } from "./list-query";
@@ -117,6 +121,15 @@ export async function getReviewApplication(id: string) {
   };
 }
 
+async function assertApplicationActive(applicationId: string, db: Prisma.TransactionClient = prisma) {
+  try {
+    await assertRuntimeAvailable("provider-applications", applicationId, {}, db as unknown as Parameters<typeof assertRuntimeAvailable>[3]);
+  } catch (error) {
+    if (error instanceof ManagedStateError) throw new AdminReviewError("CONFLICT", "该服务方申请已归档，请先恢复后再操作", 409);
+    throw error;
+  }
+}
+
 export async function decideReviewApplication(input: {
   applicationId: string; adminId: string; action: ReviewAction; version: number;
   checklist: ReviewChecklist; reason?: string; idempotencyKey: string;
@@ -129,6 +142,7 @@ export async function decideReviewApplication(input: {
   }
   const application = await prisma.providerApplication.findUnique({ where: { id: input.applicationId } });
   if (!application) throw new AdminReviewError("NOT_FOUND", "申请不存在", 404);
+  await assertApplicationActive(application.id);
   if ((!demoAdmin && application.status !== ProviderStatus.pending) || application.version !== input.version) throw new AdminReviewError("CONFLICT", "申请状态或版本已变更，请刷新后重试", 409);
   const reason = input.reason?.trim() ?? "";
   if (!demoAdmin && input.action !== "APPROVE" && !reason) throw new AdminReviewError("INVALID_INPUT", "退回补充或不通过必须填写原因", 400);
@@ -210,4 +224,279 @@ export async function decideReviewApplication(input: {
     throw error;
   }
   return { ...(await getReviewApplication(input.applicationId)), replayed: false };
+}
+
+type DocStatus = "SUBMITTED" | "ACCEPTED" | "REJECTED" | "EXPIRED";
+type DocType = "HEALTH_REPORT" | "EXPERIENCE_PROOF" | "OTHER";
+const DOC_MIME_EXT: Record<string, string> = {
+  "application/pdf": "pdf",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+};
+const DOC_KEY_RE = /^[A-Za-z0-9_:\-]{8,128}$/;
+
+async function assertReviewAdmin(adminId: string, db: Prisma.TransactionClient = prisma) {
+  const admin = await db.adminAccount.findUnique({ where: { id: adminId }, select: { status: true, role: true } });
+  if (!admin || admin.status !== "ACTIVE" || !["SUPER", "REVIEWER"].includes(admin.role)) {
+    throw new AdminAuthError("FORBIDDEN", "当前后台账号没有资格材料维护权限", 403);
+  }
+}
+
+function canonicalJson(value: unknown): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return JSON.stringify(value);
+  const rec = value as Record<string, unknown>;
+  return JSON.stringify(Object.fromEntries(Object.keys(rec).sort().map((k) => [k, rec[k]])));
+}
+
+function parseOptionalDate(raw: string | null | undefined, label: string): Date | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null || raw.trim() === "") return null;
+  const parsed = new Date(raw);
+  if (!Number.isFinite(parsed.getTime())) throw new AdminReviewError("INVALID_INPUT", `${label}日期格式无效`, 400);
+  return parsed;
+}
+
+/**
+ * 后台领域动作：维护服务方申请的资格材料状态与有效期（不伪装申请人，支持幂等与并发版本检查）。
+ */
+export async function maintainProviderDocumentForAdmin(input: {
+  applicationId: string;
+  documentId: string;
+  adminId: string;
+  status: DocStatus;
+  expectedStatus?: DocStatus;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  reason: string;
+  idempotencyKey: string;
+}) {
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 500) throw new AdminReviewError("INVALID_INPUT", "请填写 3～500 字的材料维护原因", 400);
+  if (!DOC_KEY_RE.test(input.idempotencyKey)) throw new AdminReviewError("INVALID_INPUT", "请求幂等编号无效", 400);
+  const issuedAt = parseOptionalDate(input.issuedAt, "出具日期");
+  const expiresAt = parseOptionalDate(input.expiresAt, "到期日期");
+  if (issuedAt && expiresAt && expiresAt.getTime() <= issuedAt.getTime()) {
+    throw new AdminReviewError("INVALID_INPUT", "到期日期必须晚于出具日期", 400);
+  }
+
+  const KIND = "ADMIN_PROVIDER_DOC_UPDATE";
+  const jobKey = `${KIND}:${createHash("sha256").update(JSON.stringify([input.adminId, input.idempotencyKey])).digest("hex")}`;
+  const normalizedInput = {
+    applicationId: input.applicationId,
+    documentId: input.documentId,
+    status: input.status,
+    expectedStatus: input.expectedStatus ?? null,
+    issuedAt: issuedAt === undefined ? "__KEEP__" : issuedAt ? issuedAt.toISOString() : null,
+    expiresAt: expiresAt === undefined ? "__KEEP__" : expiresAt ? expiresAt.toISOString() : null,
+    reason,
+    clientKey: input.idempotencyKey,
+  };
+
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${jobKey}))`;
+    await assertReviewAdmin(input.adminId, tx);
+    const prior = await tx.dataMaintenanceJob.findUnique({ where: { requestKey: jobKey } });
+    if (prior) {
+      if (prior.kind !== KIND || prior.createdByAdminId !== input.adminId || canonicalJson(prior.input) !== canonicalJson(normalizedInput)) {
+        throw new AdminReviewError("CONFLICT", "该请求编号已用于不同的资格材料维护操作", 409);
+      }
+      return { replayed: true };
+    }
+    const application = await tx.providerApplication.findUnique({ where: { id: input.applicationId } });
+    if (!application) throw new AdminReviewError("NOT_FOUND", "申请不存在", 404);
+    await assertApplicationActive(application.id, tx);
+    const document = await tx.providerDocument.findUnique({ where: { id: input.documentId } });
+    if (!document || document.applicantId !== application.applicantId || (document.applicationId !== application.id && document.id !== application.healthReportMediaId)) {
+      throw new AdminReviewError("NOT_FOUND", "该申请下不存在此资格材料", 404);
+    }
+    if (input.expectedStatus && document.status !== input.expectedStatus) {
+      throw new AdminReviewError("CONFLICT", "材料状态已变更，请刷新后重试", 409);
+    }
+    const nextIssuedAt = issuedAt === undefined ? document.issuedAt : issuedAt;
+    const nextExpiresAt = expiresAt === undefined ? document.expiresAt : expiresAt;
+    if (nextIssuedAt && nextExpiresAt && nextExpiresAt.getTime() <= nextIssuedAt.getTime()) {
+      throw new AdminReviewError("INVALID_INPUT", "到期日期必须晚于出具日期", 400);
+    }
+    await tx.providerDocument.update({
+      where: { id: document.id },
+      data: {
+        status: input.status,
+        ...(issuedAt !== undefined ? { issuedAt } : {}),
+        ...(expiresAt !== undefined ? { expiresAt } : {}),
+      },
+    });
+    if (application.healthReportMediaId === document.id && (issuedAt !== undefined || expiresAt !== undefined)) {
+      await tx.providerApplication.update({
+        where: { id: application.id },
+        data: {
+          ...(issuedAt !== undefined ? { healthReportIssuedAt: issuedAt } : {}),
+          ...(expiresAt !== undefined ? { healthReportExpiresAt: expiresAt } : {}),
+        },
+      });
+    }
+    await tx.dataMaintenanceJob.create({
+      data: {
+        kind: KIND,
+        status: "SUCCEEDED",
+        createdByAdminId: input.adminId,
+        requestKey: jobKey,
+        input: normalizedInput,
+        preview: { previousStatus: document.status, nextStatus: input.status },
+        result: { documentId: document.id, status: input.status },
+      },
+    });
+    await recordAdminAction({
+      adminId: input.adminId,
+      action: "PROVIDER_DOCUMENT_MAINTAINED",
+      targetType: "PROVIDER_DOCUMENT",
+      targetId: document.id,
+      detail: {
+        applicationId: application.id,
+        previousStatus: document.status,
+        nextStatus: input.status,
+        issuedAt: nextIssuedAt?.toISOString() ?? null,
+        expiresAt: nextExpiresAt?.toISOString() ?? null,
+        reason,
+      },
+    }, tx);
+    return { replayed: false };
+  });
+
+  return { ...(await getReviewApplication(input.applicationId)), replayed: result.replayed };
+}
+
+/**
+ * 后台领域动作：管理员为服务方申请补充资格材料（原件写入私有目录，计算 SHA-256，保留审计）。
+ */
+export async function supplementProviderDocumentForAdmin(input: {
+  applicationId: string;
+  adminId: string;
+  type: DocType;
+  buffer: Buffer;
+  mimeType: string;
+  originalName: string;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  setAsHealthReport?: boolean;
+  reason: string;
+  idempotencyKey: string;
+}) {
+  const reason = input.reason.trim();
+  if (reason.length < 3 || reason.length > 500) throw new AdminReviewError("INVALID_INPUT", "请填写 3～500 字的补充材料原因", 400);
+  if (!DOC_KEY_RE.test(input.idempotencyKey)) throw new AdminReviewError("INVALID_INPUT", "请求幂等编号无效", 400);
+  const ext = DOC_MIME_EXT[input.mimeType];
+  if (!ext || input.buffer.byteLength === 0 || input.buffer.byteLength > 10 * 1024 * 1024) {
+    throw new AdminReviewError("INVALID_INPUT", "仅支持不超过 10MB 的 PDF、JPEG、PNG 或 WebP 材料", 400);
+  }
+  const issuedAt = parseOptionalDate(input.issuedAt, "出具日期");
+  const expiresAt = parseOptionalDate(input.expiresAt, "到期日期");
+  if (issuedAt && expiresAt && expiresAt.getTime() <= issuedAt.getTime()) {
+    throw new AdminReviewError("INVALID_INPUT", "到期日期必须晚于出具日期", 400);
+  }
+
+  await assertReviewAdmin(input.adminId);
+  const sha256 = createHash("sha256").update(input.buffer).digest("hex");
+  const safeName = (input.originalName.trim().replace(/[\\/:*?"<>|]+/g, "_") || `document.${ext}`).slice(0, 120);
+  const KIND = "ADMIN_PROVIDER_DOC_SUPPLEMENT";
+  const jobKey = `${KIND}:${createHash("sha256").update(JSON.stringify([input.adminId, input.idempotencyKey])).digest("hex")}`;
+  const normalizedInput = {
+    applicationId: input.applicationId,
+    type: input.type,
+    sha256,
+    mimeType: input.mimeType,
+    issuedAt: issuedAt ? issuedAt.toISOString() : null,
+    expiresAt: expiresAt ? expiresAt.toISOString() : null,
+    setAsHealthReport: Boolean(input.setAsHealthReport),
+    reason,
+    clientKey: input.idempotencyKey,
+  };
+
+  const existingJob = await prisma.dataMaintenanceJob.findUnique({ where: { requestKey: jobKey } });
+  if (existingJob) {
+    if (existingJob.kind !== KIND || existingJob.createdByAdminId !== input.adminId || canonicalJson(existingJob.input) !== canonicalJson(normalizedInput)) {
+      throw new AdminReviewError("CONFLICT", "该请求编号已用于不同的资格材料补充操作", 409);
+    }
+    return { ...(await getReviewApplication(input.applicationId)), replayed: true };
+  }
+
+  const root = path.resolve(process.env.STORAGE_LOCAL_DIR ?? "./uploads");
+  const storageKey = `provider-docs/${new Date().toISOString().slice(0, 10)}/${randomBytes(20).toString("hex")}.${ext}`;
+  const fullPath = path.join(root, storageKey);
+  await mkdir(path.dirname(fullPath), { recursive: true });
+  const handle = await open(fullPath, "wx");
+  try {
+    await handle.writeFile(input.buffer);
+  } finally {
+    await handle.close();
+  }
+
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${jobKey}))`;
+      await assertReviewAdmin(input.adminId, tx);
+      const prior = await tx.dataMaintenanceJob.findUnique({ where: { requestKey: jobKey } });
+      if (prior) {
+        if (prior.kind !== KIND || prior.createdByAdminId !== input.adminId || canonicalJson(prior.input) !== canonicalJson(normalizedInput)) {
+          throw new AdminReviewError("CONFLICT", "该请求编号已用于不同的资格材料补充操作", 409);
+        }
+        return { replayed: true, wroteDoc: false };
+      }
+      const application = await tx.providerApplication.findUnique({ where: { id: input.applicationId } });
+      if (!application) throw new AdminReviewError("NOT_FOUND", "申请不存在", 404);
+      await assertApplicationActive(application.id, tx);
+      const duplicate = await tx.providerDocument.findUnique({ where: { applicantId_sha256: { applicantId: application.applicantId, sha256 } } });
+      if (duplicate) throw new AdminReviewError("CONFLICT", "该申请人已上传过完全相同的资格材料文件", 409);
+      const doc = await tx.providerDocument.create({
+        data: {
+          applicantId: application.applicantId,
+          providerId: application.profileId,
+          applicationId: application.id,
+          type: input.type,
+          storageKey,
+          mimeType: input.mimeType,
+          sizeBytes: input.buffer.byteLength,
+          sha256,
+          originalName: safeName,
+          issuedAt: issuedAt ?? null,
+          expiresAt: expiresAt ?? null,
+          status: "SUBMITTED",
+        },
+      });
+      if (input.type === "HEALTH_REPORT" && (input.setAsHealthReport || !application.healthReportMediaId)) {
+        await tx.providerApplication.update({
+          where: { id: application.id },
+          data: {
+            healthReportMediaId: doc.id,
+            ...(issuedAt !== undefined ? { healthReportIssuedAt: issuedAt } : {}),
+            ...(expiresAt !== undefined ? { healthReportExpiresAt: expiresAt } : {}),
+          },
+        });
+      }
+      await tx.dataMaintenanceJob.create({
+        data: {
+          kind: KIND,
+          status: "SUCCEEDED",
+          createdByAdminId: input.adminId,
+          requestKey: jobKey,
+          input: normalizedInput,
+          preview: { type: input.type, originalName: safeName },
+          result: { documentId: doc.id, sha256 },
+        },
+      });
+      await recordAdminAction({
+        adminId: input.adminId,
+        action: "PROVIDER_DOCUMENT_SUPPLEMENTED",
+        targetType: "PROVIDER_DOCUMENT",
+        targetId: doc.id,
+        detail: { applicationId: application.id, type: input.type, originalName: safeName, sha256, reason },
+      }, tx);
+      return { replayed: false, wroteDoc: true };
+    });
+    if (!result.wroteDoc) await unlink(fullPath).catch(() => undefined);
+    return { ...(await getReviewApplication(input.applicationId)), replayed: result.replayed };
+  } catch (error) {
+    await unlink(fullPath).catch(() => undefined);
+    throw error;
+  }
 }

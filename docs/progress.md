@@ -1,3 +1,26 @@
+## 2026-12-09 17:05  A-handoff P1–P3 后台重验/领域写动作与跨域归档门禁  [部分完成]
+- 做了什么：
+  - 按 `docs/handoff/接手开发.md` 与 `外部资源与AI接入.md` 接手分支 `feat/complete-mobile-admin-20261209`（起点 `42e8523`），在本机建立独立库 `shanhai_dev` / `shanhai_test` 并完成全部 33 个迁移；原 `feat/v4-p0-framework` 未提交内容先独立保留提交于 `2a40d9d`。
+  - **P1 后台重验加固与实测**：将 `runTaskVerification` 的核验写入、事件记录与工单开/解收敛至同一 `task-evidence` 锁事务，消除失败重试丢工单及过期核验误关新待办风险；在 `executeAdminTaskReverify` 增加 `(orderId, taskId)` 维度并发锁防止 10 分钟租期内另起第二轮；加固 `acceptFulfillmentReport`（单事务 `Order FOR UPDATE` + 任务锁 + 仅允许 `SUBMITTED`/`ACCEPTANCE_PENDING` + 拒绝过期版本/撤回证据/过期核验）；`ensureReportDraft` 发现核验或证据变化时生成新版本草稿且无变化时不重复调模型；`getProductOrder` 正确识别 `payload.actorType === "ADMIN"`。
+  - **P2 补齐第 10 节缺失后台领域动作**：新增管理员补交任务材料（`POST /api/admin/orders/[id]/tasks/[taskId]/evidences`，`SUPPLEMENTAL_UPLOAD` + 水印预览 + SHA-256 + `getEvidenceForActor` 放行本单宠托师）、管理员撤回错图（`POST /api/admin/orders/[id]/evidences/[evidenceId]/withdraw`，保留原件与水印图字节并写新核验版本）、管理员报告新版本更正（`POST /api/admin/orders/[id]/reports/correct`，CAS 版本号 + 保留历史与已验收报告，`progress.ts` 兼容已验收报告与更正版）、服务方资格材料维护与补交（`PATCH /api/admin/reviews/[id]/documents/[documentId]`、`POST /api/admin/reviews/[id]/documents`），并接入 `/admin/orders/[id]`、`/admin/reviews/[id]` 与 `ManagedDomainEntry`。
+  - **P3 跨域归档/停用运行时门禁与界面修复**：在 `managed-state.ts` 纳入 `knowledge-cards`、`orders`、`contracts`、`provider-applications`，在知识库加载（含 `applyState` 后 `invalidateKnowledge()`）、候选服务方匹配/接单、未生效协议草稿确认、订单列表与注册审核中强制生效，并禁止归档进行中订单的 `ACTIVE` 协议；修复 `public/pet-world.html` 直接访问时历史抽屉 `.history-icon-button` 缺少尺寸兜底的问题；同步 `e2e/admin-orders.spec.ts` 与 `e2e/mobile-history-pay.spec.ts` 到新筛选/纵向进度视图。
+- 验收结果：
+  - `pnpm exec prisma validate`：通过
+  - `pnpm typecheck`（`next typegen && tsc --noEmit`）：通过（0 error）
+  - 改动 TS/TSX 25 个文件 `eslint`：通过（0 error、0 warning）；`git diff --check`：通过
+  - 定向 Vitest（14 文件，独立库 `shanhai_test`，`AI_MODE=fake VISION_VERIFY=off`）：**14/14 文件、121/121 用例通过**（含新增无 mock 真实库套件 `tests/admin-task-reverify-domain.test.ts` 4/4、`tests/admin-domain-actions.test.ts` 4/4、`tests/cross-domain-archive-runtime.test.ts` 4/4）
+  - 真实浏览器 Playwright E2E（独立库 `shanhai_test`，`AI_MODE=fake VISION_VERIFY=off`）：`e2e/admin-p1-p2-domain-actions.spec.ts` 1/1 通过（1440px 后台 + 390/367px 手机，0 pageerror）、`e2e/approved-tour-interactions.spec.ts` 2/2 通过、`e2e/address-book.spec.ts` 2/2 通过、`e2e/admin-orders.spec.ts` 1/1 通过、`e2e/ui-approved-adjustments.spec.ts` 2/2 通过、`e2e/mobile-history-pay.spec.ts` 1/1 通过
+- 改动：
+  - 领域与服务：`src/server/orders/fulfillment.ts`、`src/server/orders/evidence.ts`、`src/server/orders/product-system.ts`、`src/server/orders/progress.ts`、`src/server/orders/state-machine.ts`、`src/server/admin/task-reverify.ts`、`src/server/admin/reviews.ts`、`src/server/admin/managed-state.ts`、`src/server/admin/data-manager.ts`、`src/server/knowledge/store.ts`
+  - 路由与界面：`src/app/api/admin/orders/[id]/tasks/[taskId]/evidences/route.ts`、`.../evidences/[evidenceId]/withdraw/route.ts`、`.../reports/correct/route.ts`、`src/app/api/admin/reviews/[id]/documents/route.ts`、`.../[documentId]/route.ts`、`src/components/admin/AdminOrderDomainActions.tsx`、`OrderWorkspace.tsx`、`Reviews.tsx`、`ManagedDomainEntry.tsx`、`labels.ts`、`public/pet-world.html`
+  - 数据库变更：无新增迁移（复用现有 33 个迁移与 `DataMaintenanceJob` / `ManagedRecordState`）
+- 契约变更：无（报告更正严格遵守 `reportSnapshotSchema`，`summary` 限制 3–120 字）
+- fake / 真实模型：本机无 `shanhai-tongqi` AIKeyHub `device.json` 与可达网关，本轮全部测试与页面验收均在显式 `AI_MODE=fake`、`VISION_VERIFY=off` 下完成；**后台真实模型重验（AIKeyHub `deepseek-flash`）、真实高德/腾讯地图密钥、知乎 OAuth、媒体生成凭据及 A20 发布回归均为待配置/待验**。
+- 遗留问题：尚未执行 `pnpm verify:full` 正式发版门禁；A10 真实 AIKeyHub 视觉重验与 A12/A13 现场中止+售后完整浏览器专项脚本待补；未合入 `main` 且未部署线上。
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：请提供本机可访问的 AIKeyHub HTTPS 入口与 `shanhai-tongqi` 新签发 `device.json` 以完成 P1 真实视觉重验一单验收；确认是否需在收尾后跑 `pnpm verify:full` 并合入/部署。
+- commit：见本条对应提交
+
 ## 2026-12-09 16:00 用户再次明确直接暂停 [PAUSED/WIP，停止收尾]
 - 后续只生成跨电脑交接、外部资源/AI接口说明，保存并推送当前未完成版本。不继续功能修复、测试或部署，不合入main。
 - 特殊说明：未完成开发快照，勿直接部署；已有定向验证不等于整体或后台真实重验验收。此前已返回的检查结果原样保留。

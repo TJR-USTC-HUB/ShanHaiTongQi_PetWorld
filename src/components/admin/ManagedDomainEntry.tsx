@@ -109,8 +109,18 @@ export function ManagedDomainEntry({
         "知识卡片只能经兽医审核流程改写或下线；原始卡片版本不可就地覆盖，改走审核动作生成新版本。",
       );
     }
+    case "provider-documents": {
+      const applicationId = stringValue(values.applicationId);
+      if (!applicationId) {
+        return missing("applicationId 未在记录字段中提供，无法定位注册审核详情");
+      }
+      return link(
+        `/admin/reviews/${encodeURIComponent(applicationId)}`,
+        "打开注册审核详情（维护资格材料）",
+        "资格材料的状态、有效期与补充上传均在注册审核领域内操作并记录审计，此处不直接覆盖字段。",
+      );
+    }
     case "media":
-    case "provider-documents":
       return null;
     default:
       return null;

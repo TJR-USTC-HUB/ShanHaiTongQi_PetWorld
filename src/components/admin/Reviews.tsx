@@ -67,6 +67,130 @@ export function ReviewsList() {
     </section></>;
 }
 
+function toDateInput(value?: string | null) {
+  if (!value) return "";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString().slice(0, 10);
+}
+
+function DocumentMaintenanceCard({ applicationId, doc, onChanged }: { applicationId: string; doc: Document; onChanged: () => void }) {
+  const [status, setStatus] = useState(doc.status);
+  const [issuedAt, setIssuedAt] = useState(toDateInput(doc.issuedAt));
+  const [expiresAt, setExpiresAt] = useState(toDateInput(doc.expiresAt));
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const pending = useRef<{ sig: string; key: string } | null>(null);
+
+  async function save() {
+    if (busy) return;
+    const trimmed = reason.trim();
+    if (trimmed.length < 3 || trimmed.length > 500) { setError("请填写 3～500 字的材料维护原因"); return; }
+    const payload = {
+      status,
+      expectedStatus: doc.status,
+      issuedAt: issuedAt ? `${issuedAt}T00:00:00.000Z` : null,
+      expiresAt: expiresAt ? `${expiresAt}T23:59:59.000Z` : null,
+      reason: trimmed,
+    };
+    const sig = JSON.stringify(payload);
+    if (pending.current?.sig !== sig) pending.current = { sig, key: crypto.randomUUID() };
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await adminRequest(`/api/admin/reviews/${encodeURIComponent(applicationId)}/documents/${encodeURIComponent(doc.id)}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json", "idempotency-key": pending.current.key },
+        body: JSON.stringify(payload),
+      });
+      pending.current = null;
+      setReason("");
+      setNotice("材料状态与有效期已更新并写入审计。");
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "更新材料状态失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details className="admin-section" data-admin-doc-maintain={doc.id}>
+    <summary className="admin-link-button">维护材料状态与有效期</summary>
+    {error && <p className="admin-alert error" role="alert">{error}</p>}
+    {notice && <p className="admin-alert" role="status">{notice}</p>}
+    <div className="admin-form-grid">
+      <label>材料状态<select className="admin-input" value={status} disabled={busy} onChange={(e) => setStatus(e.target.value)}>{Object.entries(documentStatusLabels).map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>
+      <label>出具日期<input className="admin-input" type="date" value={issuedAt} disabled={busy} onChange={(e) => setIssuedAt(e.target.value)} /></label>
+      <label>到期日期<input className="admin-input" type="date" value={expiresAt} disabled={busy} onChange={(e) => setExpiresAt(e.target.value)} /></label>
+      <label>维护原因<textarea className="admin-input" rows={2} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="说明核验或修改有效期原因（3～500字）" /></label>
+      <div className="admin-actions"><button type="button" className="admin-button" disabled={busy || reason.trim().length < 3} onClick={() => void save()}>{busy ? "正在保存…" : "保存材料维护"}</button></div>
+    </div>
+  </details>;
+}
+
+function SupplementDocumentPanel({ applicationId, onChanged }: { applicationId: string; onChanged: () => void }) {
+  const [type, setType] = useState<"HEALTH_REPORT" | "EXPERIENCE_PROOF" | "OTHER">("HEALTH_REPORT");
+  const [file, setFile] = useState<File | null>(null);
+  const [issuedAt, setIssuedAt] = useState("");
+  const [expiresAt, setExpiresAt] = useState("");
+  const [setAsHealthReport, setSetAsHealthReport] = useState(true);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const pending = useRef<{ sig: string; key: string } | null>(null);
+
+  async function upload() {
+    if (busy) return;
+    if (!file) { setError("请选择 PDF、JPEG、PNG 或 WebP 文件"); return; }
+    const trimmed = reason.trim();
+    if (trimmed.length < 3 || trimmed.length > 500) { setError("请填写 3～500 字的补充说明"); return; }
+    const sig = `${type}:${file.name}:${file.size}:${file.lastModified}:${issuedAt}:${expiresAt}:${setAsHealthReport}:${trimmed}`;
+    if (pending.current?.sig !== sig) pending.current = { sig, key: crypto.randomUUID() };
+    const form = new FormData();
+    form.append("file", file);
+    form.append("type", type);
+    form.append("reason", trimmed);
+    if (issuedAt) form.append("issuedAt", `${issuedAt}T00:00:00.000Z`);
+    if (expiresAt) form.append("expiresAt", `${expiresAt}T23:59:59.000Z`);
+    if (type === "HEALTH_REPORT" && setAsHealthReport) form.append("setAsHealthReport", "true");
+    setBusy(true); setError(""); setNotice("");
+    try {
+      await adminRequest(`/api/admin/reviews/${encodeURIComponent(applicationId)}/documents`, {
+        method: "POST",
+        headers: { "idempotency-key": pending.current.key },
+        body: form,
+      });
+      pending.current = null;
+      setFile(null); setReason(""); setIssuedAt(""); setExpiresAt("");
+      if (inputRef.current) inputRef.current.value = "";
+      setNotice("资格材料已上传至私有目录并写入审计记录。");
+      onChanged();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "上传资格材料失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details className="admin-section" data-admin-doc-supplement={applicationId}>
+    <summary className="admin-link-button">后台补充资格材料</summary>
+    <p className="admin-muted">以当前审核管理员身份补充归档材料（计算 SHA-256 并私有保存，不覆盖历史材料）。</p>
+    {error && <p className="admin-alert error" role="alert">{error}</p>}
+    {notice && <p className="admin-alert" role="status">{notice}</p>}
+    <div className="admin-form-grid">
+      <label>材料类型<select className="admin-input" value={type} disabled={busy} onChange={(e) => setType(e.target.value as "HEALTH_REPORT" | "EXPERIENCE_PROOF" | "OTHER")}><option value="HEALTH_REPORT">体检报告</option><option value="EXPERIENCE_PROOF">经验材料</option><option value="OTHER">其他材料</option></select></label>
+      <label>选择文件（PDF / JPEG / PNG / WebP，10MB 内）<input ref={inputRef} className="admin-input" type="file" accept="application/pdf,image/jpeg,image/png,image/webp" disabled={busy} onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></label>
+      <label>出具日期（可选）<input className="admin-input" type="date" value={issuedAt} disabled={busy} onChange={(e) => setIssuedAt(e.target.value)} /></label>
+      <label>到期日期（可选）<input className="admin-input" type="date" value={expiresAt} disabled={busy} onChange={(e) => setExpiresAt(e.target.value)} /></label>
+      {type === "HEALTH_REPORT" && <label><input type="checkbox" checked={setAsHealthReport} disabled={busy} onChange={(e) => setSetAsHealthReport(e.target.checked)} /> 同时设为本申请当前体检报告</label>}
+      <label>补充说明<textarea className="admin-input" rows={2} maxLength={500} value={reason} disabled={busy} onChange={(e) => setReason(e.target.value)} placeholder="说明补交材料的渠道和核对情况（3～500字）" /></label>
+      <div className="admin-actions"><button type="button" className="admin-button" disabled={busy || !file || reason.trim().length < 3} onClick={() => void upload()}>{busy ? "正在上传…" : "上传资格材料"}</button></div>
+    </div>
+  </details>;
+}
+
 export function ReviewDetail({ id, demoReviewEnabled = false }: { id: string; demoReviewEnabled?: boolean }) {
   const router = useRouter();
   const pendingKey = useRef<{ signature: string; key: string } | null>(null);
@@ -113,7 +237,7 @@ export function ReviewDetail({ id, demoReviewEnabled = false }: { id: string; de
   return <><div className="admin-page-heading"><div><Link className="admin-link-button" href={backHref}>← 返回申请队列</Link><p className="admin-eyebrow">服务方注册审核</p><h1>注册审核详情</h1><p className="admin-muted">申请 {shortId(id)}；查看资料后逐项决定。</p></div>{application && statusBadge(application.status)}</div>
     {error && <p className="admin-alert error" role="alert">{error}</p>}{notice && <p className="admin-alert" role="status">{notice}</p>}
     {loading && !application ? <p className="admin-empty">正在加载申请…</p> : !application ? <button className="admin-button" onClick={() => void load()}>重试</button> : <div className="admin-workspace-grid"><div>
-      <section className="admin-panel"><div className="admin-panel-heading"><h2>{application.applicantName || "申请资料"}</h2><span className="admin-badge">第 {application.version} 版</span></div>{Boolean(application.missingRequirements?.length) && <p className={`admin-alert${demoReviewEnabled ? "" : " error"}`} role="status">{demoReviewEnabled ? "资料缺项（不影响演示审核）：" : "待补齐："}{application.missingRequirements?.join("、")}</p>}<div className="admin-section"><h3>服务资料</h3><dl className="admin-kv"><dt>服务区域</dt><dd>{application.districts?.join("、") || application.district || "未填写"}</dd><dt>服务半径</dt><dd>{application.serviceRadiusM != null ? `${application.serviceRadiusM / 1000} 公里` : "未提供"}</dd><dt>服务宠物</dt><dd>{application.species?.join("、") || "未填写"}</dd><dt>服务类型</dt><dd>{application.serviceTypes?.map((type) => serviceLabels[type] || "其他服务").join("、") || "未填写"}</dd><dt>经验说明</dt><dd>{application.bio || "未填写"}</dd></dl></div><div className="admin-section"><h3>阶梯报价</h3><p>{application.priceText || "申请尚未提供报价说明"}</p>{tiers(application.tierPricing).length ? <dl className="admin-kv" style={{ marginTop: 10 }}>{tiers(application.tierPricing).map((tier, index) => <div key={`${tier.maxDistanceM}-${index}`} style={{ display: "contents" }}><dt>{index === 0 ? "至" : "超过前一档，至"} {(tier.maxDistanceM / 1000).toFixed(1)} 公里</dt><dd>¥{(tier.priceCents / 100).toFixed(2)}</dd></div>)}</dl> : <p className="admin-muted">尚未提供阶梯报价。</p>}</div><div className="admin-section"><h3>私有材料</h3>{documents.length ? <div className="admin-list">{documents.map((doc) => <div className="admin-list-item" key={doc.id}><strong>{doc.type === "HEALTH_REPORT" ? "体检报告" : doc.type === "EXPERIENCE_PROOF" ? "经验材料" : "其他材料"} · {documentStatusLabels[doc.status] || "状态待核实"}</strong><small>出具：{displayDate(doc.issuedAt)}；到期：{displayDate(doc.expiresAt)}</small><div>{doc.previewUrl ? <><a className="admin-link-button" href={doc.previewUrl} target="_blank" rel="noreferrer">{doc.mimeType === "application/pdf" ? "查看资料文档" : "查看资料图片"} · {doc.originalName}</a>{doc.mimeType.startsWith("image/") && <a href={doc.previewUrl} target="_blank" rel="noreferrer" className="admin-document-image"><Image src={doc.previewUrl} alt={doc.originalName || "申请资料图片"} width={180} height={120} unoptimized /></a>}</> : <small>暂无可查看的文件预览</small>}</div></div>)}</div> : <p className="admin-muted">尚未提交可查看材料。</p>}</div>{application.reviewReason && <div className="admin-section"><h3>最近审核原因</h3><p>{application.reviewReason}</p></div>}</section>
+      <section className="admin-panel"><div className="admin-panel-heading"><h2>{application.applicantName || "申请资料"}</h2><span className="admin-badge">第 {application.version} 版</span></div>{Boolean(application.missingRequirements?.length) && <p className={`admin-alert${demoReviewEnabled ? "" : " error"}`} role="status">{demoReviewEnabled ? "资料缺项（不影响演示审核）：" : "待补齐："}{application.missingRequirements?.join("、")}</p>}<div className="admin-section"><h3>服务资料</h3><dl className="admin-kv"><dt>服务区域</dt><dd>{application.districts?.join("、") || application.district || "未填写"}</dd><dt>服务半径</dt><dd>{application.serviceRadiusM != null ? `${application.serviceRadiusM / 1000} 公里` : "未提供"}</dd><dt>服务宠物</dt><dd>{application.species?.join("、") || "未填写"}</dd><dt>服务类型</dt><dd>{application.serviceTypes?.map((type) => serviceLabels[type] || "其他服务").join("、") || "未填写"}</dd><dt>经验说明</dt><dd>{application.bio || "未填写"}</dd></dl></div><div className="admin-section"><h3>阶梯报价</h3><p>{application.priceText || "申请尚未提供报价说明"}</p>{tiers(application.tierPricing).length ? <dl className="admin-kv" style={{ marginTop: 10 }}>{tiers(application.tierPricing).map((tier, index) => <div key={`${tier.maxDistanceM}-${index}`} style={{ display: "contents" }}><dt>{index === 0 ? "至" : "超过前一档，至"} {(tier.maxDistanceM / 1000).toFixed(1)} 公里</dt><dd>¥{(tier.priceCents / 100).toFixed(2)}</dd></div>)}</dl> : <p className="admin-muted">尚未提供阶梯报价。</p>}</div><div className="admin-section"><h3>私有材料</h3>{documents.length ? <div className="admin-list">{documents.map((doc) => <div className="admin-list-item" key={doc.id}><strong>{doc.type === "HEALTH_REPORT" ? "体检报告" : doc.type === "EXPERIENCE_PROOF" ? "经验材料" : "其他材料"} · {documentStatusLabels[doc.status] || "状态待核实"}</strong><small>出具：{displayDate(doc.issuedAt)}；到期：{displayDate(doc.expiresAt)}</small><div>{doc.previewUrl ? <><a className="admin-link-button" href={doc.previewUrl} target="_blank" rel="noreferrer">{doc.mimeType === "application/pdf" ? "查看资料文档" : "查看资料图片"} · {doc.originalName}</a>{doc.mimeType.startsWith("image/") && <a href={doc.previewUrl} target="_blank" rel="noreferrer" className="admin-document-image"><Image src={doc.previewUrl} alt={doc.originalName || "申请资料图片"} width={180} height={120} unoptimized /></a>}</> : <small>暂无可查看的文件预览</small>}</div><DocumentMaintenanceCard applicationId={id} doc={doc} onChanged={() => void load()} /></div>)}</div> : <p className="admin-muted">尚未提交可查看材料。</p>}<SupplementDocumentPanel applicationId={id} onChanged={() => void load()} /></div>{application.reviewReason && <div className="admin-section"><h3>最近审核原因</h3><p>{application.reviewReason}</p></div>}</section>
       <section className="admin-panel"><h3>审核记录</h3>{logs.length ? <div className="admin-timeline" style={{ marginTop: 14 }}>{logs.map((log) => <div className="admin-timeline-item" key={log.id}><strong>{reviewActionLabels[log.action] || "审核操作"} · 第{log.applicationVersion ?? "?"}</strong><small>{displayDate(log.createdAt)} · {log.admin?.displayName || "管理员"}</small>{log.reason && <p>{log.reason}</p>}</div>)}</div> : <p className="admin-empty">暂无审核记录。</p>}</section>
     </div><section className="admin-panel"><h2>人工审核决定</h2>
       <p className="admin-muted" style={{ marginBottom: 15 }}>{demoReviewEnabled ? "路演演示：按钮可点；通过前会提示正式审核条件，清单与原因可选；每次操作都会记录。" : "点击通过可查看缺少的条件；退回和不通过须填写原因。"}</p>

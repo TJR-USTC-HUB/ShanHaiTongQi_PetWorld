@@ -30,8 +30,8 @@ test("后台按 Order ID 只读查询订单与时间线，普通用户不可访�
     await orderNavigation.click();
     await expect(page.getByRole("heading", { name: "订单查询" })).toBeVisible();
     await page.getByLabel("搜索订单或参与人").fill(order.id);
-    await page.getByRole("button", { name: "搜索" }).click();
-    const orderLink = page.locator(`a[href="/admin/orders/${order.id}"]`);
+    await page.getByRole("button", { name: "应用筛选" }).click();
+    const orderLink = page.locator(`a[href^="/admin/orders/${order.id}"]`);
     await expect(orderLink).toBeVisible();
     await orderLink.click();
     await expect(page.getByRole("heading", { name: "订单详情" })).toBeVisible();
