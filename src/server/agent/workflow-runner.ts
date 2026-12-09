@@ -407,7 +407,7 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       });
     },
     async write_report_draft(input, context) {
-      const order = await db.order.findUnique({ where: { id: context.orderId }, include: { contracts: { orderBy: { version: "desc" }, take: 1 }, tasksV13: { include: { evidences: { where: { withdrawnAt: null } }, issues: true, verifications: { orderBy: { version: "desc" }, take: 1 } } } } });
+      const order = await db.order.findUnique({ where: { id: context.orderId }, include: { contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 }, tasksV13: { orderBy: [{ sequenceNo: "asc" }, { id: "asc" }], include: { evidences: { where: { withdrawnAt: null }, orderBy: [{ receivedAt: "asc" }, { id: "asc" }] }, issues: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] }, verifications: { orderBy: { version: "desc" }, take: 1 } } } } });
       if (!order) throw new Error("ORDER_NOT_FOUND");
       const contractVersion = order.contracts[0]?.version ?? order.tasksV13[0]?.contractVersion ?? 1;
       const allowedRefs = new Set(order.tasksV13.flatMap((task) => [task.id, ...task.evidences.map((evidence) => evidence.id), ...task.issues.map((issue) => issue.id), ...task.verifications.map((verification) => verification.id)]));
@@ -422,16 +422,18 @@ export function createWorkflowToolHandlers(db: Db = defaultPrisma): Record<Agent
       const items = order.tasksV13.map((task) => {
         const verification = task.verifications[0];
         const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED");
-        const fulfillmentState = unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState;
-        return { taskId: task.id, evidenceIds: task.evidences.map((evidence) => evidence.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((issue) => issue.id), fulfillmentState, ...(unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : {}) };
+        const fulfillmentState = task.fulfillmentState === "HUMAN_CONFIRMED" ? "HUMAN_CONFIRMED" : unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState;
+        const note = task.fulfillmentState === "HUMAN_CONFIRMED" ? "AI 核验未完全通过，主人已确认这项服务（以主人判断为准）" : unresolved ? "存在未解决工单，需人工处理后再判断" : verification?.reason || undefined;
+        return { taskId: task.id, evidenceIds: task.evidences.map((evidence) => evidence.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((issue) => issue.id), fulfillmentState, ...(note ? { note } : {}) };
       });
       const snapshot = await validateFulfillmentReportSnapshot(context.orderId, { orderId: context.orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString(), summary, generationMode }, db);
       const existingDraft = await db.reportV13.findFirst({ where: { orderId: context.orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
       const existingSnapshot = existingDraft ? record(existingDraft.snapshot) : undefined;
-      const normalizeFacts = (value: unknown) => Array.isArray(value) ? value.map((item) => {
+      const sortedIds = (value: unknown) => (Array.isArray(value) ? value.map(String).sort() : []);
+      const normalizeFacts = (value: unknown) => (Array.isArray(value) ? value.map((item) => {
         const fact = record(item);
-        return { taskId: fact.taskId, evidenceIds: fact.evidenceIds, verificationIds: fact.verificationIds, issueIds: fact.issueIds, fulfillmentState: fact.fulfillmentState };
-      }) : [];
+        return { taskId: String(fact.taskId ?? ""), evidenceIds: sortedIds(fact.evidenceIds), verificationIds: sortedIds(fact.verificationIds), issueIds: sortedIds(fact.issueIds), fulfillmentState: fact.fulfillmentState };
+      }).sort((a, b) => a.taskId.localeCompare(b.taskId)) : []);
       const sameFacts = existingDraft && existingDraft.contractVersion === contractVersion && JSON.stringify(normalizeFacts(existingSnapshot?.items)) === JSON.stringify(normalizeFacts(items));
       if (existingDraft && sameFacts) return { reportId: existingDraft.id, saved: true, mode: context.modelMode };
       const latest = await db.reportV13.findFirst({ where: { orderId: context.orderId }, orderBy: { version: "desc" }, select: { version: true } });

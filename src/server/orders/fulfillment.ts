@@ -709,18 +709,37 @@ export async function recheckIssue(issueId: string, actorId: string, db: Db = de
   return verification;
 }
 
+function canonicalReportFacts(
+  contractVersion: number,
+  items: Array<{ taskId: string; evidenceIds: string[]; verificationIds: string[]; issueIds: string[]; fulfillmentState: string }>,
+) {
+  return JSON.stringify({
+    contractVersion,
+    items: [...items]
+      .map((item) => ({
+        taskId: item.taskId,
+        evidenceIds: [...item.evidenceIds].sort(),
+        verificationIds: [...item.verificationIds].sort(),
+        issueIds: [...item.issueIds].sort(),
+        fulfillmentState: item.fulfillmentState,
+      }))
+      .sort((a, b) => a.taskId.localeCompare(b.taskId)),
+  });
+}
+
 export async function draftFulfillmentReport(orderId: string, actorId: string, db: Db = defaultPrisma) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { visitsV13: { include: { tasks: { include: { evidences: { where: { withdrawnAt: null } }, issues: true, verifications: { orderBy: { version: "desc" }, take: 1 } } } } }, contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { visitsV13: { include: { tasks: { orderBy: [{ sequenceNo: "asc" }, { id: "asc" }], include: { evidences: { where: { withdrawnAt: null }, orderBy: [{ receivedAt: "asc" }, { id: "asc" }] }, issues: { orderBy: [{ createdAt: "asc" }, { id: "asc" }] }, verifications: { orderBy: { version: "desc" }, take: 1 } } } } }, contracts: { where: { approvalStatus: "ACTIVE" }, orderBy: { version: "desc" }, take: 1 } } });
   if (!order) throw new OrderError("NOT_FOUND", "订单不存在");
   const isOwner = order.ownerId === actorId; const isProvider = order.sitterId === actorId;
   if (!isOwner && !isProvider) throw new OrderError("FORBIDDEN", "无权查看报告");
   const visit = order.visitsV13[0]; if (!visit) throw new OrderError("CONFLICT", "上门任务尚未生成");
   const contractVersion = order.contracts[0]?.version ?? visit.tasks[0]?.contractVersion ?? 1;
   const items = visit.tasks.map((task) => { const verification = task.verifications[0]; const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED"); const fulfillmentState = task.fulfillmentState === "HUMAN_CONFIRMED" ? "HUMAN_CONFIRMED" : unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState, ...(task.fulfillmentState === "HUMAN_CONFIRMED" ? { note: "AI 核验未完全通过，主人已确认这项服务（以主人判断为准）" } : unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : verification?.reason ? { note: verification.reason } : {}) }; });
+  const targetFacts = canonicalReportFacts(contractVersion, items);
   const existing = await db.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
   if (existing) {
     const prior = reportSnapshotSchema.safeParse(existing.snapshot);
-    if (prior.success && prior.data.contractVersion === contractVersion && JSON.stringify(prior.data.items) === JSON.stringify(items)) return existing;
+    if (prior.success && canonicalReportFacts(prior.data.contractVersion, prior.data.items) === targetFacts) return existing;
   }
   const summary = await generateReportSummary({ items: items.map((item) => ({ taskId: item.taskId, fulfillmentState: item.fulfillmentState, note: item.note, issueCount: item.issueIds.length })), usage: { orderId, userId: actorId } });
   const snapshot = await validateFulfillmentReportSnapshot(orderId, { orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString(), summary: summary.summary, generationMode: summary.mode }, db);
@@ -729,7 +748,7 @@ export async function draftFulfillmentReport(orderId: string, actorId: string, d
     const latestDraft = await tx.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
     if (latestDraft) {
       const prior = reportSnapshotSchema.safeParse(latestDraft.snapshot);
-      if (prior.success && prior.data.contractVersion === contractVersion && JSON.stringify(prior.data.items) === JSON.stringify(snapshot.items)) return latestDraft;
+      if (prior.success && canonicalReportFacts(prior.data.contractVersion, prior.data.items) === canonicalReportFacts(contractVersion, snapshot.items)) return latestDraft;
     }
     const latest = await tx.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" }, select: { version: true } });
     return tx.reportV13.create({ data: { orderId, contractVersion, snapshot: snapshot as unknown as Prisma.InputJsonValue, status: "DRAFT", version: (latest?.version ?? 0) + 1 } });

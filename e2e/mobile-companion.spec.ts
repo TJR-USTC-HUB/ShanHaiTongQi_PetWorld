@@ -32,7 +32,23 @@ const baseOrder = (): OrderFixture => ({
   pet: { id: "pet-companion", name: "团子", species: "猫" },
   contractReview: null, visitsV13: [], reportsV13: [], eventsV13: [],
 });
-const refresh = (page: Page) => page.evaluate("ownerRefreshCompanion()");
+const refresh = async (page: Page) => {
+  await page.evaluate(() => {
+    const win = window as unknown as {
+      ownerRefreshCompanion: () => Promise<unknown>;
+      __pwRefreshDone?: boolean;
+      __pwRefreshError?: string;
+    };
+    win.__pwRefreshDone = false;
+    win.__pwRefreshError = "";
+    void Promise.resolve(win.ownerRefreshCompanion())
+      .then(() => { win.__pwRefreshDone = true; })
+      .catch((err) => { win.__pwRefreshError = String(err); win.__pwRefreshDone = true; });
+  });
+  await page.waitForFunction(() => (window as unknown as { __pwRefreshDone?: boolean }).__pwRefreshDone === true);
+  const err = await page.evaluate(() => (window as unknown as { __pwRefreshError?: string }).__pwRefreshError || "");
+  if (err) throw new Error(err);
+};
 
 test("伙伴：阿浪与小栖随接口事实同步，工单优先，切换不丢状态", async ({ page }) => {
   const order = baseOrder();
