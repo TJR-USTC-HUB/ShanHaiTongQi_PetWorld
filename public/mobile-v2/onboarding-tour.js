@@ -647,6 +647,13 @@
     btn.innerHTML = `<span class="sh-tour-me-ico">${BOOK_SVG}</span><span class="sh-tour-me-copy"><strong>重看新手体验教程</strong><small>6 步带逛：导入奶牛 → 口袋陪伴 → 明信片 → 表情包 → 档案 → 星海时光馆</small></span><span class="sh-tour-me-arrow" aria-hidden="true">›</span>`;
     btn.addEventListener('click', restartTour);
     container.appendChild(btn);
+    if (!container.querySelector('[data-tour-me-spacer]')) {
+      const spacer = document.createElement('div');
+      spacer.className = 'sh-tour-me-spacer';
+      spacer.setAttribute('data-tour-me-spacer', '1');
+      spacer.setAttribute('aria-hidden', 'true');
+      container.appendChild(spacer);
+    }
   }
 
   function renderReopenTriggers() {
@@ -847,7 +854,7 @@
     const observer = new MutationObserver((mutations) => {
       const onlySelf = mutations.every((m) => {
         const el = m.target instanceof Element ? m.target : m.target?.parentElement;
-        return Boolean(el && el.closest('#sh-tour-card, #sh-tour-reopen, [data-tour-me-card], #sh-tour-spotlight, #sh-tour-tag, #sh-tour-backdrop-full, .sh-tour-blur-panel'));
+        return Boolean(el && el.closest('#sh-tour-card, #sh-tour-reopen, [data-tour-me-card], [data-tour-me-spacer], #sh-tour-spotlight, #sh-tour-tag, #sh-tour-backdrop-full, .sh-tour-blur-panel'));
       });
       if (!onlySelf) scheduleRender();
     });
