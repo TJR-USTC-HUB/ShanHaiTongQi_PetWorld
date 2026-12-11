@@ -34,7 +34,11 @@ export function useAdminList<T, K extends string = string>(config: ListConfig<K>
     const read = () => setQuery(new URLSearchParams(window.location.search).toString());
     read();
     window.addEventListener("popstate", read);
-    return () => window.removeEventListener("popstate", read);
+    window.addEventListener("pageshow", read);
+    return () => {
+      window.removeEventListener("popstate", read);
+      window.removeEventListener("pageshow", read);
+    };
   }, []);
 
   const params = new URLSearchParams(query ?? "");
@@ -69,7 +73,7 @@ export function useAdminList<T, K extends string = string>(config: ListConfig<K>
           const corrected = new URLSearchParams(query);
           corrected.set("page", String(lastPage));
           window.history.replaceState(null, "", `?${corrected}${window.location.hash}`);
-          setQuery(corrected.toString());
+          setQuery(new URLSearchParams(window.location.search).toString());
           return;
         }
         const rows = data[config.key];
@@ -93,7 +97,7 @@ export function useAdminList<T, K extends string = string>(config: ListConfig<K>
     }
     const search = next.toString();
     window.history.replaceState(null, "", (search ? `?${search}` : window.location.pathname) + window.location.hash);
-    setQuery(search);
+    setQuery(new URLSearchParams(window.location.search).toString());
   }
 
   function apply(next: Record<string, string>) {

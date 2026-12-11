@@ -1,0 +1,93 @@
+/* Shared real-record dialog drawer.
+   Uses existing admin design tokens; no font-family / font-size overrides,
+   no emoji, no full AdminShell re-render. */
+
+.admin-record-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  justify-content: flex-end;
+  background: color-mix(in srgb, var(--text) 32%, transparent);
+  overscroll-behavior: contain;
+}
+
+.admin-record-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 720px;
+  max-width: 100vw;
+  height: 100%;
+  min-width: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--line);
+  box-shadow: var(--shadow-card);
+  outline: none;
+}
+
+.admin-record-dialog:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
+
+.admin-record-dialog-header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 16px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-record-dialog-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-record-dialog-heading h2 {
+  margin: 0;
+}
+
+.admin-record-dialog-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 18px 20px 28px;
+}
+
+.admin-record-dialog-body > .admin-section + .admin-section,
+.admin-record-dialog-body > .admin-section + .admin-form,
+.admin-record-dialog-body > .admin-form + .admin-section {
+  margin-top: 18px;
+}
+
+.admin-record-dialog-body .admin-field {
+  margin-bottom: 12px;
+}
+
+.admin-record-dialog-body .admin-field:last-child {
+  margin-bottom: 0;
+}
+
+.admin-record-dialog-body .admin-alert {
+  margin-bottom: 14px;
+}
+
+@media (max-width: 720px) {
+  .admin-record-dialog {
+    width: 100vw;
+    border-left: 0;
+  }
+
+  .admin-record-dialog-header,
+  .admin-record-dialog-body {
+    padding-inline: 14px;
+  }
+}

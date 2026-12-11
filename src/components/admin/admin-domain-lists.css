@@ -1,0 +1,37 @@
+/* Domain list pages (orders, users, reviews) fixed-right action column. */
+.admin-domain-lists-enabled .admin-table tbody tr {
+  cursor: pointer;
+}
+
+.admin-table .admin-actions-col {
+  position: sticky;
+  right: 0;
+  background: var(--admin-surface, #ffffff);
+  text-align: right;
+  white-space: nowrap;
+  box-shadow: -1px 0 0 var(--admin-border, rgba(0, 0, 0, 0.08));
+}
+
+.admin-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.admin-row-actions .admin-link-button {
+  background: none;
+  border: 0;
+  padding: 2px 4px;
+  cursor: pointer;
+  color: var(--admin-brand, #1a73e8);
+}
+
+.admin-row-actions .admin-link-button.danger {
+  color: var(--admin-danger, #c62828);
+}
+
+.admin-row-actions .admin-link-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

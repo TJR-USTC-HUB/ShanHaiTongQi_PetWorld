@@ -1,24 +1,131 @@
-/* 独立外挂式新手引导层样式（零 emoji 暖手账线条风，支持深夜星海自动适配与桌面侧栏停靠） */
+/* 独立外挂式新手引导层样式（零 emoji 暖手账线条风，聚光灯暗罩 + 悬浮指示胶囊 + 深夜星海适配 + 桌面侧栏停靠） */
 .sh-tour-highlight {
   z-index: 48 !important;
-  outline: 2.5px solid #e8742a !important;
-  outline-offset: 3px !important;
-  box-shadow: 0 0 0 6px rgba(232, 116, 42, 0.22), 0 8px 22px rgba(185, 83, 26, 0.18) !important;
-  animation: sh-tour-pulse 1.8s ease-in-out infinite !important;
 }
 
-body[data-night] .sh-tour-highlight {
-  outline-color: #f6c270 !important;
-  box-shadow: 0 0 0 6px rgba(246, 194, 112, 0.26), 0 8px 24px rgba(0, 0, 0, 0.42) !important;
+.sh-tour-blur-panel {
+  position: fixed;
+  z-index: 10019;
+  pointer-events: none;
+  background: transparent;
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
-@keyframes sh-tour-pulse {
+.sh-tour-backdrop-full {
+  position: fixed;
+  inset: 0;
+  z-index: 10019;
+  pointer-events: none;
+  background: rgba(20, 15, 11, 0.58);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+body[data-night] .sh-tour-backdrop-full {
+  background: rgba(6, 10, 22, 0.72);
+}
+
+.sh-tour-spotlight {
+  position: fixed;
+  z-index: 10020;
+  pointer-events: none;
+  background: transparent;
+  border: 2.5px solid #e8742a;
+  border-radius: 16px;
+  box-shadow:
+    0 0 0 9999px rgba(20, 15, 11, 0.62),
+    0 0 0 5px rgba(232, 116, 42, 0.28),
+    0 0 26px rgba(232, 116, 42, 0.42);
+  animation: sh-tour-spot-pulse 1.8s ease-in-out infinite;
+}
+
+.sh-tour-spotlight.is-moving {
+  transition:
+    top 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    left 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    height 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    border-radius 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body[data-night] .sh-tour-spotlight {
+  border-color: #f6c270;
+  box-shadow:
+    0 0 0 9999px rgba(6, 10, 22, 0.74),
+    0 0 0 5px rgba(246, 194, 112, 0.32),
+    0 0 28px rgba(246, 194, 112, 0.48);
+}
+
+@keyframes sh-tour-spot-pulse {
   0%, 100% {
-    box-shadow: 0 0 0 5px rgba(232, 116, 42, 0.2), 0 6px 18px rgba(185, 83, 26, 0.14);
+    box-shadow:
+      0 0 0 9999px rgba(20, 15, 11, 0.62),
+      0 0 0 4px rgba(232, 116, 42, 0.26),
+      0 0 20px rgba(232, 116, 42, 0.36);
   }
   50% {
-    box-shadow: 0 0 0 9px rgba(232, 116, 42, 0.34), 0 10px 26px rgba(185, 83, 26, 0.24);
+    box-shadow:
+      0 0 0 9999px rgba(20, 15, 11, 0.62),
+      0 0 0 8px rgba(232, 116, 42, 0.42),
+      0 0 32px rgba(232, 116, 42, 0.56);
   }
+}
+
+body[data-night] .sh-tour-spotlight {
+  animation-name: sh-tour-spot-pulse-night;
+}
+
+@keyframes sh-tour-spot-pulse-night {
+  0%, 100% {
+    box-shadow:
+      0 0 0 9999px rgba(6, 10, 22, 0.74),
+      0 0 0 4px rgba(246, 194, 112, 0.28),
+      0 0 22px rgba(246, 194, 112, 0.4);
+  }
+  50% {
+    box-shadow:
+      0 0 0 9999px rgba(6, 10, 22, 0.74),
+      0 0 0 8px rgba(246, 194, 112, 0.46),
+      0 0 34px rgba(246, 194, 112, 0.62);
+  }
+}
+
+.sh-tour-tag {
+  position: fixed;
+  z-index: 10025;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #e8742a, #c95219);
+  color: #fffdf9;
+  font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  letter-spacing: 0.01em;
+  box-shadow: 0 6px 18px rgba(185, 83, 26, 0.42);
+  white-space: nowrap;
+}
+
+body[data-night] .sh-tour-tag {
+  background: linear-gradient(135deg, #f6c270, #e2a447);
+  color: #2a1d0d;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.55);
+}
+
+.sh-tour-tag svg {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
 }
 
 .sh-tour-card {
@@ -227,6 +334,33 @@ body[data-night] .sh-tour-btn.primary {
   color: #2f2111;
 }
 
+/* 引导按钮显式呈现「上一步 / 下一步」语义 */
+.sh-tour-btn[data-tour-prev],
+.sh-tour-btn[data-tour-next] {
+  min-width: 64px;
+}
+
+.sh-tour-btn[data-tour-next]:not(.primary) {
+  background: #fffdf9;
+  color: #b9531a;
+  border-color: #e4ccb2;
+}
+
+body[data-night] .sh-tour-btn[data-tour-next]:not(.primary) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #f6d594;
+  border-color: rgba(246, 194, 112, 0.4);
+}
+
+/* 真实 modal 打开时引导遮挡层必须整体移除，不允许残留 pointer 层 */
+body[data-tour-suspended] .sh-tour-spotlight,
+body[data-tour-suspended] .sh-tour-tag,
+body[data-tour-suspended] .sh-tour-backdrop-full,
+body[data-tour-suspended] .sh-tour-blur-panel,
+body[data-tour-suspended] #sh-tour-ring {
+  display: none !important;
+}
+
 /* 顶部轻入口「重看教程」小胶囊（引导未展开时出现，低于弹窗遮罩） */
 .sh-tour-reopen {
   position: fixed;
@@ -270,7 +404,7 @@ body[data-night] .sh-tour-reopen {
 }
 
 /* 「我的」页面里的重看教程手账卡片（与连接知乎卡片风格统一） */
-.sh-tour-me-card {
+.sh-tour-me-card[data-tour-me-card] {
   display: flex;
   align-items: center;
   gap: 14px;
@@ -281,9 +415,16 @@ body[data-night] .sh-tour-reopen {
   border: 1px solid #eadbca;
   border-radius: 18px;
   padding: 15px;
-  margin: 12px 0 76px;
+  margin: 12px 0 !important;
   box-shadow: 0 4px 0 rgba(234, 221, 206, 0.32);
   cursor: pointer;
+}
+
+.sh-tour-me-spacer {
+  height: 112px;
+  width: 100%;
+  flex-shrink: 0;
+  pointer-events: none;
 }
 
 .sh-tour-me-ico {
@@ -354,7 +495,9 @@ body[data-night] .sh-tour-reopen {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sh-tour-highlight {
+  .sh-tour-highlight,
+  .sh-tour-spotlight {
     animation: none !important;
+    transition: none !important;
   }
 }

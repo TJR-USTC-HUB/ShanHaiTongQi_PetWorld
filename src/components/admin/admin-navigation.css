@@ -1,0 +1,119 @@
+/* Admin navigation: inline SVG icons, scoped to .admin-nav--svg to disable legacy ::before masks. */
+
+.admin-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 14px;
+}
+
+.admin-nav-group:last-of-type {
+  margin-bottom: 18px;
+}
+
+.admin-nav--svg::before {
+  content: none;
+  display: none;
+}
+
+.admin-nav--svg {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-radius: 11px;
+  color: var(--text-muted);
+  font: inherit;
+  line-height: 1.35;
+  text-decoration: none;
+  transition: background-color .15s ease, color .15s ease;
+}
+
+.admin-nav--svg .admin-nav-icon {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  color: currentColor;
+  display: block;
+}
+
+.admin-nav--svg > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.admin-nav--svg:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+
+.admin-nav--svg.active {
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-weight: 800;
+}
+
+.admin-nav--svg.active .admin-nav-icon {
+  color: var(--brand-strong);
+}
+
+.admin-nav--svg:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.admin-nav-tag {
+  margin-left: auto;
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-strong);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
+
+.admin-nav--svg.active .admin-nav-tag {
+  background: var(--surface);
+}
+
+.admin-sidebar .admin-side-label {
+  margin: 0 0 6px;
+  padding: 0 12px;
+  line-height: 1.6;
+}
+
+.admin-sidebar .admin-side-label:first-of-type {
+  padding-top: 0;
+}
+
+.admin-nav-fallback {
+  min-height: 1px;
+}
+
+@media (max-width: 600px) {
+  .admin-nav-group {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    gap: 4px;
+    margin: 0;
+  }
+
+  .admin-sidebar .admin-side-label {
+    display: none;
+  }
+
+  .admin-nav--svg {
+    flex: 0 0 auto;
+    min-height: 40px;
+    padding: 0 10px;
+    white-space: nowrap;
+  }
+
+  .admin-nav-tag {
+    display: none;
+  }
+}

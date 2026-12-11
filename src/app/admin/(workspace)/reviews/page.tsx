@@ -1,2 +1,6 @@
+import { requireAdmin } from "@/server/admin/auth";
 import { ReviewsList } from "@/components/admin/Reviews";
-export default function AdminReviewsPage() { return <ReviewsList />; }
+export default async function AdminReviewsPage() {
+  const { role } = await requireAdmin(["SUPPORT", "SUPER"]);
+  return <ReviewsList canManage={role === "SUPER"} />;
+}

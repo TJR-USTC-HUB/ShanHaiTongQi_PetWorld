@@ -111,11 +111,13 @@ export async function pocketState(petId: string, userId: string) {
       twin = { ...twin, activeStickerId: null };
     }
   }
-  const orders = await prisma.order.findMany({
+  const rawOrders = await prisma.order.findMany({
     where: { ownerId: userId, status: { in: ["COMPLETED", "ARCHIVED"] }, OR: [{ petId }, { tasksV13: { some: { subjectKey: petId } } }] },
     orderBy: { updatedAt: "desc" }, take: 40,
     select: { id: true, updatedAt: true, status: true, _count: { select: { evidencesV13: true } } },
   });
+  const activeOrderIds = new Set((await filterActiveIds("orders", rawOrders.map((order) => order.id))).activeIds);
+  const orders = rawOrders.filter((order) => activeOrderIds.has(order.id));
   // A stale stageAssetId would point a returned sticker card at an archived asset; drop it.
   const activeAssetIds = new Set((twin?.assets || []).map((a) => a.id));
   const assetsOut = (twin?.assets || []).map((asset) => {

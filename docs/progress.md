@@ -1,3 +1,49 @@
+## 2026-12-11 GitHub整合交付基线 [提交准备完成]
+
+- 用户授权本地 `feat/local-integrated-review-20261210` 完成现有 `5743564` + `733e74e` 合并并 push 本分支；新增功能基线链接、README 与 AGENTS 入口。
+- 检查：27 文件 / 281 测试全通过（21.44s），`tsc --noEmit` 0 error，本次改动范围 ESLint 0 error / 14 warnings（非全库 lint）；后台 UI smoke 13/35、陪伴删除 smoke 11/33 保持。
+- 提交 / push 结果以实际 GitHash 与远端为准，本文不预先宣称；无 `main` 合并、无部署。
+- 本次无 schema / 迁移变化（`git diff HEAD --prisma` 为空）；原数据库与外部私有资源不打包。
+
+## 2026-12-11 手机登录修复与超管彻底删除验收 [完成（仅本地待确认）]
+
+- 工作区 `feat/local-integrated-review-20261210`（继承未提交的 main 合并），未 commit / 未 push / 未部署。
+- 三项：①删除登录页“PET WORLD·宠物生活手账”徽标，字体/字体类/原纸艺样式未动；②修复真实登录问题（公网 cpolar 慢、JS 未 hydration 时原表单默认 GET /login?phone&code 导致失败，现改为 method POST action /api/auth/login 渐进增强，303 相对安全 next，错误 URL 不泄露输入；客户端 FormData + 20 秒 timeout、me 校验、全半角空格与 +86 规范化）并补测试；③新增超级管理员彻底删除，软删可恢复仍保留。
+- 当前仍 DEV_OTP_CODE=演示默认 246810，非真实短信；未写任何 secret。
+- 彻底删除入口：/admin/data 或各专业列表详情 -> 预览删除 -> 执行删除（数据从业务表消失、保留恢复凭据）-> 恢复区选 receipt -> 预览彻底删除 -> 输入原记录 ID + 原因 -> 彻底删除（不可恢复）。超管实际 DB 鉴权、同键幂等防重、锁、唯一独占文件真 unlink、恢复 payload 清理；PURGING/RETRYABLE 失败可续，PURGED 无恢复入口。共享文件/其他可恢复快照副本/仍在使用的关联记录会阻止并显示原因，资金账与必要操作审计保留最小凭据，不影响余额，未做全体数据批量清理。
+- 证据：tsc --noEmit exit0；变更相关 ESLint 0 error 2 warning（测试未用变量）、2 个 JS `node --check` 通过、`git diff --check` 通过；定向 Vitest 14 文件 153 项全通过 10.88 秒（永久删除 12、phone 7、receipts 7 及订单/补证/钱包返还/口袋/会话回归）。非全量 verify，不宣称全库/25 类人工逐项全测。本地后台浏览器 13 steps / 35 assertions 实测删除/永久清除/原 ID 404/主人列表无项/其它宠正常/无 JS 表单真实登录；公网上 demo 手机号、新手机号首次创建、刷新、重新登录同账号、错码被拒均通过，临时手机账号已清。已打开陪伴页真实后台删除 11 steps 33 assertions 全过，专注 key 归零和空态、无 JS 错误；本轮临时宠物/手机号查库剩余 0。证据图相对 `../evidence/login-permanent-delete-20261211/` 可引用。
+- 环境：本地 http://127.0.0.1:3192/login、/mobile/home、/admin/login；cpolar https://67200c6e.r9.cpolar.cn 对应 3192，临时地址不代表部署线上。
+- 报告：`docs/handoff/手机登录与彻底删除验收-20261211.md`。
+
+## 2026-12-11 陪伴主线与双端可操作验收 [完成（仅本地待确认）]
+
+- 改动：移动 home 接入真实档案并优先陪伴 CTA（原订单入口保留）；后台拆陪伴/照护/平台分区、issues 高亮与全 SVG 图标；pet/users 专业 drawer 与共享 CRUD，orders 新建/行详情/编辑/真删除/预览恢复；后台陪伴六 tab 在 `/admin/pocket` 接真实数据与上传；移动订单 220px 定高卡、隐藏滚动条（分类仍可滑动点击）、进度节点全量详情与真实照片大图、非 main 弹窗 click 委托；订单创建后 `source`/`ownerId`/`petId` 不可改，仅 `DRAFT`/`NEEDS_INFO` 可改其余请求字段。
+- 修复：`minimal pet` 缺 profile defaults；双 drawer 叠加；select 保留选择（产品已受控，此前现象主要为测试未等 metadata，不视为确定产品根因）。
+- 测试：Vitest 18 files / 217 cases 全通过（独立测试 DB + fake AI，不等于真实 AI）；`tsc --noEmit` 0 error；相关 ESLint 0 error，存量 unused warning 最多 12 条；真实 UI 22 steps / 83 assertions 全通过（含 readDB 增改删恢复、订单 owner 取消、390/328 宽度、真实照片）；真实 AI 11 断言通过（chat/letter real，aikeyhub）；gateway 9410 仅启动原服务未改凭据；测试临时数据清理为 0。
+- 入口：http://127.0.0.1:3192/mobile/home 、/mobile/archive 、/mobile/pocket ；后台 /admin/pets 、/admin/pocket 、/admin/pocket?tab=keepsake 、/admin/orders 、/admin/data 。
+- 报告：`docs/handoff/陪伴主线与双端可操作验收-20261211.md`。
+- 状态：未 commit / 未 push / 未部署；非全库 verify full，未声称 25 类每页人工全验，媒体生成未配置时诚实禁用。
+
+## 2026-12-11 后台 25 类数据管理与关联验收 [完成（仅本地待确认）]
+
+- 改动：修改 `data-manager` / `data-catalog` / `AdminDataManager`；新增 `managed-content` / `managed-actions` / `business-cleanup` 及对应路由。契约仅新增删除与领域动作能力。
+- 结果：`tsc --noEmit` exit 0；变更核心/客户端/测试/API 文件 ESLint 0 error 0 warning，`data-manager` 保留基线既有 11 条 unused warning（局部）。
+- 结果：Vitest 23 files / 259 cases 全通过，19.30s，使用 fake AI / 规则模式；未跑全量 verify，未做真实视觉/媒体生成验证。
+- 真实验收：首轮无头 CRUD 11 步全通过（真实 PNG 上传/手工明信片新建/编辑/私域图删除/收据恢复/移动端登录 200，贴纸经 API 创建）；第二轮真实 UI 40 步全通过（25 类列表 200、catalog 25 key、匿名 3 次 401、provider-documents 默认 HEALTH_REPORT PNG 上传、申请 REQUEST_MORE、钱包调账 +100 原 entry 不变、切换用户 URL 正确、清理仅针对 fixture 无错误）。
+- 状态：未 commit / 未 push / 未部署；本地 3192 运行，含继承的未提交 main 合并。
+- 待用户确认：后端上线与否需授权；正式发版按完整门禁执行一次。
+
+## 2026-12-10 23:24 本地整合修复与关联补验 [完成（仅本地待确认）]
+
+- **做了什么**：在 worktree `shanhai-integrated-20261210`（分支 `feat/local-integrated-review-20261210`，基线 `release5743564`+`main733e74e` 本地未提交合并，未 commit/未 push/未部署）完成三项修复：①验收误放行实时 gate；②报告历史物理删除改失效留痕；③Order -> task 统一锁及模型后锁内鉴权；另含后台删除第 4 项。
+- **验收结果**：`tsc --noEmit` exit 0；核心文件 ESLint 0 error/0 warning（`data-manager.ts` 保留原有 10 条 unused warning）；定向 Vitest 19 files / 194 tests 全通过（Duration 18.13s，仅测试阶段）；真实浏览器后台删除 → DB 与 `/api/orders` 消失 → 收据恢复原 id 与关系；证据 `evidence/local-review-delete-preview.png`、`evidence/local-review-delete-restored.png`。
+- **改动**：`fulfillment` 统一 Order -> task 加锁；`verify` 锁内再鉴权与终态拦截；`accept` 实时 gate 且 `HUMAN_CONFIRMED` 不覆盖后续拒绝/复核；原报告失效改追加事件不物理删、版本递增与重放旧 id 保留；扩展已有 `data-catalog`/`data-manager`/`AdminDataManager`，新增模块 `business-cleanup`；orders 终态整图真删恢复，钱包流水 detach `orderId` 不改金额，独立无 order 会话真删恢复、有引用会话走整单入口，阻断未知共享引用/未结售后/非模拟/真实 payment。
+- **契约变更**：无既有接口字段破坏，增加删除能力。
+- **fake/真实**：规则/fake 模式集成测试；未声称真实视觉空碗、外部地图 key、媒体生成、服务器发布回滚已验证。
+- **遗留边界**：本地关联补验，非 A01-A20 全量重新验收；未编造 `pnpm verify:full` 已跑。
+- **需要决定（用户确认）**：不授权上线，待用户确认本地行为后再议 push/合入/部署；若正式发版按 AGENTS 完整门禁执行一次。
+- **commit**：未提交。
+
 ## 2026-12-09 19:12  A-handoff R1–R6 剩余任务收口、全量 verify:full 全绿与预发真实闭环验收  [完成（待发布授权与外部地图/媒体密钥）]
 - 做了什么：
   - **R1 全量回归清零（51 失败 + 1 跳过 → 89/89 全绿）**：修复 20 项真实生产缺陷，涵盖会话与订单隔离（`chatOrder()`）、诚实回复模式标注、多宠任务分组、后台 `reload` 覆盖发送中消息竞态、宠托师深链 `window.location` 遮蔽、相机就绪等待、多宠搜索 `.hidden` 冲突、换照片点击冒泡、协议/报告页浮窗遮挡、`draftFulfillmentReport` 与 `write_report_draft` 确定性排序及规范化事实指纹一致（根除签退后 `GET /reports/latest` 误生重复草稿版本）、`inspectDataHealth` 按最新 `desc` 扫描防大库漏扫，以及 `next.config.ts` 旧路由重定向；同步对齐 25 个演进 E2E 文件并经 `FFMPEG_PATH=/opt/homebrew/bin/ffmpeg` 恢复原跳过项 `pocket-standalone.spec.ts:125`，零删除业务断言、零新增 skip。

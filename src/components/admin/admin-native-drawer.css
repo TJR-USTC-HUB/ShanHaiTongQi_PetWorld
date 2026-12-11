@@ -1,0 +1,48 @@
+/* Shared native detail drawer. No font-family declarations are changed here;
+   typography is inherited from the existing admin surfaces. */
+
+.admin-native-drawer-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  justify-content: flex-end;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.admin-native-drawer {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100vw);
+  max-width: 100%;
+  height: 100%;
+  background: #fff;
+  box-shadow: -12px 0 32px rgba(15, 23, 42, 0.18);
+  overflow: hidden;
+}
+
+.admin-native-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.admin-native-drawer-header h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.admin-native-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 20px;
+}
+
+@media (max-width: 640px) {
+  .admin-native-drawer-backdrop { align-items: flex-end; }
+  .admin-native-drawer { width: 100vw; height: 92vh; box-shadow: 0 -12px 32px rgba(15, 23, 42, 0.18); }
+}

@@ -2,12 +2,14 @@
 
 import { AdminListControls, AdminSortHeader, useAdminListBack, listConfig, useAdminList, createdDateFields } from "./AdminListControls";
 import { AdminPager } from "./AdminPager";
+import { AdminRecordDialog } from "./AdminRecordDialog";
 
 import Link from "next/link";
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { adminRequest, displayDate, shortId, writeRequest } from "./client";
+import "./admin-domain-lists.css";
 
 type ReviewStatus = "PENDING" | "NEEDS_MORE_INFO" | "APPROVED" | "REJECTED";
 type Application = { id: string; applicantName?: string; districts?: string[]; species?: string[]; serviceTypes?: string[]; priceText?: string; bio?: string; status: ReviewStatus; version: number; createdAt: string; updatedAt?: string; reviewReason?: string | null; serviceRadiusM?: number | null; district?: string | null; tierPricing?: unknown; missingRequirements?: string[]; isListed?: boolean; suspendedAt?: string | null; healthReportIssuedAt?: string | null; healthReportExpiresAt?: string | null };
@@ -45,10 +47,11 @@ const config = listConfig({
   defaults: { status: "PENDING" },
 });
 
-export function ReviewsList() {
+export function ReviewsList({ canManage = false }: { canManage?: boolean }) {
   const list = useAdminList<Application>(config);
   const { items, total, loading, page, setPage, error } = list;
-  return <><div className="admin-page-heading"><div><p className="admin-eyebrow">服务方注册审核</p><h1>注册审核</h1><p className="admin-muted">逐项核对申请，再由人工决定。</p></div>{statusBadge(list.filters.status as ReviewStatus)}</div>
+  const [dialog, setDialog] = useState<{ recordId?: string; create?: boolean } | null>(null);
+  return <><div className="admin-page-heading"><div><p className="admin-eyebrow">服务方注册审核</p><h1>注册审核</h1><p className="admin-muted">逐项核对申请，再由人工决定。</p></div>{canManage ? <div className="admin-actions"><button type="button" className="admin-button primary" onClick={() => setDialog({ create: true })}>新增服务者申请</button></div> : statusBadge(list.filters.status as ReviewStatus)}</div>
     <section className="admin-panel"><div className="admin-panel-heading"><h2>申请队列</h2><span className="admin-muted">当前筛选 {total} 项</span></div>
       <AdminListControls list={list} />
       {error && <p className="admin-alert error" role="alert">{error}</p>}<div className="admin-table-wrap"><table className="admin-table"><thead><tr>
@@ -59,12 +62,15 @@ export function ReviewsList() {
           <AdminSortHeader field="createdAt" label="提交时间" list={list} />
           <AdminSortHeader field="status" label="状态" list={list} />
           <AdminSortHeader field="updatedAt" label="更新时间" list={list} />
+          {canManage && <th scope="col" className="admin-actions-col">操作</th>}
         </tr></thead><tbody>
-          {items.map((item) => <tr key={item.id}><td><Link href={list.detailHref(`/admin/reviews/${encodeURIComponent(item.id)}`)}>{item.applicantName || shortId(item.id)}</Link></td><td>{item.districts?.join("、") || item.district || "—"}</td><td>{item.species?.join("、") || "—"}</td><td>v{item.version}</td><td>{displayDate(item.createdAt)}</td><td>{statusBadge(item.status)}</td><td>{displayDate(item.updatedAt)}</td></tr>)}
+          {items.map((item) => <tr key={item.id}><td><Link href={list.detailHref(`/admin/reviews/${encodeURIComponent(item.id)}`)}>{item.applicantName || shortId(item.id)}</Link></td><td>{item.districts?.join("、") || item.district || "—"}</td><td>{item.species?.join("、") || "—"}</td><td>v{item.version}</td><td>{displayDate(item.createdAt)}</td><td>{statusBadge(item.status)}</td><td>{displayDate(item.updatedAt)}</td>{canManage && <td className="admin-actions-col"><div className="admin-row-actions"><button type="button" className="admin-link-button" onClick={(event) => { event.stopPropagation(); setDialog({ recordId: item.id }); }}>数据维护</button></div></td>}</tr>)}
         </tbody></table></div>
         {loading ? <p className="admin-empty" role="status">正在加载申请…</p> : !items.length && !error && <p className="admin-empty">当前筛选下没有申请。</p>}
       <AdminPager total={total} page={page} onPageChange={setPage} pageSize={list.pageSize} onPageSizeChange={list.setPageSize} disabled={loading} />
-    </section></>;
+    </section>
+    {canManage && dialog && <AdminRecordDialog resource="provider-applications" recordId={dialog.recordId} create={dialog.create} onClose={() => setDialog(null)} onChanged={list.refresh} />}
+  </>;
 }
 
 function toDateInput(value?: string | null) {

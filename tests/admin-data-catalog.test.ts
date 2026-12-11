@@ -32,6 +32,22 @@ const FORBIDDEN_KEYS = [
 
 const FORBIDDEN_MEDIA_KEYS = ["storageKey", "storagekey", "rawStorageKey", "sha256", "originalObjectKey", "previewObjectKey"];
 
+// 领域创建（非通用后台新建）在专用流程里填充的字段白名单：这些字段无需可人工填写。
+// 典型：会话上下文、订单草稿、贴纸编码、生成来源标记等由领域服务产出。
+const GENERATED_FIELDS_WHITELIST = new Map<string, Set<string>>([
+  ["conversations", new Set(["context", "petDrafts"])],
+  ["orders", new Set(["requestParsed", "addressRef", "serviceAddressSnapshot", "pricingSnapshot"])],
+  ["orders", new Set(["requestParsed", "addressRef", "serviceAddressSnapshot", "pricingSnapshot"])],
+  ["postcards", new Set(["sourceType", "sourceRefId", "modelMode", "profileVersion"])],
+  ["moments", new Set(["twinId", "code"])],
+  ["pocket-twins", new Set(["mode"])],
+  ["users", new Set<string>()],
+  ["pets", new Set<string>()],
+  ["addresses", new Set<string>()],
+  ["providers", new Set<string>()],
+  ["provider-applications", new Set<string>()],
+]);
+
 describe("admin managed resource catalog", () => {
   it("references real Prisma model delegates", () => {
     for (const resource of MANAGED_RESOURCES) {
@@ -55,9 +71,10 @@ describe("admin managed resource catalog", () => {
     }
   });
 
-  it("represents every required scalar without default for creatable resources", () => {
+  it("represents every required scalar without default for creatable resources (excluding domain-generated fields whitelist)", () => {
     for (const resource of MANAGED_RESOURCES.filter((item) => item.canCreate)) {
       const model = modelByName(resource.model)!;
+      const whitelist = GENERATED_FIELDS_WHITELIST.get(resource.key) ?? new Set<string>();
       const requiredNoDefault = model.fields.filter(
         (field) =>
           !field.isId &&
@@ -65,10 +82,11 @@ describe("admin managed resource catalog", () => {
           !field.isList &&
           !field.hasDefaultValue &&
           !field.isUpdatedAt &&
-          field.isRequired,
+          field.isRequired &&
+          !whitelist.has(field.name),
       );
       for (const field of requiredNoDefault) {
-        const represented = resource.fields.some((candidate) => candidate.key === field.name && !candidate.readOnly);
+        const represented = resource.fields.some((candidate) => candidate.key === field.name && (!candidate.readOnly || candidate.createOnly === true));
         expect({ resource: resource.key, field: field.name, represented }).toEqual({ resource: resource.key, field: field.name, represented: true });
       }
     }
@@ -204,15 +222,24 @@ describe("admin managed resource catalog", () => {
     }
   });
 
-  it("treats media and provider documents as immutable original files", () => {
+  it("treats media and provider documents as immutable original files with authorized delete", () => {
     for (const key of ["media", "provider-documents"]) {
       const resource = getManagedResource(key);
       expect(resource.canCreate).toBe(false);
       expect(resource.canArchive).toBe(false);
       expect(resource.canDisable).toBe(false);
-      expect(resource.canDelete).toBe(false);
+      // 受控删除已授权：DB 记录可删除（原文件/存储不可覆盖），保持秘密/原件字段只读。
+      expect(resource.canDelete).toBe(true);
       expect(resource.domain).toMatch(/原始|不可覆盖|文件查看器/);
+      const secretFields = new Set(["storageKey", "sha256", "originalObjectKey", "previewObjectKey"]);
       for (const field of resource.fields) {
+        if (secretFields.has(field.key)) {
+          expect(field.readOnly).toBe(true);
+        }
+      }
+      // 非可见性字段必须只读；可见性(visibility)是唯一允许可改的字段。
+      for (const field of resource.fields) {
+        if (field.key === "visibility") continue;
         expect(field.readOnly).toBe(true);
       }
     }
@@ -222,7 +249,7 @@ describe("admin managed resource catalog", () => {
     for (const key of ["media", "provider-documents"]) {
       const metadata = resourceMetadata(getManagedResource(key));
       expect(metadata.fields).not.toBe(getManagedResource(key).fields);
-      expect(metadata).toMatchObject({ canCreate: false, canArchive: false, canDisable: false, canDelete: false });
+      expect(metadata).toMatchObject({ canCreate: false, canArchive: false, canDisable: false, canDelete: true });
     }
   });
 });

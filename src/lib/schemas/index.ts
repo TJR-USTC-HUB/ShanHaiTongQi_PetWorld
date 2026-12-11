@@ -7,7 +7,7 @@ export type SourceRef = z.infer<typeof sourceRefSchema>;
 export const publicPetSchema = z.object({ id: z.string(), slug: z.string(), name: z.string(), species: z.string(), birthApprox: z.string().nullable(), avatarUrl: z.string().nullable(), publicBio: z.string().nullable(), publicPersonality: z.string().nullable(), publicDiet: z.string().nullable(), publicCareNotes: z.string().nullable() });
 export type PublicPet = z.infer<typeof publicPetSchema>;
 export const demoKeySchema = z.enum(["A", "B", "C", "ADMIN"]);
-export const loginSchema = z.object({ phone: z.string().min(3).optional(), code: z.string().min(1).optional(), demoKey: demoKeySchema.optional() });
+export const loginSchema = z.object({ phone: z.string().max(40).optional(), code: z.string().max(20).optional(), demoKey: demoKeySchema.optional() });
 export const createPetSchema = z.object({ name: z.string().trim().min(1).max(40), species: z.string().trim().min(1).max(30), birthApprox: z.string().trim().max(30).optional(), profile: z.record(z.unknown()).optional(), publicPrefs: z.record(z.unknown()).optional() });
 export const updatePetSchema = createPetSchema.partial();
 export function success<T>(data: T) { return { data }; }

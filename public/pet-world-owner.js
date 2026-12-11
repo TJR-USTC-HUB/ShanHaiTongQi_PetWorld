@@ -107,7 +107,12 @@
     const response = await fetch(path, { cache: "no-store", credentials: "same-origin", ...options });
     if (response.status === 401) { location.assign(`/login?next=${encodeURIComponent(window.PetWorldEntry || "/mobile")}`); throw new Error("请先登录"); }
     const body = await response.json().catch(() => null);
-    if (!response.ok) throw new Error(body?.error?.message || `请求失败 (${response.status})`);
+    if (!response.ok) {
+      const error = new Error(body?.error?.message || `请求失败 (${response.status})`);
+      error.status = response.status;
+      if (error.httpStatus === undefined) error.httpStatus = response.status;
+      throw error;
+    }
     return body?.data || {};
   }
   const post = (path, data) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(data) });
@@ -151,11 +156,48 @@
     owner.termsAccepted = false;
   }
   let orderLoadSeq = 0;
+  function isMissingOrderError(reason) {
+    const status = reason && typeof reason === "object" ? (reason.httpStatus ?? reason.status) : undefined;
+    return status === 404 || status === 403;
+  }
+  window.ownerIsMissingOrderError = isMissingOrderError;
+  function dropOrderEverywhere(orderId, order) {
+    const id = orderId || order?.id;
+    if (id) owner.orders = (owner.orders || []).filter((item) => item.id !== id);
+    if (owner.selectedOrderId === id) owner.selectedOrderId = "";
+    if (owner.order && owner.order.id === id) owner.order = null;
+    owner.candidates = [];
+    owner.reportDetails = null;
+    owner.track = null;
+    owner.orderActions = null;
+    progressNodeIndex.orderId = "";
+    progressNodeIndex.nodes = new Map();
+    if (progressModalState.open && progressModalState.orderId === id) releaseProgressModal();
+    if (appState.currentPage === "progress" || appState.currentPage === "report" || appState.currentPage === "agreement" || appState.currentPage === "plan") {
+      const url = new URL(location.href);
+      if (url.searchParams.get("orderId") === id) { url.searchParams.delete("orderId"); history.replaceState(history.state, "", `${url.pathname}${url.search}${url.hash}`); }
+    }
+    return id;
+  }
   async function loadOrder(orderId) {
     const seq = ++orderLoadSeq;
-    if (!orderId) { owner.order = null; owner.candidates = []; owner.reportDetails = null; syncConsent(null); return; }
-    const data = await api(`/api/orders/${pathId(orderId)}`);
+    if (!orderId) { owner.order = null; owner.candidates = []; owner.reportDetails = null; owner.track = null; owner.orderActions = null; syncConsent(null); return; }
+    let data;
+    try { data = await api(`/api/orders/${pathId(orderId)}`); }
+    catch (reason) {
+      if (isMissingOrderError(reason)) {
+        const dropped = dropOrderEverywhere(orderId);
+        const next = (owner.orders || []).map((item) => item).sort((a, b) => String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || ""))).find((item) => item.id);
+        if (next) { await loadOrder(next.id); return; }
+        void dropped;
+        syncConsent(null);
+        if (!owner.loading) renderCurrentPage();
+        return;
+      }
+      throw reason;
+    }
     if (seq !== orderLoadSeq) return; // 已经有更新的选择，丢弃这次较早发出的结果
+    if (activeOrder()?.id !== orderId) { progressNodeIndex.orderId = ""; progressNodeIndex.nodes = new Map(); }
     owner.order = data.order;
     syncConsent(owner.order);
     owner.selectedOrderId = orderId;
@@ -171,6 +213,9 @@
     owner.candidates = optional[0].status === "fulfilled" ? optional[0].value.candidates || [] : [];
     owner.reportDetails = optional[1].status === "fulfilled" ? optional[1].value.details : null;
     owner.track = optional[2].status === "fulfilled" ? optional[2].value.progress : null;
+    progressNodeIndex.orderId = "";
+    progressNodeIndex.nodes = new Map();
+    if (progressModalState.open && progressModalState.orderId && progressModalState.orderId !== owner.selectedOrderId) releaseProgressModal();
     owner.orderActions = optional[3].status === "fulfilled" ? optional[3].value : null;
   }
   /** silent：已经读过一次数据后的刷新（点按钮之后）不再换成“加载中”页面，数据到了原地更新，滚动位置和已填内容保留。 */
@@ -204,9 +249,12 @@
       if (orders.status === "rejected" && !/\(405\)/.test(String(orders.reason))) owner.error = `订单列表暂时无法加载：${orders.reason instanceof Error ? orders.reason.message : "请求失败"}`;
       const orderFromUrl = new URL(location.href).searchParams.get("orderId");
       const onPublish = appState.currentPage === "publish";
+      const selectedExists = Boolean(owner.selectedOrderId && owner.orders.some((item) => item.id === owner.selectedOrderId));
+      if (!selectedExists) owner.selectedOrderId = "";
       const orderId = orderFromUrl || (onPublish ? (owner.conversation?.orderId || null) : (owner.selectedOrderId || owner.orders[0]?.id));
+      // 显式 URL 指向不存在的订单时，交给 loadOrder 的 404/403 分支清理
       if (orderId) await loadOrder(orderId);
-      else { owner.order = null; owner.candidates = []; owner.reportDetails = null; }
+      else { owner.order = null; owner.candidates = []; owner.reportDetails = null; owner.track = null; owner.orderActions = null; syncConsent(null); }
       if (orderFromUrl && appState.role === "owner") {
         const requested = new URL(location.href).searchParams.get("view");
         appState.currentPage = ["report", "agreement"].includes(requested) ? requested : "progress";
@@ -242,8 +290,30 @@
       if (data.order?.reportsV13?.[0]?.id && data.order.reportsV13[0].id !== owner.order?.reportsV13?.[0]?.id) {
         reportDetails = (await api(`/api/orders/${pathId(id)}/reports/details`, { signal: controller.signal })).details || null;
       }
-    }
-    finally { clearTimeout(timeout); }
+    } catch (reason) {
+      // 仅 403/404（订单真的不存在/无权）才清理；其它网络错误原样保留旧订单。
+      if (isMissingOrderError(reason) && seq === orderLoadSeq && !owner.busy && !owner.loading && owner.selectedOrderId === id) {
+        const dropped = dropOrderEverywhere(id);
+        let nextOrders = owner.orders || [];
+        try {
+          const listed = await listAllOrders();
+          nextOrders = listed.orders || [];
+        } catch { /* 读列表失败：保留现有内存列表，只做清空当前订单 */ }
+        owner.orders = nextOrders;
+        const next = nextOrders
+          .filter((item) => item.id !== dropped)
+          .sort((a, b) => String(b.updatedAt || b.createdAt || "").localeCompare(String(a.updatedAt || a.createdAt || "")))[0] || null;
+        owner.selectedOrderId = next ? next.id : "";
+        owner.order = next || null;
+        owner.candidates = [];
+        owner.reportDetails = null;
+        owner.track = null;
+        owner.orderActions = null;
+        syncConsent(next || null);
+        if (!isUserEditingLocally()) renderCurrentPage();
+      }
+      return false;
+    } finally { clearTimeout(timeout); }
     if (seq !== orderLoadSeq || owner.busy || owner.loading || appState.role !== "owner" || owner.selectedOrderId !== id) return false;
     const nextFp = orderFingerprint(data.order);
     const changed = nextFp !== prevFp || reportDetails !== owner.reportDetails;
@@ -260,6 +330,26 @@
     }
     return changed;
   };
+  // 只读 companion 刷新守卫：focus/visibility 恢复时最多 10s 一次，且只读不写。
+  let companionFocusRefreshAt = 0;
+  let companionFocusRefreshInFlight = false;
+  window.ownerFocusRefreshCompanion = async () => {
+    if (document.visibilityState !== "visible") return false;
+    if (appState.role !== "owner" || owner.busy || owner.loading || !owner.selectedOrderId) return false;
+    if (companionFocusRefreshInFlight) return false;
+    const now = Date.now();
+    if (now - companionFocusRefreshAt < 10000) return false;
+    companionFocusRefreshAt = now;
+    companionFocusRefreshInFlight = true;
+    try {
+      try { return await window.ownerRefreshCompanion(); }
+      catch { return false; }
+    } finally { companionFocusRefreshInFlight = false; }
+  };
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", () => { void window.ownerFocusRefreshCompanion(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") void window.ownerFocusRefreshCompanion(); });
+  }
   window.ownerStartNewChat = async () => {
     let opened = false;
     await act(async () => {
@@ -301,12 +391,51 @@
     finally { owner.busy = false; }
   }
 
+  // 首页「日常口袋陪伴」入口：使用“当前选中的宠物”（activePet），而不是旧订单里的宠物；没有宠物列表时给建档入口。
+  const pocketHref = (suffix = "") => {
+    const pet = activePet();
+    return pet ? `/mobile/pocket${suffix}?petId=${pathId(pet.id)}` : "/mobile/archive";
+  };
+  function companionHomeEntry() {
+    const pet = activePet();
+    if (!pet) {
+      return `<section class="companion-hero companion-hero-empty" data-testid="companion-home">
+        <div class="companion-hero-head"><div>
+          <span class="companion-hero-kicker">日常口袋陪伴</span>
+          <h2 class="font-hand text-2xl companion-hero-name">先建立宠物档案</h2>
+          <p class="companion-hero-tagline">今天的相伴，也值得慢慢收藏</p>
+        </div></div>
+        <p class="companion-hero-honest">还没有保存的毛孩子资料。建立真实档案后，这里才会有专属的陪伴与记录。</p>
+        <div class="companion-hero-actions">
+          <button type="button" class="companion-hero-cta" onclick="navigateTo('archive')">建立宠物档案</button>
+        </div>
+      </section>`;
+    }
+    const total = owner.pets.length;
+    return `<section class="companion-hero" data-testid="companion-home" data-companion-pet="${h(pet.id)}">
+      <div class="companion-hero-head">
+        <div class="companion-hero-avatar" aria-hidden="true">${icon(pet, 40)}</div>
+        <div class="min-w-0">
+          <span class="companion-hero-kicker">日常口袋陪伴</span>
+          <h2 class="font-hand text-2xl companion-hero-name">${h(pet.name)}</h2>
+          <p class="companion-hero-species">${h(pet.species || "毛孩子")}</p>
+        </div>
+      </div>
+      <p class="companion-hero-tagline">今天的相伴，也值得慢慢收藏</p>
+      <p class="companion-hero-honest">把日常的小片段收进手账，也把每次照护留成共同的回忆。${total > 1 ? `已建立 ${total} 份宠物档案。` : ""}</p>
+      <div class="companion-hero-actions">
+        <a class="companion-hero-cta" href="${pocketHref()}">进入口袋陪伴</a>
+        <a class="companion-hero-secondary" href="${pocketHref("/scrapbook")}">翻翻收藏手账</a>
+      </div>
+    </section>`;
+  }
+
   renderHomePage = function () {
     if (owner.loading) return loadingCard();
     const order = activeOrder();
     const pet = order?.pet || activePet();
     const current = order ? `<section onclick="navigateTo('progress')" class="scrap-card p-4 pt-5 mt-2 cursor-pointer transform -rotate-[0.6deg]"><div class="washi-tape-blue -top-2.5 left-1/2 -translate-x-1/2 -rotate-1"></div><div class="flex items-center justify-between mb-3"><span class="text-base font-bold px-2.5 py-1 rounded-full bg-[#8FB8D8]/25">${h(orderStatus[order.status] || order.status)}</span><span class="text-base text-[#9A8578]">查看订单 →</span></div><div class="flex items-center gap-3"><span class="text-3xl">${icon(pet)}</span><div><h2 class="font-hand text-lg">${h(petName(order))}的照护</h2><p class="text-base text-[#5A4638]">订单 ${h(order.id)}</p><p class="text-base text-[#9A8578]">${date(order.createdAt)}</p></div></div><hr class="stitch-divider"><p class="text-base text-[#5A4638]">${order.providerId ? "已选择服务方" : "尚未选择服务方"} · ${money(order.priceCents)}</p></section>` : emptyCard("还没有服务订单。先和小栖说说照护需求。", "发个需求", "publish");
-    return `<div class="space-y-4 pt-1"><header class="flex items-center justify-between px-1"><div><div class="flex items-center gap-1.5"><span class="font-hand text-2xl text-[#3B2B21]">山海同栖</span><span class="text-sm px-2 py-0.5 rounded-full bg-[#FDEBDA]">可信照护手账</span></div><p class="text-base text-[#9A8578] mt-0.5">今天也要安心出门呀</p></div><div class="postmark-stamp w-14 h-14 text-sm">${h(new Date().toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }))}</div></header>${errorCard()}${current}<section class="grid grid-cols-2 gap-3 pt-1"><div data-home-archive-card onclick="navigateTo('archive')" class="scrap-card-apricot p-3.5 cursor-pointer transform -rotate-[1.2deg] relative"><div class="washi-tape-apricot -top-2 right-3 rotate-3"></div><span data-home-archive-badge class="hidden absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFE9D2] text-[#B9531A]"></span><span class="text-2xl">${window.petWorldIcon("owner", "owner-archive-fish", 28)}</span><h3 class="font-hand text-lg">毛孩子档案</h3><p data-home-archive-sub class="text-[15px] text-[#5A4638]">${owner.pets.length ? `${owner.pets.length} 份已保存档案` : "还没有档案"}</p></div><div onclick="navigateTo('publish')" class="scrap-card p-3.5 cursor-pointer transform rotate-[1.1deg]"><div class="washi-tape-blue -top-2 left-3 -rotate-3"></div><span class="text-2xl">${window.petWorldIcon("owner", "owner-service-envelope", 28)}</span><h3 class="font-hand text-lg">发个需求</h3><p class="text-[15px] text-[#5A4638]">跟小栖说一声，整理照护方案</p></div></section>${order?.contractReview?.current ? `<section onclick="navigateTo('agreement')" class="scrap-card px-3.5 py-2.5 flex items-center justify-between cursor-pointer"><span class="text-base">照护方案 v${h(order.contractReview.current.version)} · ${order.contractReview.providerConfirmed ? "双方已确认" : order.contractReview.ownerConfirmed ? "等待服务方确认" : "待你确认"}</span><span>→</span></section>` : ""}<footer class="pt-2 pb-4 text-center"><p class="font-note text-lg text-[#9A8578]">“ 每一次照顾，都贴在本子上。 ”</p></footer></div>`;
+    return `<div class="space-y-4 pt-1"><header class="flex items-center justify-between px-1"><div><div class="flex items-center gap-1.5"><span class="font-hand text-2xl text-[#3B2B21]">山海同栖</span><span class="text-sm px-2 py-0.5 rounded-full bg-[#FDEBDA]">可信照护手账</span></div><p class="text-base text-[#9A8578] mt-0.5">今天也要安心出门呀</p></div><div class="postmark-stamp w-14 h-14 text-sm">${h(new Date().toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }))}</div></header>${errorCard()}${companionHomeEntry()}<section class="pt-1"><h2 class="font-hand text-lg px-1 mb-2 text-[#3B2B21]">照护服务</h2>${current}</section><section class="grid grid-cols-2 gap-3 pt-1"><div data-home-archive-card onclick="navigateTo('archive')" class="scrap-card-apricot p-3.5 cursor-pointer transform -rotate-[1.2deg] relative"><div class="washi-tape-apricot -top-2 right-3 rotate-3"></div><span data-home-archive-badge class="hidden absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFE9D2] text-[#B9531A]"></span><span class="text-2xl">${window.petWorldIcon("owner", "owner-archive-fish", 28)}</span><h3 class="font-hand text-lg">毛孩子档案</h3><p data-home-archive-sub class="text-[15px] text-[#5A4638]">${owner.pets.length ? `${owner.pets.length} 份已保存档案` : "还没有档案"}</p></div><div onclick="navigateTo('publish')" class="scrap-card p-3.5 cursor-pointer transform rotate-[1.1deg]"><div class="washi-tape-blue -top-2 left-3 -rotate-3"></div><span class="text-2xl">${window.petWorldIcon("owner", "owner-service-envelope", 28)}</span><h3 class="font-hand text-lg">发个需求</h3><p class="text-[15px] text-[#5A4638]">跟小栖说一声，整理照护方案</p></div></section>${order?.contractReview?.current ? `<section onclick="navigateTo('agreement')" class="scrap-card px-3.5 py-2.5 flex items-center justify-between cursor-pointer"><span class="text-base">照护方案 v${h(order.contractReview.current.version)} · ${order.contractReview.providerConfirmed ? "双方已确认" : order.contractReview.ownerConfirmed ? "等待服务方确认" : "待你确认"}</span><span>→</span></section>` : ""}<footer class="pt-2 pb-4 text-center"><p class="font-note text-lg text-[#9A8578]">“ 每一次照顾，都贴在本子上。 ”</p></footer></div>`;
   };
 
   const LONGCAT_TAIL = `<svg class="longcat-tail" viewBox="0 0 28 38" fill="none" aria-hidden="true"><path d="M26 28 C14 30, 5 22, 7 10 C8 4, 14 4, 15 9" stroke="#8c6548" stroke-width="5.5" stroke-linecap="round"/><path d="M26 28 C14 30, 5 22, 7 10 C8 4, 14 4, 15 9" stroke="#fff4e0" stroke-width="2.6" stroke-linecap="round"/></svg>`;
@@ -1155,23 +1284,222 @@
   }
   function progressChildren(nodes) {
     return nodes?.length ? `<ol class="pw-progress-children">${nodes.map(node => `<li class="pw-progress-child" data-state="${h(node.state)}">
-      <details class="pw-progress-child-disclosure" ${progressDisclosureAttrs(node, node.id.startsWith("task:") && ["active", "attention"].includes(node.state))}>
-      <summary><div class="pw-progress-child-heading"><div class="pw-progress-title"><strong>${h(node.title)}</strong><span class="pw-progress-label">${h(progressStates[node.state] || "待确认")}</span></div>
-      <div class="pw-progress-meta"><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</div></div></summary>
-      <p>${h(node.summary)}</p>${node.nextAction ? `<p class="text-[#B9531A]">${h(node.nextAction)}</p>` : ""}
-      ${node.references?.length ? `<div class="pw-progress-links">${node.references.map(progressReference).join("")}</div>` : ""}
-      ${progressChildren(node.children)}</details></li>`).join("")}</ol>` : "";
+      <button type="button" class="pw-progress-child-btn" onclick="ownerOpenProgressNode('${h(node.id)}')">
+      <span class="pw-progress-child-heading"><span class="pw-progress-title"><strong>${h(node.title)}</strong><span class="pw-progress-label">${h(progressStates[node.state] || "待确认")}</span></span>
+      <span class="pw-progress-meta"><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</span></span>
+      <span class="pw-progress-text pw-progress-clamp">${h(node.summary)}</span>
+      ${node.nextAction ? `<span class="pw-progress-next">${h(node.nextAction)}</span>` : ""}
+      ${node.references?.length ? `<span class="pw-progress-links-inline">${node.references.map((ref) => `<span class="pw-progress-ref-chip">${h(ref.label)}</span>`).join("")}</span>` : ""}
+      </button></li>`).join("")}</ol>` : "";
   }
 
-  window.ownerProgressReference = (kind, id) => {
-    if (kind === "evidence") { openPhotoModal(`/api/evidences/${pathId(id)}/preview`, "本单原始材料", ""); return; }
+  /* ---------- 进度节点全量详情弹窗（自管生命周期：焦点捕获/恢复、Escape、遮罩关闭、body 锁） ---------- */
+  // 索引按订单隔离；订单切换时整表作废，避免跨订单残留旧节点。
+  const progressNodeIndex = { orderId: "", nodes: new Map() };
+  const progressModalState = { open: false, keyHandler: null, restore: null, orderId: "" };
+  function indexProgressNodes(nodes, map) {
+    for (const node of nodes || []) { map.set(node.id, node); indexProgressNodes(node.children, map); }
+    return map;
+  }
+  function progressTrackForOrder(order) {
+    if (!order) return null;
+    const track = owner.track;
+    if (!track || !Array.isArray(track.nodes)) return null;
+    // 只认属于当前订单的进度投影，跨订单的旧进度一律丢弃。
+    if (track.orderId && track.orderId !== order.id) return null;
+    return track;
+  }
+  function progressNodeFor(id) {
+    const order = activeOrder();
+    if (!order) return null;
+    const track = progressTrackForOrder(order);
+    if (!track) return null;
+    if (progressNodeIndex.orderId !== order.id) { progressNodeIndex.orderId = order.id; progressNodeIndex.nodes = indexProgressNodes(track.nodes, new Map()); }
+    return progressNodeIndex.nodes.get(id) || null;
+  }
+  /** 一个节点上可见的全部证据（含子节点），去重，按证据 id 排序稳定。 */
+  function progressEvidenceThumbs(node) {
+    const seen = new Set();
+    const uniq = [];
+    const visitNode = (n) => {
+      for (const ref of n.references || []) {
+        if (ref.kind !== "evidence" || !ref.id || seen.has(ref.id)) continue;
+        seen.add(ref.id); uniq.push({ id: ref.id, label: ref.label || "服务材料" });
+      }
+      for (const child of n.children || []) visitNode(child);
+    };
+    visitNode(node);
+    return uniq;
+  }
+  /** 核验记录是真实字段，绝不能当成证据 id 去打 /api/evidences/:id/preview。 */
+  function progressReferenceFacts(node) {
+    const verifications = [];
+    const visitNode = (n) => {
+      for (const ref of n.references || []) if (ref.kind === "verification" && ref.id) verifications.push(ref);
+      for (const child of n.children || []) visitNode(child);
+    };
+    visitNode(node);
+    return verifications;
+  }
+  /** 找节点的兄弟 task 引用（progress.ts 保证 issue/verification 节点带真实 task ref）。 */
+  function progressTaskRefOf(node) {
+    if (node?.phase === "task" && node.id?.startsWith("task:")) return { kind: "task", id: node.id.slice(5), label: node.title || "照护任务" };
+    for (const ref of node?.references || []) if (ref.kind === "task" && ref.id) return ref;
+    return null;
+  }
+  function progressDetailsModalHtml(node, order) {
+    if (!node) return "";
+    const stateLabel = progressStates[node.state] || "待确认";
+    const thumbs = progressEvidenceThumbs(node);
+    // 全量弹窗不设 3 张上限；任何一张都可点开大图。
+    const thumbHtml = thumbs.map((ev) => { const src = `/api/evidences/${pathId(ev.id)}/preview`; return `<button type="button" class="pw-node-ev-thumb" data-node-photo data-photo-src="${h(src)}" data-photo-title="${h(node.title)}" data-photo-time=""><img src="${h(src)}" alt="${h(node.title)} 材料" loading="lazy"></button>`; }).join("");
+    const childItems = (node.children || []).map((child) => `<li class="pw-node-child" data-state="${h(child.state)}"><button type="button" class="pw-node-child-btn" onclick="ownerOpenProgressNode('${h(child.id)}')"><span class="pw-progress-title"><strong>${h(child.title)}</strong><span class="pw-progress-label">${h(progressStates[child.state] || "待确认")}</span></span><span class="pw-progress-meta"><span>${h(child.actorLabel)}</span>${child.at ? `<time>${h(date(child.at))}</time>` : ""}</span><span class="pw-progress-text pw-progress-clamp">${h(child.summary)}</span></button></li>`).join("");
+    const refButtons = (node.references || []).map((ref) => { const kind = String(ref.kind || ""); const id = String(ref.id || "");
+      // verification 不是证据 id：带 task 锚定时回到对应任务，否则仅关闭弹窗并定位到任务面板。
+      if (kind === "verification") return `<button type="button" class="pw-node-ref-btn" onclick="ownerProgressReference('verification','${h(id)}','${h(progressTaskRefOf(node)?.id || "")}')">${h(ref.label || "核验记录")}</button>`;
+      return `<button type="button" class="pw-node-ref-btn" onclick="ownerProgressReference('${h(kind)}','${h(id)}')">${h(ref.label || "材料")}</button>`;
+    }).join("");
+    return `<div class="v3-modal-backdrop pw-node-backdrop" data-pw-node-modal onclick="if(event.target===this)ownerCloseProgressNode()">
+      <div class="v3-modal-card pw-node-modal" role="dialog" aria-modal="true" aria-labelledby="pw-node-title" data-pw-node-dialog tabindex="-1">
+        <div class="pw-node-head"><div class="min-w-0"><h3 id="pw-node-title" class="pw-node-title">${h(node.title)}</h3><p class="pw-node-sub"><span class="pw-node-state" data-state="${h(node.state)}">${h(stateLabel)}</span><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</p></div><button type="button" class="pw-node-close" aria-label="关闭" onclick="ownerCloseProgressNode()">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+        <div class="pw-node-body"><p class="pw-node-summary">${h(node.summary)}</p>${node.nextAction ? `<p class="pw-node-next">下一步：${h(node.nextAction)}</p>` : ""}
+        ${thumbs.length ? `<div class="pw-node-evs"><p class="pw-node-sec">现场材料 ${thumbs.length} 张</p><div class="pw-node-ev-grid">${thumbHtml}</div></div>` : ""}
+        ${childItems ? `<div class="pw-node-children"><p class="pw-node-sec">子任务记录</p><ol class="pw-node-child-list">${childItems}</ol></div>` : ""}
+        ${refButtons ? `<div class="pw-node-refs"><p class="pw-node-sec">关联材料</p><div class="pw-node-ref-row">${refButtons}</div></div>` : ""}</div>
+      </div></div>`;
+  }
+  function progressModalFocusables() {
+    const dialog = document.querySelector("[data-pw-node-dialog]");
+    if (!dialog) return [];
+    return Array.from(dialog.querySelectorAll('button:not([disabled]), [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'))
+      .filter((el) => el instanceof HTMLElement && el.offsetParent !== null);
+  }
+  function releaseProgressModal() {
+    if (!progressModalState.open) return;
+    progressModalState.open = false;
+    closeNodeProofOverlay();
+    if (progressModalState.keyHandler) { document.removeEventListener("keydown", progressModalState.keyHandler, true); progressModalState.keyHandler = null; }
+    if (typeof window.setV3Modal === "function") window.setV3Modal("");
+    document.getElementById("main-content")?.classList.remove("pw-body-lock");
+    const restore = progressModalState.restore;
+    progressModalState.restore = null; progressModalState.orderId = "";
+    owner.progressNodeOpen = null;
+    if (restore && restore.isConnected) requestAnimationFrame(() => restore.focus?.({ preventScroll: true }));
+  }
+  window.ownerOpenProgressNode = (id) => {
+    const node = progressNodeFor(id);
+    const order = activeOrder();
+    if (!node || !order) return;
+    closeNodeProofOverlay();
+    const wasOpen = progressModalState.open;
+    const restore = wasOpen ? progressModalState.restore : document.activeElement;
+    if (!wasOpen) { releaseProgressModal(); }
+    owner.progressNodeOpen = { id, orderId: order.id };
+    progressModalState.open = true;
+    progressModalState.orderId = order.id;
+    progressModalState.restore = restore instanceof HTMLElement ? restore : null;
+    if (typeof window.setV3Modal === "function") window.setV3Modal(progressDetailsModalHtml(node, order));
+    document.getElementById("main-content")?.classList.add("pw-body-lock");
+    // setV3Modal 把节点挂在 main-content 之外，main-content 上的照片 click 委托永远收不到事件；
+    // 因此在真实 dialog 上就地附加委托，命中 data-node-photo 时打开大图 overlay。
+    document.querySelector("[data-pw-node-dialog]")?.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const nodePhoto = target?.closest("[data-node-photo]");
+      if (!nodePhoto) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openNodeProofOverlay(nodePhoto.dataset.photoSrc || "", nodePhoto.dataset.photoTitle || "", nodePhoto.dataset.photoTime || "");
+    });
+    if (!progressModalState.keyHandler) {
+      progressModalState.keyHandler = (event) => {
+        if (!progressModalState.open) return;
+        if (event.key === "Escape") {
+          event.preventDefault(); event.stopPropagation();
+          // 大图 open 时先只关大图，避免把父节点弹窗一起关掉。
+          if (nodeProof.open) { closeNodeProofOverlay(); return; }
+          window.ownerCloseProgressNode(); return;
+        }
+        if (event.key !== "Tab") return;
+        const focusables = progressModalFocusables();
+        if (!focusables.length) return;
+        const first = focusables[0], last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey && (active === first || !document.querySelector("[data-pw-node-dialog]")?.contains(active))) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && (active === last || !document.querySelector("[data-pw-node-dialog]")?.contains(active))) { event.preventDefault(); first.focus(); }
+      };
+      document.addEventListener("keydown", progressModalState.keyHandler, true);
+    }
+    requestAnimationFrame(() => { document.querySelector("[data-pw-node-dialog]")?.scrollIntoView({ block: "center" }); document.querySelector(".pw-node-close")?.focus({ preventScroll: true }); });
+  };
+
+  window.ownerProgressReference = (kind, id, taskId) => {
+    // 证据：只对 evidence 打 preview；核验记录不是证据 id。
+    if (kind === "evidence") { if (id) openPhotoModal(`/api/evidences/${pathId(id)}/preview`, "本单原始材料", ""); return; }
+    // 核验：不请求证据接口，回到对应任务卡片并展开（taskId 优先，其次取当前节点上的 task 引用）。
+    if (kind === "verification") {
+      const node = owner.progressNodeOpen ? progressNodeFor(owner.progressNodeOpen.id) : null;
+      const target = taskId || progressTaskRefOf(node)?.id || "";
+      releaseProgressModal();
+      if (target) { owner.expandedTasks = { ...owner.expandedTasks, [target]: true }; }
+      owner.orderPanel = "details";
+      owner.detailTab = "tasks";
+      renderCurrentPage();
+      if (target) requestAnimationFrame(() => document.querySelector(`[data-testid="task-card-${target}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
+      return;
+    }
+    releaseProgressModal();
     if (kind === "report") { navigateTo("report"); return; }
     if (kind === "contract") { navigateTo("agreement"); return; }
     if (kind === "complaint") { window.ownerOpenAftersales?.(id); return; }
     if (kind === "payment") { ownerOrderPanel("details", "cost"); return; }
+    if (kind === "task") { owner.expandedTasks = { ...owner.expandedTasks, [id]: true }; ownerOrderPanel("details", "tasks"); return; }
     ownerOrderPanel("details", "tasks");
-    if (kind === "task") { owner.expandedTasks = { ...owner.expandedTasks, [id]: true }; renderCurrentPage(); }
   };
+  window.ownerCloseProgressNode = (silentRestore) => {
+    const order = activeOrder();
+    releaseProgressModal();
+    if (!silentRestore && order) renderCurrentPage();
+  };
+  const nodeProof = { open: false, keyHandler: null, restore: null };
+  function closeNodeProofOverlay() {
+    if (!nodeProof.open) return;
+    nodeProof.open = false;
+    if (nodeProof.keyHandler) { document.removeEventListener("keydown", nodeProof.keyHandler, true); nodeProof.keyHandler = null; }
+    document.querySelector("[data-pw-node-proof]")?.remove();
+    const restore = nodeProof.restore; nodeProof.restore = null;
+    if (restore && restore.isConnected) requestAnimationFrame(() => restore.focus?.({ preventScroll: true }));
+  }
+  window.ownerCloseNodeProof = closeNodeProofOverlay;
+  function openNodeProofOverlay(src, title, time) {
+    if (!src) return;
+    closeNodeProofOverlay();
+    const dialog = document.querySelector("[data-pw-node-dialog]");
+    if (!dialog) return;
+    nodeProof.restore = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const layer = document.createElement("div");
+    layer.className = "pw-node-proof";
+    layer.setAttribute("data-pw-node-proof", "");
+    layer.setAttribute("role", "dialog");
+    layer.setAttribute("aria-modal", "true");
+    layer.setAttribute("aria-label", `${title || "材料"} 大图`);
+    layer.innerHTML = `<div class="pw-node-proof-bar"><span class="pw-node-proof-title">${h(title || "材料")}</span><button type="button" class="pw-node-close" aria-label="关闭大图" data-pw-proof-close><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="pw-node-proof-stage"><img alt="${h(title || "材料")}" src="${h(src)}"></div>${time ? `<p class="pw-node-proof-time">${h(time)}</p>` : ""}`;
+    layer.addEventListener("click", (event) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[data-pw-proof-close]")) { event.preventDefault(); closeNodeProofOverlay(); return; }
+      if (event.target === layer || target?.classList.contains("pw-node-proof-stage")) { event.preventDefault(); closeNodeProofOverlay(); }
+    });
+    nodeProof.keyHandler = (event) => {
+      if (!nodeProof.open) return;
+      // 父 dialog handler 已按 nodeProof.open 优先关闭大图；此处仅在 keyHandler 顺序变化时兜底，
+      // 保证 Escape 不会同时触发父弹窗关闭（stopPropagation 在捕获阶段即截断）。
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); closeNodeProofOverlay(); }
+    };
+    document.addEventListener("keydown", nodeProof.keyHandler, true);
+    dialog.append(layer);
+    nodeProof.open = true;
+    requestAnimationFrame(() => layer.querySelector("[data-pw-proof-close]")?.focus({ preventScroll: true }));
+  }
   function ownerOrderPicker(order) {
     return `<label class="block"><span class="sr-only">切换查看的订单</span><select class="pw-order-picker" aria-label="切换订单" onchange="ownerSelectOrder(this.value)">${owner.orders.map(item => `<option value="${h(item.id)}" ${item.id === order.id ? "selected" : ""}>${h(petName(item))} · ${h(orderStatus[item.status] || item.status)} · ${h(date(item.createdAt))}</option>`).join("")}</select></label>`;
   }
@@ -1209,9 +1537,17 @@
     const order = activeOrder();
     if (!order) return `<div class="pw-progress"><h1 class="font-hand text-xl">任务进度</h1>${errorCard()}${emptyCard("还没有服务订单。", "发个需求", "publish")}</div>`;
     const detail = (owner.orderPanel || new URL(location.href).searchParams.get("panel")) === "details";
-    const track = owner.track?.orderId === order.id ? owner.track : null;
-    const timeline = track ? `<ol class="pw-progress-list">${track.nodes.map(node => `<li class="pw-progress-node" data-state="${h(node.state)}"><i class="pw-progress-dot" aria-hidden="true"></i><details class="pw-progress-card" ${progressDisclosureAttrs(node, ["active", "attention"].includes(node.state))}><summary><div class="pw-progress-title"><strong>${h(node.title)}</strong><span class="pw-progress-label">${h(progressStates[node.state] || "待确认")}</span></div><div class="pw-progress-meta"><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</div><p class="pw-progress-text">${h(node.summary)}</p></summary>${node.nextAction ? `<p class="pw-progress-action">${h(node.nextAction)}</p>` : ""}${node.references?.length ? `<div class="pw-progress-links">${node.references.map(progressReference).join("")}</div>` : ""}${progressChildren(node.children)}</details></li>`).join("")}</ol>` : `<div class="pw-inline-error">进度暂时未加载，请重试。<button onclick="ownerReload()">重新加载</button></div>`;
-    return `<div class="pw-progress" data-testid="owner-order-progress" data-progress-scope="${h(progressScope())}"><header class="pw-progress-head"><button type="button" onclick="ownerBackToOrders()">‹ 我的订单</button><strong class="font-hand">${detail ? "本单详情" : "任务进度"}</strong><button onclick="ownerOrderPanel('${detail ? "progress" : "details"}')">${detail ? "任务进度" : "订单详情"} ›</button></header>${errorCard()}${ownerOrderPicker(order)}<section class="pw-progress-summary"><div class="pw-progress-eyebrow">${h(petName(order))} · ${h(SERVICE_NAMES[order.serviceType] || "宠物照护")}</div><h1 class="font-hand text-xl">${h(track?.currentLabel || orderStatus[order.status])}</h1><p class="text-[13px] text-[#9A8578]">订单 ${h(order.id.length > 12 ? order.id.slice(-8) : order.id)}</p>${track?.nextAction ? `<p class="pw-progress-action">${h(track.nextAction)}</p>` : ""}</section>${detail ? renderOrderDetail(order) : timeline + ownerOrderActions(order) + renderUserOrderControls(order)}<button onclick="ownerReload()" class="pw-order-picker">刷新本单记录</button></div>`;
+    const track = progressTrackForOrder(order);
+    const thumbFor = (node) => { const evs = progressEvidenceThumbs(node); const first = evs[0]; return first ? `<img class="pw-timeline-thumb" src="/api/evidences/${pathId(first.id)}/preview" alt="${h(node.title)} 材料" loading="lazy" onerror="this.remove()">` : ""; };
+    const timeline = track ? `<ol class="pw-progress-list">${track.nodes.map(node => `<li class="pw-progress-node" data-state="${h(node.state)}"><i class="pw-progress-dot" aria-hidden="true"></i><button type="button" class="pw-progress-card pw-timeline-card" data-testid="progress-node" data-node-id="${h(node.id)}" onclick="ownerOpenProgressNode('${h(node.id)}')"><span class="pw-timeline-row"><span class="pw-progress-title"><strong>${h(node.title)}</strong><span class="pw-progress-label">${h(progressStates[node.state] || "待确认")}</span></span>${thumbFor(node)}</span><span class="pw-progress-meta"><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</span><span class="pw-progress-text pw-progress-clamp">${h(node.summary)}</span>${node.nextAction ? `<span class="pw-progress-action">${h(node.nextAction)}</span>` : ""}<span class="pw-timeline-more">查看详情 ›</span></button></li>`).join("")}</ol>` : `<div class="pw-inline-error">进度暂时未加载，请重试。<button onclick="ownerReload()">重新加载</button></div>`;
+    // 只在弹窗仍属于本单且节点可解析时重绘；否则关闭残留弹窗，绝不跨订单复用旧节点数据。
+    if (progressModalState.open) {
+      const open = owner.progressNodeOpen;
+      const node = open && open.orderId === order.id ? progressNodeFor(open.id) : null;
+      if (node) { if (typeof window.setV3Modal === "function") window.setV3Modal(progressDetailsModalHtml(node, order)); }
+      else releaseProgressModal();
+    }
+    return `<div class="pw-progress" data-testid="owner-order-progress", data-progress-scope="${h(progressScope())}"><header class="pw-progress-head"><button type="button" onclick="ownerBackToOrders()">‹ 我的订单</button><strong class="font-hand">${detail ? "本单详情" : "任务进度"}</strong><button onclick="ownerOrderPanel('${detail ? "progress" : "details"}')">${detail ? "任务进度" : "订单详情"} ›</button></header>${errorCard()}${ownerOrderPicker(order)}<section class="pw-progress-summary"><div class="pw-progress-eyebrow">${h(petName(order))} · ${h(SERVICE_NAMES[order.serviceType] || "宠物照护")}</div><h1 class="font-hand text-xl">${h(track?.currentLabel || orderStatus[order.status])}</h1><p class="text-[13px] text-[#9A8578]">订单 ${h(order.id.length > 12 ? order.id.slice(-8) : order.id)}</p>${track?.nextAction ? `<p class="pw-progress-action">${h(track.nextAction)}</p>` : ""}</section>${detail ? renderOrderDetail(order) : timeline + ownerOrderActions(order) + renderUserOrderControls(order)}<button onclick="ownerReload()" class="pw-order-picker">刷新本单记录</button></div>`;
   };
   window.ownerPay = () => {
     const order = activeOrder();
@@ -1444,6 +1780,53 @@
     </div>`;
   };
   window.ownerToggleBalanceTip = () => { owner.showBalanceTip = !owner.showBalanceTip; renderCurrentPage(); };
+  const SERVICE_TYPE_LABEL = (order) => SERVICE_NAMES[order.serviceType] || order.serviceType || "宠物照护";
+  const ORDER_PROVIDER_LABEL = (order) => {
+    const p = order.provider;
+    if (!p) return order.providerId ? "服务方已接单" : "待确定服务方";
+    return p.businessName || p.displayName || "服务方";
+  };
+  const ORDER_TIME_LABEL = (order) => {
+    const visit = Array.isArray(order.visitsV13) ? order.visitsV13[0] : null;
+    const planned = visit?.plannedStart || order.preferredStart;
+    if (planned) return { label: "预约", text: date(planned) };
+    return { label: "创建", text: date(order.createdAt) };
+  };
+  const ORDER_PROGRESS_LABEL = (order) => {
+    const tasks = extractOrderTasks(order);
+    if (!tasks.length) return "待确认";
+    const total = tasks.length;
+    const done = tasks.filter((t) => t.fulfillmentState === "HUMAN_CONFIRMED" || t.fulfillmentState === "EVIDENCE_SUPPORTED" || t.status === "SUBMITTED").length;
+    if (!total) return "待确认";
+    return `任务进度 ${done}/${total}`;
+  };
+  function ownerOrderCardHtml(o) {
+    const canCancel = ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(o.status);
+    const pet = o.pet || owner.pets.find((p) => p.id === (o.petId || o.pet?.id)) || activePet();
+    const time = ORDER_TIME_LABEL(o);
+    const cta = ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(o.status) ? "查看方案" : ["SUBMITTED", "ACCEPTANCE_PENDING"].includes(o.status) ? "去验收" : o.status === "COMPLETED" ? "去结算" : o.status === "ARCHIVED" ? "查看存档" : "查看任务线";
+    const openDetail = `ownerOpenOrder('${h(o.id)}','details')`;
+    const openProgress = `ownerOpenOrder('${h(o.id)}','progress')`;
+    const tail = o.id ? o.id.slice(-8) : "";
+    const moneyText = money(o.priceCents);
+    return `<article class="pw-order-card" role="button" tabindex="0" data-testid="order-list-card" data-order-card="${h(o.id)}" aria-label="${h(petName(o))} ${h(SERVICE_TYPE_LABEL(o))} ${h(orderStatus[o.status] || o.status)}" onclick="${openDetail}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();${openDetail}}">
+      <div class="pw-oc-row pw-oc-top">
+        <span class="pw-oc-pet">${icon(pet, 22)}<strong>${h(petName(o))}</strong></span>
+        <span class="pw-oc-status v4-status-badge status-${h(o.status)}">${h(orderStatus[o.status] || o.status)}</span>
+      </div>
+      <div class="pw-oc-row pw-oc-service"><span class="pw-oc-type">${h(SERVICE_TYPE_LABEL(o))}</span><span class="pw-oc-provider">${h(ORDER_PROVIDER_LABEL(o))}</span></div>
+      <div class="pw-oc-row pw-oc-time"><span class="pw-oc-time-label">${h(time.label)}</span><span class="pw-oc-time-value">${h(time.text)}</span></div>
+      <div class="pw-oc-row pw-oc-progress"><span class="pw-oc-progress-text">${h(ORDER_PROGRESS_LABEL(o))}</span><span class="pw-oc-money">${h(moneyText)}</span></div>
+      <div class="pw-oc-row pw-oc-foot">
+        <span class="pw-oc-orderId">订单 ${h(tail)}</span>
+        <span class="pw-oc-actions">
+          ${canCancel ? `<button type="button" class="pw-oc-btn-ghost" onclick="event.stopPropagation();ownerCancelOrder('${h(o.id)}')">取消订单</button>` : ""}
+          ${["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(o.status) ? "" : `<button type="button" class="pw-oc-btn-ghost" onclick="event.stopPropagation();${openProgress}">任务进度</button>`}
+          <button type="button" class="pw-oc-btn-primary" onclick="event.stopPropagation();${openDetail}">${h(cta)}</button>
+        </span>
+      </div>
+    </article>`;
+  }
   window.ownerSetOrderFilter = (tab) => {
     const hidden = tab === "HIDDEN";
     owner.orderFilter = tab;
@@ -1475,41 +1858,19 @@
       if (filter === "CANCELLED") return o.status === "CANCELLED";
       return true;
     });
-    const pills = tabs.map((t) => `<button type="button" onclick="ownerSetOrderFilter('${t.id}')" class="v4-filter-pill${filter === t.id ? " active" : ""}">${t.label}</button>`).join("");
+    const pills = tabs.map((t) => `<button type="button" role="tab" aria-selected="${filter === t.id}" data-filter="${t.id}" onclick="ownerSetOrderFilter('${t.id}')" class="v4-filter-pill${filter === t.id ? " active" : ""}">${t.label}</button>`).join("");
     const cards = filtered.length
-      ? filtered.map((o) => {
-          const canCancel = ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"].includes(o.status);
-          const isPlan = ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(o.status);
-          const ctaLabel = isPlan ? "查看方案" : o.status === "COMPLETED" ? "去结算" : ["SUBMITTED", "ACCEPTANCE_PENDING"].includes(o.status) ? "去验收" : o.status === "ARCHIVED" ? "查看存档" : "查看任务线";
-          const ctaAction = `ownerOpenOrder('${h(o.id)}','details')`;
-          return `<article class="v4-order-card" data-testid="order-list-card" data-order-card="${h(o.id)}">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-2 min-w-0">
-                <span class="font-bold text-[15px] text-[#3B2B21] truncate">${h(petName(o))}</span>
-                <span class="v4-status-badge status-${h(o.status)}">${h(orderStatus[o.status] || o.status)}</span>
-              </div>
-              <span class="font-bold text-[14px] text-[#C94F35] shrink-0">${money(o.priceCents)}</span>
-            </div>
-            <div class="mt-1.5 text-[12px] text-[#8B7668] flex items-center justify-between">
-              <span>订单 ${h(o.id.slice(-8))}</span>
-              <span>${date(o.updatedAt || o.createdAt)}</span>
-            </div>
-            <div class="mt-3 pt-2.5 border-t border-dashed border-[#EFE3D5] flex items-center justify-end gap-2">
-              ${canCancel ? `<button type="button" onclick="ownerCancelOrder('${h(o.id)}')" class="v4-btn-ghost">取消订单</button>` : ""}
-              <button type="button" onclick="${ctaAction}" class="v4-btn-primary">查看订单详情</button><button type="button" onclick="ownerOpenOrder('${h(o.id)}','progress')" class="v4-btn-ghost">任务进度</button>
-            </div>
-          </article>`;
-        }).join("")
+      ? filtered.map((o) => ownerOrderCardHtml(o)).join("")
       : `<div class="v4-empty-box"><p class="text-[13.5px] text-[#8B7668] mb-3">当前分类下还没有照护订单</p><button type="button" onclick="ownerStartNewChat()" class="v4-btn-primary">＋ 去发新需求</button></div>`;
-    return `<div class="space-y-3 pt-1" data-testid="orders-page">
-      <div class="flex items-center justify-between px-1">
-        <button type="button" onclick="navigateTo('profile')" class="text-[13.5px] font-semibold text-[#7E6A5D]">‹ 返回我的</button>
-        <h1 class="font-hand text-lg text-[#3B2B21] m-0">我的照护订单</h1>
-        <button type="button" onclick="ownerStartNewChat()" class="text-[12.5px] font-bold text-[#C94F35]">＋ 发需求</button>
-      </div>
+    return `<div class="pw-orders-page space-y-3 pt-1" data-testid="orders-page">
+      <header class="pw-orders-head">
+        <button type="button" class="pw-orders-back" onclick="navigateTo('profile')" aria-label="返回我的"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg><span>我的</span></button>
+        <h1 class="pw-orders-title font-hand">照护订单</h1>
+        <button type="button" class="pw-orders-add" onclick="ownerStartNewChat()" aria-label="发需求" title="发需求"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+      </header>
       ${errorCard()}
-      <div class="flex gap-1.5 overflow-x-auto pb-1">${pills}</div>
-      <div class="space-y-2.5">${cards}</div>
+      <div class="pw-order-filters" role="tablist" aria-label="订单分类">${pills}</div>
+      <div class="pw-order-list">${cards}</div>
     </div>`;
   };
   window.ownerToggleMeOrders = () => { navigateTo("orders"); };
@@ -1544,6 +1905,8 @@
     updateCompanionUI(page === "progress" ? "flag" : page === "report" ? "medal" : "note", messages[page] || "我会继续整理。");
     renderCurrentPage();
   };
+  // Escape 由进度节点弹窗自身的捕获阶段 handler 处理（见 releaseProgressModal / ownerOpenProgressNode），
+  // 此处不再重复注册，避免与焦点捕获互相抢事件。
   window.addEventListener("DOMContentLoaded", () => {
     window.addEventListener("popstate", () => {
       const orderId = new URL(location.href).searchParams.get("orderId");
@@ -1552,11 +1915,67 @@
       void act(async () => { await loadOrder(orderId); });
     });
     document.getElementById("main-content")?.addEventListener("click", (event) => {
-      const preview = event.target instanceof Element ? event.target.closest("button[data-photo-preview]") : null;
-      if (preview) openPhotoModal(preview.dataset.photoSrc || "", preview.dataset.photoTitle || "", preview.dataset.photoTime || "");
+      const target = event.target instanceof Element ? event.target : null;
+      // 节点弹窗内的证据大图：不替换弹窗容器，改为在弹窗内叠加一层 proof 层，关闭后仍回到原节点上下文。
+      const nodePhoto = target?.closest("[data-node-photo]");
+      if (nodePhoto) { openNodeProofOverlay(nodePhoto.dataset.photoSrc || "", nodePhoto.dataset.photoTitle || "", nodePhoto.dataset.photoTime || ""); return; }
+      const preview = target?.closest("button[data-photo-preview]");
+      if (preview) { openPhotoModal(preview.dataset.photoSrc || "", preview.dataset.photoTitle || "", preview.dataset.photoTime || ""); return; }
+      // 订单分类 tab 的拖拽滑动：仅在 pointer 拖动距离>阈值时才当作滑动，否则仍走原生 click
+      const filters = target?.closest(".pw-order-filters"); if (filters) bindFilterDrag(filters);
     });
+    // 让订单分类 tab 支持鼠标/触摸拖动滑动（普通点击仍然选择 filter）
+    const filtersEl = document.querySelector(".pw-order-filters"); if (filtersEl) bindFilterDrag(filtersEl);
+    // 若是手机竖屏，给页面 body 注入工作区宽度（用于卡片响应式）
+    document.documentElement.style.setProperty("--pw-order-card-h", "220px");
     void reload();
   });
+  // 分类 tab 拖动滑动：手指/鼠标按住横向拖动；结束时若位移超过阈值则不触发对应的 filter 选择
+  let filterDragBound = new WeakSet();
+  const DRAG_THRESHOLD = 6;
+  function bindFilterDrag(el) {
+    if (!el || filterDragBound.has(el)) return;
+    filterDragBound.add(el);
+    let pressing = false, dragging = false, startX = 0, startY = 0, startLeft = 0, pointerId = null;
+    const onDown = (ev) => {
+      if (ev.pointerType === "mouse" && ev.button !== 0) return;
+      pressing = true; dragging = false; startX = ev.clientX; startY = ev.clientY; startLeft = el.scrollLeft;
+      pointerId = ev.pointerId;
+      // 关键：pointerdown 时绝不 setPointerCapture，否则普通点击会被重定向到父级、原生点击/横向平移被吞掉。
+    };
+    const onMove = (ev) => {
+      if (!pressing || pointerId !== ev.pointerId) return;
+      const dx = ev.clientX - startX;
+      const dy = ev.clientY - startY;
+      if (!dragging) {
+        if (Math.abs(dx) <= DRAG_THRESHOLD || Math.abs(dx) <= Math.abs(dy)) return; // 竖向为主：交给原生滚动
+        dragging = true;
+        el.classList.add("is-dragging");
+        // 只有确认是横向拖动之后才捕获指针，普通点击与触摸平移都不受影响。
+        try { el.setPointerCapture?.(ev.pointerId); } catch { /* 已释放则忽略 */ }
+      }
+      el.scrollLeft = startLeft - dx;
+      if (ev.cancelable) ev.preventDefault();
+    };
+    const finish = (ev) => {
+      if (!pressing) return;
+      const wasDragging = dragging;
+      pressing = false; dragging = false;
+      el.classList.remove("is-dragging");
+      if (pointerId !== null) { try { el.releasePointerCapture?.(pointerId); } catch { /* 已释放则忽略 */ } }
+      pointerId = null;
+      if (wasDragging) {
+        // 拖动结束时仅吞掉紧跟着的那一次 click，普通点击从未被拦截。
+        const stop = (ce) => { ce.stopPropagation(); ce.preventDefault(); el.removeEventListener("click", stop, true); };
+        el.addEventListener("click", stop, true);
+        setTimeout(() => el.removeEventListener("click", stop, true), 60);
+      }
+    };
+    el.addEventListener("pointerdown", onDown);
+    el.addEventListener("pointermove", onMove);
+    el.addEventListener("pointerup", finish);
+    el.addEventListener("pointercancel", finish);
+  }
   window.PetWorldOrderUI = { getOrder: activeOrder, getActions: () => owner.orderActions, api, post, act, reload: () => reload(true), escape: h };
   window.petWorldOwnerReady = true;
 })();

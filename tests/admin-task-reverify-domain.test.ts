@@ -180,10 +180,13 @@ describe("P1 canonical verifyTaskForAdmin & report acceptance boundaries (unmock
     await prisma.order.update({ where: { id: orderId }, data: { status: "SUBMITTED" } });
     await expect(acceptFulfillmentReport(reportWithBadPhoto.id, ownerId)).rejects.toMatchObject({ code: "CONFLICT" });
 
-    // Upload replacement photo in IN_PROGRESS, move to SUBMITTED, create draft before admin reverify, then run admin reverify.
+    // 补齐 fixture：签退已真实发生，签到/签退任务可由真实 visit 记录满足；重新上传清晰照片并把任务标记为已提交后再核验通过，
+    // 只有这样其余任务才真正完成，报告才可能被验收。
     await prisma.order.update({ where: { id: orderId }, data: { status: "IN_PROGRESS" } });
     const tok2 = await issueCaptureToken({ taskId, actorId: sitterId });
     await submitTaskEvidence({ taskId, actorId: sitterId, buffer: await png({ r: 160, g: 220, b: 190 }), mimeType: "image/png", evidenceRole: "SINGLE", captureToken: tok2.token, idempotencyKey: `${suffix}-good-photo`, deferVerification: true });
+    await prisma.taskV13.update({ where: { id: taskId }, data: { status: "SUBMITTED", submittedAt: new Date(), submission: { amountG: 40 } } });
+    await prisma.visitV13.update({ where: { id: visitId }, data: { checkoutAt: new Date(), checkoutState: "LOCATION_PLAUSIBLE" } });
     await prisma.order.update({ where: { id: orderId }, data: { status: "SUBMITTED" } });
     const preReverifyDraft = await draftFulfillmentReport(orderId, sitterId);
 

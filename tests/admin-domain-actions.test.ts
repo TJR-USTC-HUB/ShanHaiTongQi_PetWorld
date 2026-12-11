@@ -11,6 +11,7 @@ import {
   draftFulfillmentReport,
   getEvidenceForActor,
   supplementTaskEvidenceForAdmin,
+  verifyTask,
   withdrawEvidenceForAdmin,
 } from "@/server/orders/fulfillment";
 import { getProductOrder } from "@/server/orders/product-system";
@@ -249,13 +250,15 @@ describe("P2 admin domain write actions (real DB, real files, real audit)", () =
       summary: "尚未签退不应允许更正", reason: "测试状态约束", requestKey: key("rep-early"),
     })).rejects.toMatchObject({ code: "CONFLICT" });
 
-    // Upload replacement photo, move to SUBMITTED, draft v1.
+    // 补齐 fixture：签到已真实发生（checkInVisit 在 beforeAll），先把任务材料核验为通过，再把订单推进到待验收。
     const goodImg = await png({ r: 150, g: 220, b: 210 });
     const supp = await supplementTaskEvidenceForAdmin({
       orderId, taskId, adminId: superAdminId, buffer: goodImg, mimeType: "image/png",
       evidenceRole: "SINGLE", reason: "补传清晰照片供验收", requestKey: key("supp-for-rep"),
     });
     createdKeys.push(supp.evidence.originalObjectKey, supp.evidence.previewObjectKey);
+    await prisma.taskV13.update({ where: { id: taskId }, data: { status: "SUBMITTED", submittedAt: new Date(), submission: { amountG: 40 } } });
+    await verifyTask(taskId, sitterId);
 
     await prisma.order.update({ where: { id: orderId }, data: { status: "SUBMITTED" } });
     const v1 = await draftFulfillmentReport(orderId, sitterId);

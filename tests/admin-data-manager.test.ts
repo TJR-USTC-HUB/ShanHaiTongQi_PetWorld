@@ -191,6 +191,80 @@ describe("SUPER 控制台：真实数据库集成", () => {
     expect(count).toBe(1);
   });
 
+  it("最小有效载荷创建宠物：服务端补齐 profile/publicPrefs 且同载荷同幂等键同 id", async () => {
+    const slug = `${scope}-pet-min-${randomUUID()}`;
+    const requestKey = key();
+    trackJob(requestKey);
+    const payload = { name: `${scope}-最小宠物`, slug, species: "猫", ownerId };
+    const first = await createRecord(actor, "pets", {
+      data: payload,
+      reason: "最小载荷建宠物",
+      idempotencyKey: requestKey,
+    });
+    created.petIds.push(first.id);
+
+    const row = await prisma.pet.findUniqueOrThrow({
+      where: { id: first.id },
+      select: { profile: true, publicPrefs: true, ownerId: true, slug: true },
+    });
+    expect(row.profile).toEqual({});
+    expect(row.publicPrefs).toEqual({});
+    expect(row.ownerId).toBe(ownerId);
+    expect(row.slug).toBe(slug);
+
+    const replay = await createRecord(actor, "pets", {
+      data: payload,
+      reason: "最小载荷建宠物",
+      idempotencyKey: requestKey,
+    });
+    expect(replay.id).toBe(first.id);
+    expect(await prisma.pet.count({ where: { slug } })).toBe(1);
+
+    const auditIds = await findAuditIds("DATA_CREATE:pets", first.id);
+    expect(auditIds).toHaveLength(1);
+  });
+
+  it("最小载荷缺少 name/ownerId 返回400，同键不同载荷返回409", async () => {
+    const slug = `${scope}-pet-miss-${randomUUID()}`;
+
+    const k1 = key();
+    trackJob(k1);
+    await expect(
+      createRecord(actor, "pets", {
+        data: { slug, species: "猫", ownerId },
+        reason: "缺少名字",
+        idempotencyKey: k1,
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", httpStatus: 400 });
+
+    const k2 = key();
+    trackJob(k2);
+    await expect(
+      createRecord(actor, "pets", {
+        data: { name: `${scope}-无主`, slug: `${slug}-2`, species: "猫" },
+        reason: "缺少主人",
+        idempotencyKey: k2,
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION_ERROR", httpStatus: 400 });
+
+    const k3 = key();
+    trackJob(k3);
+    const ok = await createRecord(actor, "pets", {
+      data: { name: `${scope}-冲突宠物`, slug: `${slug}-3`, species: "猫", ownerId },
+      reason: "冲突基线",
+      idempotencyKey: k3,
+    });
+    created.petIds.push(ok.id);
+
+    await expect(
+      createRecord(actor, "pets", {
+        data: { name: `${scope}-冲突宠物改`, slug: `${slug}-3`, species: "猫", ownerId },
+        reason: "冲突基线",
+        idempotencyKey: k3,
+      }),
+    ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT", httpStatus: 409 });
+  });
+
   it("非法枚举值被拒绝", async () => {
     const requestKey = key();
     trackJob(requestKey);
@@ -508,6 +582,247 @@ describe("SUPER 控制台：真实数据库集成", () => {
     } finally {
       await prisma.serviceAddress.deleteMany({ where: { id: address.id } });
     }
+  });
+
+  it("未确认 DRAFT 订单可改 requestRaw，同幂等键在推进 CONFIRMED 后重放仍成功且不报错", async () => {
+    const order = await prisma.order.create({
+      data: {
+        source: "PLATFORM_MATCHED",
+        ownerId,
+        petId,
+        status: "DRAFT",
+        serviceType: "CAT_HOME_VISIT",
+        priceCents: 1000,
+        requestRaw: `${scope}-原始请求DRAFT`,
+      },
+    });
+    await trackState("orders", order.id);
+    const requestKey = key();
+    trackJob(requestKey);
+    const newRaw = `${scope}-编辑后的请求DRAFT`;
+
+    const first = await updateRecord(actor, "orders", order.id, {
+      data: { requestRaw: newRaw },
+      reason: "DRAFT 阶段修正原始请求",
+      idempotencyKey: requestKey,
+      expectedRevision: 0,
+    });
+    expect(first.revision).toBe(1);
+    const afterFirst = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { requestRaw: true, status: true },
+    });
+    expect(afterFirst.requestRaw).toBe(newRaw);
+    expect(afterFirst.status).toBe("DRAFT");
+
+    // 订单推进到 CONFIRMED：越过 DRAFT/NEEDS_INFO，进入确认阶段。
+    await prisma.order.update({
+      where: { id: order.id },
+      data: {
+        status: "CONFIRMED",
+        ownerConfirmedAt: new Date(),
+        providerConfirmedAt: new Date(),
+      },
+    });
+
+    // 同幂等键重放：命中先前的 job，直接返回历史 revision，不再重新校验订单锁。
+    const replay = await updateRecord(actor, "orders", order.id, {
+      data: { requestRaw: newRaw },
+      reason: "DRAFT 阶段修正原始请求",
+      idempotencyKey: requestKey,
+      expectedRevision: 0,
+    });
+    expect(replay.revision).toBe(first.revision);
+    const afterReplay = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { requestRaw: true, status: true },
+    });
+    expect(afterReplay.requestRaw).toBe(newRaw);
+    expect(afterReplay.status).toBe("CONFIRMED");
+
+    // 重放不产生第二条 job，也不写第二条审计。
+    expect(await prisma.dataMaintenanceJob.count({ where: { requestKey } })).toBe(1);
+    const auditIds = await findAuditIds("DATA_UPDATE:orders", order.id);
+    expect(auditIds).toHaveLength(1);
+
+    await prisma.order.deleteMany({ where: { id: order.id } });
+  });
+
+  it("CONFIRMED 订单直接改 requestRaw 被拒 409 且数据库值不变，getDetail canUpdate=false 且该字段只读", async () => {
+    const originalRaw = `${scope}-已确认原始请求`;
+    const order = await prisma.order.create({
+      data: {
+        source: "PLATFORM_MATCHED",
+        ownerId,
+        petId,
+        status: "CONFIRMED",
+        serviceType: "CAT_HOME_VISIT",
+        priceCents: 1000,
+        requestRaw: originalRaw,
+        ownerConfirmedAt: new Date(),
+        providerConfirmedAt: new Date(),
+      },
+    });
+    await trackState("orders", order.id);
+    const lockKey = key();
+    trackJob(lockKey);
+
+    await expect(
+      updateRecord(actor, "orders", order.id, {
+        data: { requestRaw: `${scope}-违规改写` },
+        reason: "尝试绕过锁定改写原始请求",
+        idempotencyKey: lockKey,
+        expectedRevision: 0,
+      }),
+    ).rejects.toMatchObject({ code: "ORDER_LOCKED", httpStatus: 409 });
+
+    const unchanged = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { requestRaw: true, status: true },
+    });
+    expect(unchanged.requestRaw).toBe(originalRaw);
+    expect(unchanged.status).toBe("CONFIRMED");
+
+    const stateRow = await prisma.managedRecordState.findUnique({
+      where: { resource_recordId: { resource: "orders", recordId: order.id } },
+      select: { revision: true },
+    });
+    expect(stateRow?.revision ?? 0).toBe(0);
+    expect(await prisma.dataMaintenanceJob.count({ where: { requestKey: lockKey } })).toBe(0);
+    expect(await findAuditIds("DATA_UPDATE:orders", order.id)).toHaveLength(0);
+
+    const detail = await getDetail("orders", order.id);
+    expect(detail.actions.canUpdate).toBe(false);
+    const requestRawField = detail.metadata.fields.find((f) => f.key === "requestRaw");
+    expect(requestRawField).toBeDefined();
+    expect(requestRawField?.readOnly).toBe(true);
+
+    await prisma.order.deleteMany({ where: { id: order.id } });
+  });
+
+  it("COMPLETED 订单直接改 requestRaw 被拒 409 且数据库值不变，getDetail canUpdate=false", async () => {
+    const originalRaw = `${scope}-已完成原始请求`;
+    const order = await prisma.order.create({
+      data: {
+        source: "PLATFORM_MATCHED",
+        ownerId,
+        petId,
+        status: "COMPLETED",
+        serviceType: "CAT_HOME_VISIT",
+        priceCents: 1000,
+        requestRaw: originalRaw,
+      },
+    });
+    await trackState("orders", order.id);
+    const lockKey = key();
+    trackJob(lockKey);
+
+    await expect(
+      updateRecord(actor, "orders", order.id, {
+        data: { requestRaw: `${scope}-已完成违规改写` },
+        reason: "尝试改写已完成订单原始请求",
+        idempotencyKey: lockKey,
+        expectedRevision: 0,
+      }),
+    ).rejects.toMatchObject({ code: "ORDER_LOCKED", httpStatus: 409 });
+
+    const unchanged = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { requestRaw: true, status: true },
+    });
+    expect(unchanged.requestRaw).toBe(originalRaw);
+    expect(unchanged.status).toBe("COMPLETED");
+
+    const detail = await getDetail("orders", order.id);
+    expect(detail.actions.canUpdate).toBe(false);
+    const requestRawField = detail.metadata.fields.find((f) => f.key === "requestRaw");
+    expect(requestRawField?.readOnly).toBe(true);
+
+    await prisma.order.deleteMany({ where: { id: order.id } });
+  });
+
+  it("订单 source/ownerId/petId 创建后不可变：更新被拒且真实值不变", async () => {
+    const order = await prisma.order.create({
+      data: {
+        source: "PLATFORM_MATCHED",
+        ownerId,
+        petId,
+        status: "DRAFT",
+        serviceType: "CAT_HOME_VISIT",
+        priceCents: 1000,
+        requestRaw: `${scope}-不可变字段原始`,
+      },
+    });
+    await trackState("orders", order.id);
+
+    const sourceKey = key();
+    trackJob(sourceKey);
+    await expect(
+      updateRecord(actor, "orders", order.id, {
+        data: { source: "MERCHANT_OWNED" },
+        reason: "尝试改写订单来源",
+        idempotencyKey: sourceKey,
+        expectedRevision: 0,
+      }),
+    ).rejects.toMatchObject({ code: "FIELD_CREATE_ONLY", httpStatus: 400 });
+
+    const ownerKey = key();
+    trackJob(ownerKey);
+    await expect(
+      updateRecord(actor, "orders", order.id, {
+        data: { ownerId: altOwnerId },
+        reason: "尝试转移订单主人",
+        idempotencyKey: ownerKey,
+        expectedRevision: 0,
+      }),
+    ).rejects.toMatchObject({ code: "FIELD_CREATE_ONLY", httpStatus: 400 });
+
+    const otherPet = await prisma.pet.create({
+      data: {
+        ownerId,
+        slug: `${scope}-pet-alt-${randomUUID()}`,
+        name: `${scope}-替代宠物`,
+        species: "犬",
+        profile: {},
+        publicPrefs: {},
+      },
+    });
+    created.petIds.push(otherPet.id);
+    const petKey = key();
+    trackJob(petKey);
+    await expect(
+      updateRecord(actor, "orders", order.id, {
+        data: { petId: otherPet.id },
+        reason: "尝试改写订单宠物",
+        idempotencyKey: petKey,
+        expectedRevision: 0,
+      }),
+    ).rejects.toMatchObject({ code: "FIELD_CREATE_ONLY", httpStatus: 400 });
+
+    const row = await prisma.order.findUniqueOrThrow({
+      where: { id: order.id },
+      select: { source: true, ownerId: true, petId: true },
+    });
+    expect(row.source).toBe("PLATFORM_MATCHED");
+    expect(row.ownerId).toBe(ownerId);
+    expect(row.petId).toBe(petId);
+
+    const stateRow = await prisma.managedRecordState.findUnique({
+      where: { resource_recordId: { resource: "orders", recordId: order.id } },
+      select: { revision: true },
+    });
+    expect(stateRow?.revision ?? 0).toBe(0);
+    expect(await findAuditIds("DATA_UPDATE:orders", order.id)).toHaveLength(0);
+    expect(await prisma.dataMaintenanceJob.count({ where: { requestKey: { in: [sourceKey, ownerKey, petKey] } } })).toBe(0);
+
+    const detail = await getDetail("orders", order.id);
+    for (const fk of ["source", "ownerId", "petId"]) {
+      const field = detail.metadata.fields.find((f) => f.key === fk);
+      expect(field).toBeDefined();
+      expect(field?.createOnly).toBe(true);
+    }
+
+    await prisma.order.deleteMany({ where: { id: order.id } });
   });
 
   it("篡改已执行删除回执签名必须被拒绝，且不得二次删除或伪造恢复", async () => {

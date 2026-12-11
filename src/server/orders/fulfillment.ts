@@ -481,12 +481,19 @@ async function runTaskVerification(taskId: string, actorId: string, db: Db, exis
     ? await chooseExceptionAction({ issueType: state === "HUMAN_REVIEW" ? "PET_SAFETY_CONCERN" : "MISSING_EVIDENCE", reason, taskId: task.id, usage: { orderId: task.orderId, userId: actorId } })
     : null;
   const verification = await db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${task.orderId} FOR UPDATE`;
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${task.id}`}))`;
     const current = await tx.taskV13.findUniqueOrThrow({ where: { id: task.id }, include: { evidences: { where: { withdrawnAt: null }, orderBy: { createdAt: "asc" }, select: { id: true } } } });
     if (JSON.stringify(current.evidences.map(item => item.id)) !== JSON.stringify(task.evidences.map(item => item.id)) || JSON.stringify(jsonRecord(current.submission)) !== JSON.stringify(submission) || current.fulfillmentState === "HUMAN_CONFIRMED" && task.fulfillmentState !== "HUMAN_CONFIRMED") throw new OrderError("CONFLICT", "材料或人工结论已更新，请重新核验");
     if (adminContext) {
-      await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${task.orderId} FOR UPDATE`;
       await assertAdminVerificationContext(tx, current, adminContext, actorId);
+    } else {
+      // 重新鉴权：模型核验耗时较长，期间宠托师可能被解绑/停用或订单状态已结束。
+      // 在同一事务锁后重查执行人、profile approved/isListed，并读取锁后的订单状态。
+      await providerVisit(current.visitId, actorId, tx);
+      const lockedOrder = await tx.order.findUniqueOrThrow({ where: { id: task.orderId }, select: { status: true } });
+      if (["COMPLETED", "ARCHIVED", "CANCELLED"].includes(lockedOrder.status)) throw new OrderError("CONFLICT", "订单已结束，不能再执行核验");
+      if (!["IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING"].includes(lockedOrder.status)) throw new OrderError("CONFLICT", "当前订单状态不能重新核验任务");
     }
     const prior = await tx.orderEventV13.findUnique({ where: { orderId_idempotencyKey: { orderId: task.orderId, idempotencyKey: key } } });
     const payload = jsonRecord(prior?.payload);
@@ -541,22 +548,70 @@ export async function verifyTaskForAdmin(input: { taskId: string; orderId: strin
  * 只有订单主人能做；任务要已提交；会把该任务的未解决工单标为已解决（记录“主人确认”），任务状态记为 HUMAN_CONFIRMED，
  * 并写入事件留痕。服务方之后补传新证据会重新核验，覆盖这次确认。
  */
+/** 报告失效事件：同一 reportId 全生命周期只允许一次（幂等键不含 cause），载荷带 reportId/version/cause/taskId，供读取侧判定草案有效性。 */
+function reportInvalidationPayload(report: { id: string; version: number }, cause: string, taskId?: string) {
+  return { reportId: report.id, version: report.version, cause, ...(taskId ? { taskId } : {}) };
+}
+async function invalidateDraftReports(tx: Prisma.TransactionClient, orderId: string, cause: string, taskId?: string, keepDraftId?: string) {
+  const drafts = await tx.reportV13.findMany({ where: { orderId, status: "DRAFT" }, select: { id: true, version: true } });
+  if (!drafts.length) return;
+  // A report can be invalidated at most once; never append a second REPORT_SUPERSEDED for an id that already has one.
+  const alreadySuperseded = await supersededDraftIds(tx, orderId);
+  for (const draft of drafts) {
+    // Never invalidate the draft we just created / are about to keep.
+    if (keepDraftId && draft.id === keepDraftId) continue;
+    if (alreadySuperseded.has(draft.id)) continue;
+    await appendOrderEvent({ orderId, eventType: "REPORT_SUPERSEDED", payload: reportInvalidationPayload(draft, cause, taskId), idempotencyKey: `report-superseded:${draft.id}` }, tx);
+  }
+}
+/** 已失效的草案版本集合（按 reportId 读取 REPORT_SUPERSEDED 事件）。 */
+async function supersededDraftIds(db: Db | Prisma.TransactionClient, orderId: string) {
+  const events = await db.orderEventV13.findMany({ where: { orderId, eventType: "REPORT_SUPERSEDED" }, select: { payload: true } });
+  const ids = new Set<string>();
+  for (const event of events) { const reportId = jsonRecord(event.payload).reportId; if (typeof reportId === "string") ids.add(reportId); }
+  return ids;
+}
+/** 草案是否仍然有效：未被 REPORT_SUPERSEDED 标记，且仍是该订单最高版本。 */
+function draftIsUsable(draft: { id: string; version: number }, superseded: Set<string>, latestVersion: number) {
+  return !superseded.has(draft.id) && draft.version === latestVersion;
+}
+
+/** 读取当前有效的草案：跳过已失效的旧草案，返回最新且未失效的 DRAFT。 */
+async function currentDraftReport(orderId: string, db: Db | Prisma.TransactionClient) {
+  const superseded = await supersededDraftIds(db, orderId);
+  const latest = await db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" }, select: { version: true } });
+  const latestVersion = latest?.version ?? 0;
+  const draft = await db.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
+  return draft && draftIsUsable(draft, superseded, latestVersion) ? draft : null;
+}
+
 export async function ownerConfirmTask(input: { taskId: string; ownerId: string; note?: string }, db: Db = defaultPrisma) {
-  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, include: { order: { select: { ownerId: true, status: true } }, evidences: { where: { withdrawnAt: null }, select: { id: true } } } });
+  const task = await db.taskV13.findUnique({ where: { id: input.taskId }, select: { id: true, orderId: true } });
   if (!task) throw new OrderError("NOT_FOUND", "任务不存在");
-  if (task.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以确认任务");
   const note = input.note?.trim().slice(0, 200) || undefined;
-  if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
-  if (task.fulfillmentState === "HUMAN_CONFIRMED") return task;
-  // 以主人为准：AI 核验只是参考，主人看过材料后可以对任何一项选择“通过”（不管 AI 通过与否）；没有任何提交或照片的任务没有可看的东西
-  if (task.status !== "SUBMITTED" && !task.evidences.length) throw new OrderError("CONFLICT", "宠托师还没有提交这项任务，暂时不能通过");
   return db.$transaction(async (tx) => {
-    // 主人在宠托师点“提交”之前就看过照片并通过：这项任务视为已完成，宠托师不必再提交
-    const updated = await tx.taskV13.update({ where: { id: task.id }, data: { fulfillmentState: "HUMAN_CONFIRMED", ...(task.status !== "SUBMITTED" ? { status: "SUBMITTED", submittedAt: task.submittedAt ?? new Date() } : {}) } });
-    await tx.issueV13.updateMany({ where: { taskId: task.id, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), ...(note ? { note } : {}) } } });
-    // 旧的报告草案引用了未通过的核验，作废后会按最新状态重新生成
-    await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
-    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, ...(note ? { note } : {}) }, idempotencyKey: `owner-confirm:${task.id}:${task.fulfillmentState}:${task.updatedAt.getTime()}` }, tx);
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${task.orderId} FOR UPDATE`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${task.id}`}))`;
+    // Re-read after the locks: ownership, status, evidence and prior state must
+    // reflect the latest committed row, never the pre-lock snapshot.
+    const current = await tx.taskV13.findUniqueOrThrow({ where: { id: task.id }, include: { order: { select: { ownerId: true, status: true } }, evidences: { where: { withdrawnAt: null }, select: { id: true } } } });
+    if (current.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以确认任务");
+    if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(current.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务确认");
+    // 以主人为准：AI 核验只是参考，主人看过材料后可以对任何一项选择“通过”（不管 AI 通过与否）；没有任何提交或照片的任务没有可看的东西
+    if (current.status !== "SUBMITTED" && !current.evidences.length && current.fulfillmentState !== "HUMAN_CONFIRMED") throw new OrderError("CONFLICT", "宠托师还没有提交这项任务，暂时不能通过");
+    // 幂等：主人已确认过，且没有新的未结、需要本次确认处理的工单（没有新材料新问题），重复点击不应产生副作用或重复留痕。
+    const resolved = await tx.issueV13.findMany({ where: { taskId: current.id, status: { not: "RESOLVED" } }, select: { id: true, type: true } });
+    const resolvableTypes = new Set(["MISSING_EVIDENCE", "PET_SAFETY_CONCERN", "EVIDENCE_CAPTURE_UNAVAILABLE", "OWNER_REJECTED"]);
+    const resolvableIds = resolved.filter((issue) => resolvableTypes.has(issue.type)).map((issue) => issue.id);
+    if (current.fulfillmentState === "HUMAN_CONFIRMED" && resolvableIds.length === 0) return current;
+    // 主人在宠托师点“提交”之前就看过照片并通过：这项任务视为已完成，宠托师不必再提交（HUMAN_CONFIRMED 已是确认动作，有证据即可合法不经 sitter submit）
+    const updated = await tx.taskV13.update({ where: { id: current.id }, data: { fulfillmentState: "HUMAN_CONFIRMED", ...(current.status !== "SUBMITTED" ? { status: "SUBMITTED", submittedAt: current.submittedAt ?? new Date() } : {}) } });
+    if (resolvableIds.length) {
+      await tx.issueV13.updateMany({ where: { id: { in: resolvableIds }, status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { ownerOverride: true, by: input.ownerId, at: new Date().toISOString(), ...(note ? { note } : {}) } } });
+    }
+    // 旧的报告草案引用了未通过的核验：保留草案与快照，追加失效事件，按最新状态重新生成
+    await invalidateDraftReports(tx, current.orderId, "OWNER_CONFIRMED_TASK", current.id);
+    await appendOrderEvent({ orderId: current.orderId, actorId: input.ownerId, eventType: "OWNER_CONFIRMED_TASK", payload: { taskId: current.id, previousState: current.fulfillmentState, ...(note ? { note } : {}) }, idempotencyKey: `owner-confirm:${current.id}:${current.fulfillmentState}:${current.updatedAt.getTime()}` }, tx);
     return updated;
   });
 }
@@ -574,14 +629,22 @@ export async function ownerRejectTask(input: { taskId: string; ownerId: string; 
   if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(task.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务评判");
   if (task.status !== "SUBMITTED" && !task.evidences.length) throw new OrderError("CONFLICT", "宠托师还没有提交这项任务，暂时不能评判");
   const note = input.note?.trim().slice(0, 200) || undefined;
-  const inProgress = task.order.status === "IN_PROGRESS";
-  const reason = `${input.by === "AI" ? "按主人的选择，AI 判定未通过" : "主人未通过"}${note ? `：${note}` : ""}${inProgress ? "。请重新拍摄或补充后再提交" : "。已转平台人工处理"}`;
   const result = await db.$transaction(async (tx) => {
-    const updated = await tx.taskV13.update({ where: { id: task.id }, data: inProgress ? { fulfillmentState: "INSUFFICIENT", status: "PENDING", submittedAt: null } : { fulfillmentState: "INSUFFICIENT" } });
-    await tx.issueV13.updateMany({ where: { taskId: task.id, type: "OWNER_REJECTED", status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { superseded: true } } });
-    await tx.issueV13.create({ data: { orderId: task.orderId, taskId: task.id, type: "OWNER_REJECTED", severity: "HIGH", reason, status: inProgress ? "WAITING_RESUBMISSION" : "HUMAN_REVIEW", assignedTo: inProgress ? "SITTER" : "ADMIN" } });
-    await tx.reportV13.deleteMany({ where: { orderId: task.orderId, status: "DRAFT" } });
-    await appendOrderEvent({ orderId: task.orderId, actorId: input.ownerId, eventType: "OWNER_REJECTED_TASK", payload: { taskId: task.id, previousState: task.fulfillmentState, orderStatus: task.order.status, by: input.by ?? "OWNER", ...(note ? { note } : {}) }, idempotencyKey: `owner-reject:${task.id}:${Date.now()}` }, tx);
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${task.orderId} FOR UPDATE`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${task.id}`}))`;
+    // Re-read after the locks: ownership, order status, task status and
+    // evidence presence drive the latest decision and issue reason.
+    const current = await tx.taskV13.findUniqueOrThrow({ where: { id: task.id }, include: { order: { select: { ownerId: true, status: true } }, evidences: { where: { withdrawnAt: null }, select: { id: true } } } });
+    if (current.order.ownerId !== input.ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以评判任务");
+    if (["CANCELLED", "COMPLETED", "ARCHIVED"].includes(current.order.status)) throw new OrderError("CONFLICT", "订单已结束，不能再改任务评判");
+    if (current.status !== "SUBMITTED" && !current.evidences.length) throw new OrderError("CONFLICT", "宠托师还没有提交这项任务，暂时不能评判");
+    const inProgress = current.order.status === "IN_PROGRESS";
+    const reason = `${input.by === "AI" ? "按主人的选择，AI 判定未通过" : "主人未通过"}${note ? `：${note}` : ""}${inProgress ? "。请重新拍摄或补充后再提交" : "。已转平台人工处理"}`;
+    const updated = await tx.taskV13.update({ where: { id: current.id }, data: inProgress ? { fulfillmentState: "INSUFFICIENT", status: "PENDING", submittedAt: null } : { fulfillmentState: "INSUFFICIENT" } });
+    await tx.issueV13.updateMany({ where: { taskId: current.id, type: "OWNER_REJECTED", status: { not: "RESOLVED" } }, data: { status: "RESOLVED", resolution: { superseded: true } } });
+    await tx.issueV13.create({ data: { orderId: current.orderId, taskId: current.id, type: "OWNER_REJECTED", severity: "HIGH", reason, status: inProgress ? "WAITING_RESUBMISSION" : "HUMAN_REVIEW", assignedTo: inProgress ? "SITTER" : "ADMIN" } });
+    await invalidateDraftReports(tx, current.orderId, "OWNER_REJECTED_TASK", current.id);
+    await appendOrderEvent({ orderId: current.orderId, actorId: input.ownerId, eventType: "OWNER_REJECTED_TASK", payload: { taskId: current.id, previousState: current.fulfillmentState, orderStatus: current.order.status, by: input.by ?? "OWNER", ...(note ? { note } : {}) }, idempotencyKey: `owner-reject:${current.id}:${Date.now()}` }, tx);
     return updated;
   });
   // 知识库闭环：主人写了不通过的理由，记成待处理信号（兽医可据此起草“照片核验判据”卡片）；失败不影响评判本身
@@ -645,11 +708,11 @@ export async function withdrawEvidence(input: { evidenceId: string; actorId: str
   if (!initial) throw new OrderError("NOT_FOUND", "照片不存在");
   await providerVisit(initial.visitId, input.actorId, db, { requireInProgress: true });
   return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${initial.orderId} FOR UPDATE`;
     // Serialize concurrent withdrawals per task to keep one logical withdrawal.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${initial.taskId}`}))`;
     const evidence = await tx.evidenceV13.findUnique({ where: { id: input.evidenceId }, include: { task: true } });
     if (!evidence) throw new OrderError("NOT_FOUND", "照片不存在");
-    await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${evidence.orderId} FOR UPDATE`;
     // Recheck provider legitimacy after the lock to avoid a late-checkout race.
     await providerVisit(evidence.visitId, input.actorId, tx, { requireInProgress: true });
     if (evidence.withdrawnAt) {
@@ -736,7 +799,7 @@ export async function draftFulfillmentReport(orderId: string, actorId: string, d
   const contractVersion = order.contracts[0]?.version ?? visit.tasks[0]?.contractVersion ?? 1;
   const items = visit.tasks.map((task) => { const verification = task.verifications[0]; const unresolved = task.issues.some((issue) => issue.status !== "RESOLVED"); const fulfillmentState = task.fulfillmentState === "HUMAN_CONFIRMED" ? "HUMAN_CONFIRMED" : unresolved && verification?.fulfillmentState === "EVIDENCE_SUPPORTED" ? "HUMAN_REVIEW" : verification?.fulfillmentState ?? task.fulfillmentState; return { taskId: task.id, evidenceIds: task.evidences.map((item) => item.id), verificationIds: verification ? [verification.id] : [], issueIds: task.issues.map((item) => item.id), fulfillmentState, ...(task.fulfillmentState === "HUMAN_CONFIRMED" ? { note: "AI 核验未完全通过，主人已确认这项服务（以主人判断为准）" } : unresolved ? { note: "存在未解决工单，需人工处理后再判断" } : verification?.reason ? { note: verification.reason } : {}) }; });
   const targetFacts = canonicalReportFacts(contractVersion, items);
-  const existing = await db.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
+  const existing = await currentDraftReport(orderId, db);
   if (existing) {
     const prior = reportSnapshotSchema.safeParse(existing.snapshot);
     if (prior.success && canonicalReportFacts(prior.data.contractVersion, prior.data.items) === targetFacts) return existing;
@@ -745,13 +808,16 @@ export async function draftFulfillmentReport(orderId: string, actorId: string, d
   const snapshot = await validateFulfillmentReportSnapshot(orderId, { orderId, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString(), summary: summary.summary, generationMode: summary.mode }, db);
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE`;
-    const latestDraft = await tx.reportV13.findFirst({ where: { orderId, status: "DRAFT" }, orderBy: { version: "desc" } });
+    const latestDraft = await currentDraftReport(orderId, tx);
     if (latestDraft) {
       const prior = reportSnapshotSchema.safeParse(latestDraft.snapshot);
       if (prior.success && canonicalReportFacts(prior.data.contractVersion, prior.data.items) === canonicalReportFacts(contractVersion, snapshot.items)) return latestDraft;
     }
     const latest = await tx.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" }, select: { version: true } });
-    return tx.reportV13.create({ data: { orderId, contractVersion, snapshot: snapshot as unknown as Prisma.InputJsonValue, status: "DRAFT", version: (latest?.version ?? 0) + 1 } });
+    // 新草案一律基于数据库全部历史最大版本递增；先失效旧的有效草案，不误伤 ACCEPTED 或本次即将创建的草案。
+    const nextVersion = (latest?.version ?? 0) + 1;
+    await invalidateDraftReports(tx, orderId, "REPORT_SUPERSEDED_BY_NEW_DRAFT");
+    return tx.reportV13.create({ data: { orderId, contractVersion, snapshot: snapshot as unknown as Prisma.InputJsonValue, status: "DRAFT", version: nextVersion } });
   });
 }
 
@@ -783,6 +849,11 @@ export async function acceptFulfillmentReport(reportId: string, ownerId: string,
     if (!report) throw new OrderError("NOT_FOUND", "报告不存在");
     if (report.order.ownerId !== ownerId) throw new OrderError("FORBIDDEN", "只有订单宠主可以验收");
     if (report.status === "ACCEPTED") return report;
+    if (report.status !== "DRAFT") throw new OrderError("CONFLICT", "当前报告状态不能验收");
+    // 已失效的草案不可验收：必须基于最新有效草案验收。
+    if (!draftIsUsable({ id: report.id, version: report.version }, await supersededDraftIds(tx, report.orderId), (await tx.reportV13.findFirst({ where: { orderId: report.orderId }, orderBy: { version: "desc" }, select: { version: true } }))?.version ?? 0)) {
+      throw new OrderError("CONFLICT", "该报告草案已失效，请刷新后验收最新版本");
+    }
     if (report.order.status === "CANCELLED") throw new OrderError("CONFLICT", "已取消订单不能验收或计费");
     if (!["SUBMITTED", "ACCEPTANCE_PENDING"].includes(report.order.status)) throw new OrderError("CONFLICT", "当前订单状态不能验收服务报告");
     const alreadyAccepted = await tx.reportV13.count({ where: { orderId: report.orderId, status: "ACCEPTED" } });
@@ -790,22 +861,78 @@ export async function acceptFulfillmentReport(reportId: string, ownerId: string,
     const latestReport = await tx.reportV13.findFirst({ where: { orderId: report.orderId }, orderBy: { version: "desc" }, select: { id: true, version: true } });
     if (latestReport && latestReport.version > report.version) throw new OrderError("CONFLICT", "报告已有更新版本，请刷新后验收最新版本");
     const snapshot = await validateFulfillmentReportSnapshot(report.orderId, report.snapshot, tx);
-    const taskIds = [...new Set(snapshot.items.map((item) => item.taskId))].sort();
+    // Lock the tasks referenced by the snapshot plus every live task of this order so the
+    // live-record gate below cannot race a concurrent reverify/owner action.
+    const liveTaskIds = (await tx.taskV13.findMany({ where: { orderId: report.orderId }, select: { id: true } })).map((t) => t.id);
+    const taskIds = [...new Set([...snapshot.items.map((item) => item.taskId), ...liveTaskIds])].sort();
     for (const tid of taskIds) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${tid}`}))`;
+    // Lock-first read of the order's real tasks and unresolved issues. The snapshot is
+    // only a submission artifact; acceptance must be judged on live records.
+    const liveTasks = await tx.taskV13.findMany({
+      where: { orderId: report.orderId },
+      orderBy: [{ sequenceNo: "asc" }, { id: "asc" }],
+      select: {
+        id: true, code: true, status: true, submittedAt: true, fulfillmentState: true,
+        visit: { select: { checkinAt: true, checkoutAt: true } },
+        evidences: { where: { withdrawnAt: null }, select: { id: true } },
+        verifications: { orderBy: { version: "desc" }, take: 1, select: { id: true, fulfillmentState: true } },
+        issues: { select: { id: true, type: true, status: true } },
+      },
+    });
+    const snapshotByTask = new Map(snapshot.items.map((item) => [item.taskId, item]));
+    for (const snapshotItem of snapshot.items) {
+      if (!liveTasks.some((task) => task.id === snapshotItem.taskId)) throw new OrderError("CONFLICT", "报告引用了不属于本订单的任务，请重新生成报告后再验收");
+    }
+    // Order-level unresolved issues (taskId is null) never surface through a task
+    // row, so read and gate them explicitly before any per-task short-circuit.
+    const orderIssues = await tx.issueV13.findMany({
+      where: { orderId: report.orderId, taskId: null, status: { not: "RESOLVED" } },
+      select: { id: true, type: true, status: true },
+    });
+    const orderBlockingTypes = new Set(["OWNER_REJECTED", "PET_SAFETY_CONCERN", "EVIDENCE_CAPTURE_UNAVAILABLE", "MISSING_EVIDENCE"]);
+    if (orderIssues.some((issue) => orderBlockingTypes.has(issue.type))) throw new OrderError("CONFLICT", "存在未解决的订单级工单，请先处理后再验收");
+    for (const task of liveTasks) {
+      const unresolved = task.issues.filter((issue) => issue.status !== "RESOLVED");
+      // Any unresolved OWNER_REJECTED blocks regardless of the task's fulfillmentState;
+      // a HUMAN_CONFIRMED task can still carry a later rejection that must be handled.
+      if (unresolved.some((issue) => issue.type === "OWNER_REJECTED")) throw new OrderError("CONFLICT", "存在主人未通过且未解决的工单，请先处理后再验收");
+      // Any unresolved safety / evidence issue blocks acceptance regardless of the
+      // exact non-RESOLVED status (HUMAN_REVIEW, OPEN, WAITING_RESUBMISSION, ...).
+      // It must be judged before the HUMAN_CONFIRMED short-circuit below.
+      const blockingTypes = new Set(["PET_SAFETY_CONCERN", "EVIDENCE_CAPTURE_UNAVAILABLE", "MISSING_EVIDENCE"]);
+      if (unresolved.some((issue) => blockingTypes.has(issue.type))) throw new OrderError("CONFLICT", "存在待人工复核的安全或证据工单，不能验收");
+      const latest = task.verifications[0];
+      const latestId = latest?.id ?? null;
+      const latestState = latest?.fulfillmentState ?? null;
+      const snapshotItem = snapshotByTask.get(task.id);
+      if (snapshotItem && latestId && !snapshotItem.verificationIds.includes(latestId)) {
+        throw new OrderError("CONFLICT", "任务核验记录已更新，请重新生成报告后再验收");
+      }
+      if (snapshotItem && snapshotItem.fulfillmentState === "HUMAN_CONFIRMED" && task.fulfillmentState !== "HUMAN_CONFIRMED") {
+        throw new OrderError("CONFLICT", "任务主人确认状态已变更，请重新生成报告后再验收");
+      }
+      if (task.code === "CHECKIN" || task.code === "CHECKOUT") {
+        // Check-in/out gates pass on real visit attendance, not on a verification row.
+        const visit = task.visit;
+        const attended = task.code === "CHECKIN" ? Boolean(visit.checkinAt) : Boolean(visit.checkinAt && visit.checkoutAt);
+        if (!attended) throw new OrderError("CONFLICT", task.code === "CHECKIN" ? "签到记录缺失，不能验收" : "签退记录缺失，不能验收");
+        continue;
+      }
+      if (task.fulfillmentState === "HUMAN_CONFIRMED") {
+        if (!task.submittedAt && task.evidences.length === 0) throw new OrderError("CONFLICT", "主人确认的任务缺少提交或证据记录，不能验收");
+        continue;
+      }
+      if (!task.submittedAt) throw new OrderError("CONFLICT", "仍有任务未提交，不能验收");
+      if (latestState !== "EVIDENCE_SUPPORTED") {
+        throw new OrderError("CONFLICT", latestState === null
+          ? "任务尚未核验，不能验收"
+          : "任务核验未通过（证据不足、与约定不一致或需人工复核），不能验收");
+      }
+    }
     const evidenceIds = snapshot.items.flatMap((item) => item.evidenceIds);
     if (evidenceIds.length) {
       const withdrawn = await tx.evidenceV13.count({ where: { id: { in: evidenceIds }, orderId: report.orderId, withdrawnAt: { not: null } } });
       if (withdrawn) throw new OrderError("CONFLICT", "报告引用了已撤回材料，请重新生成报告后验收");
-    }
-    if (taskIds.length) {
-      const currentTasks = await tx.taskV13.findMany({ where: { id: { in: taskIds }, orderId: report.orderId }, select: { id: true, verifications: { orderBy: { version: "desc" }, take: 1, select: { id: true } } } });
-      const latestVerificationByTask = new Map(currentTasks.map((t) => [t.id, t.verifications[0]?.id ?? null]));
-      for (const item of snapshot.items) {
-        const latestVerId = latestVerificationByTask.get(item.taskId) ?? null;
-        if (latestVerId && !item.verificationIds.includes(latestVerId)) {
-          throw new OrderError("CONFLICT", "任务核验记录已更新，请重新生成报告后再验收");
-        }
-      }
     }
     const next = await tx.reportV13.update({ where: { id: report.id }, data: { status: "ACCEPTED", acceptedBy: ownerId, acceptedAt: new Date() } });
     if (report.order.status === "SUBMITTED") await tx.order.update({ where: { id: report.orderId }, data: { status: "ACCEPTANCE_PENDING" } });
@@ -837,7 +964,11 @@ export async function getLatestFulfillmentReport(orderId: string, actorId: strin
   if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
   await ensureReportDraft(orderId, actorId, db);
   const accepted = await db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } });
-  return accepted ?? db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } });
+  if (accepted) return accepted;
+  const draft = await currentDraftReport(orderId, db);
+  if (draft) return draft;
+  // 没有任何有效草案（例如仅有已失效草案）时，返回最新版本但其状态仍为 DRAFT，读取侧可据 state 判断需重新生成。
+  return db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } });
 }
 
 /** Read the report and every record it references for an authorised order
@@ -847,8 +978,9 @@ export async function getFulfillmentReportDetails(orderId: string, actorId: stri
   const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
   if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
   await ensureReportDraft(orderId, actorId, db);
-  const [latestReport, acceptedReport, tasks, billing] = await Promise.all([
-    db.reportV13.findFirst({ where: { orderId }, orderBy: { version: "desc" } }),
+  const [acceptedReport, currentDraft, tasks, billing] = await Promise.all([
+    db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
+    currentDraftReport(orderId, db),
     db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
     db.taskV13.findMany({
       where: { orderId }, orderBy: { sequenceNo: "asc" },
@@ -863,8 +995,9 @@ export async function getFulfillmentReportDetails(orderId: string, actorId: stri
   ]);
   // A summary workflow may create a newer draft after the owner has already
   // accepted a report. Keep the accepted result visible as the authoritative
-  // read model so the page cannot ask for a second acceptance.
-  return { report: acceptedReport ?? latestReport, tasks, billing };
+  // read model so the page cannot ask for a second acceptance. Invalidated
+  // drafts are never surfaced as the current report.
+  return { report: acceptedReport ?? currentDraft, tasks, billing };
 }
 
 export async function getEvidenceForActor(evidenceId: string, actorId: string, db: Db = defaultPrisma) {
@@ -939,8 +1072,8 @@ export async function supplementTaskEvidenceForAdmin(input: {
 
   try {
     return await db.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${preTask.id}`}))`;
       await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${input.orderId} FOR UPDATE`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${preTask.id}`}))`;
       await assertSupportAdmin(tx, input.adminId);
       const task = await tx.taskV13.findFirst({ where: { id: input.taskId, orderId: input.orderId }, include: { order: { select: { status: true } } } });
       if (!task) throw new OrderError("NOT_FOUND", "该订单下不存在此任务");
@@ -1013,8 +1146,8 @@ export async function withdrawEvidenceForAdmin(input: {
   if (!initial) throw new OrderError("NOT_FOUND", "该订单下不存在此证据材料");
 
   return db.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${initial.taskId}`}))`;
     await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${initial.orderId} FOR UPDATE`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`task-evidence:${initial.taskId}`}))`;
     await assertSupportAdmin(tx, input.adminId);
     const evidence = await tx.evidenceV13.findFirst({
       where: { id: input.evidenceId, orderId: input.orderId },
@@ -1214,7 +1347,18 @@ export async function correctFulfillmentReportForAdmin(input: {
       { orderId: order.id, contractVersion, items, state: "DRAFT", generatedAt: new Date().toISOString(), summary, generationMode: "rule" },
       tx,
     );
+    // Same-key admin correction replays keep the original report id, even if that draft was
+    // later superseded; only an exact content match short-circuits before creating anything.
+    const currentDraft = await currentDraftReport(order.id, tx);
+    if (currentDraft && reportSnapshotSchema.safeParse(currentDraft.snapshot).success) {
+      const parsed = reportSnapshotSchema.parse(currentDraft.snapshot);
+      if (canonicalReportFacts(parsed.contractVersion, parsed.items) === canonicalReportFacts(contractVersion, snapshot.items) && canonicalJson({ summary }) === canonicalJson({ summary: parsed.summary })) {
+        return { report: currentDraft, replay: true };
+      }
+    }
     const nextVersion = latestVersion + 1;
+    // 每个创建草案出口（含后台更正）都统一旧稿失效；currentVersion 基于全部历史最大版本。
+    await invalidateDraftReports(tx, order.id, "ADMIN_REPORT_CORRECTED", visit.tasks[0]?.id);
     const report = await tx.reportV13.create({
       data: {
         orderId: order.id,

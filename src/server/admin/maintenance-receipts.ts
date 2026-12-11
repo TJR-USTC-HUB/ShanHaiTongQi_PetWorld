@@ -35,6 +35,8 @@ export type MaintenanceReceipt =
       jobId: string;
       createdAt: string;
       revision: null;
+      /** True when the delete job is still PURGING (cleanup in progress); a new purge attempt may be retried. */
+      purgePending?: boolean;
     }
   | {
       kind: "DEMO_RESET";
@@ -93,6 +95,7 @@ function resolveCatalogKey(resource: string | undefined): string | null {
 interface DeleteJobRow {
   id: string;
   kind: string;
+  status?: string;
   createdAt: Date;
   input: unknown;
   result: unknown;
@@ -111,6 +114,7 @@ function readDeleteReceipt(job: DeleteJobRow): MaintenanceReceipt | null {
     jobId: job.id,
     createdAt: job.createdAt.toISOString(),
     revision: null,
+    ...(job.status === "PURGING" ? { purgePending: true } : {}),
   };
 }
 
@@ -231,7 +235,7 @@ export async function listMaintenanceReceipts(
 
   const receipts: MaintenanceReceipt[] = [];
 
-  // Generic deletion receipts: only EXECUTED DELETE_PREVIEW:<catalogKey> jobs.
+  // Generic deletion receipts: EXECUTED and PURGING DELETE_PREVIEW:<catalogKey> jobs.
   if (!datasetId) {
     const deleteKindCond: Record<string, unknown> = {};
     if (catalogKey) {
@@ -242,12 +246,12 @@ export async function listMaintenanceReceipts(
     const deleteJobs = await prisma.dataMaintenanceJob.findMany({
       where: {
         ...deleteKindCond,
-        status: "EXECUTED",
+        status: { in: ["EXECUTED", "PURGING"] },
         createdByAdminId: adminId,
       },
       orderBy: { createdAt: "desc" },
       take: limit,
-      select: { id: true, kind: true, createdAt: true, input: true, result: true },
+      select: { id: true, kind: true, status: true, createdAt: true, input: true, result: true },
     });
     for (const job of deleteJobs) {
       const receipt = readDeleteReceipt(job);

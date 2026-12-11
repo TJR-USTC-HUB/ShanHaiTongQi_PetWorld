@@ -24,7 +24,7 @@
     const r = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options });
     if (r.status === 401) { location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`); throw Error('请重新登录'); }
     const body = await r.json().catch(() => null);
-    if (!r.ok) throw Error(body?.error?.message || '暂时没有完成，请稍后重试');
+    if (!r.ok) { const error = Error(body?.error?.message || '暂时没有完成，请稍后重试'); error.status = r.status; if (error.httpStatus === undefined) error.httpStatus = r.status; throw error; }
     return body?.data;
   }
   function write(path, body = {}, method = 'POST', petId = ui.petId) { return api(endpoint(path, petId), { method, headers: { 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }, body: JSON.stringify(body) }); }
@@ -38,6 +38,51 @@
       petModes.set(id, value.twin);
     })(); pending.set(id, job);
     try { await job; } finally { if (pending.get(id) === job) pending.delete(id); }
+  }
+  const petErrorStatus = (error) => error && typeof error === 'object' ? (error.httpStatus ?? error.status) : undefined;
+  const petGone = (error) => { const s = petErrorStatus(error); return s === 404 || s === 403; };
+  function dropPetEverywhere() {
+    const id = ui.petId;
+    cache.delete(id); petModes.delete(id); pending.delete(id);
+    try { audio.stop(); } catch {}
+    try { stage?.destroy(); } catch {}
+    try { recognition?.abort(); } catch {}
+    recognition = null;
+    if (poll) { clearTimeout(poll); poll = null; }
+    try { clearTimeout(longPress); } catch {}
+    stage = null; interactionSeq += 1;
+    recording = false; patInFlight = false; longPress = null;
+    ui.speech = ''; ui.mood = 'calm';
+    ui.draft = ''; ui.note = ''; ui.uploadId = ''; ui.orderId = ''; ui.previewId = ''; ui.voiceId = ''; ui.gsource = '';
+    ui.mood = 'calm'; ui.newCard = '';
+    // 此处的 petId 仍是被删除的 id：先清掉它的专注计时并移除对应 localStorage。
+    ui.focusEnd = 0; ui.focusPaused = 0;
+    try { localStorage.removeItem(focusKey()); } catch {/* Storage may be unavailable. */}
+    saveFocus();
+    ui.pets = (ui.pets || []).filter((p) => p.id !== id);
+    ui.petId = '';
+  }
+  function removedPanel() {
+    return `<div class="page"><div class="empty"><img src="${ART}avatar-desk-idle.jpg" alt="暖色书桌场景示意"><h1>此档案已移除</h1><p>这只宠物的档案已不可用，相关的口袋空间已停止展示。</p><br><a class="primary" href="/mobile/archive">返回档案</a></div></div>`;
+  }
+  async function refreshPet(quiet = false) {
+    const id = ui.petId;
+    if (!id) return;
+    if (ui.busy || recording) { if (!quiet) toast('正在处理，稍后自动刷新'); return; }
+    try {
+      const value = await api(endpoint('', id));
+      if (ui.petId !== id) return;
+      cache.set(id, value); if (value.twin) petModes.set(id, value.twin);
+      render(); if (ui.sheet) renderSheet();
+    } catch (e) {
+      // 只有 403/404 才说明档案已移除；其它网络错误保留现状，等下一次刷新。
+      if (!petGone(e)) { if (!quiet) toast(e?.message || '刷新暂时失败，请稍后重试'); return; }
+      dropPetEverywhere();
+      try { const pets = await api('/api/pets'); ui.pets = pets.pets || []; } catch {}
+      history.replaceState({}, '', BASE);
+      ui.screen = ''; ui.cardId = '';
+      render();
+    }
   }
   function readLocation() {
     const u = new URL(location.href), parts = u.pathname.slice(BASE.length).split('/').filter(Boolean);
@@ -85,10 +130,10 @@
         <header class="imm-topbar">
           <div class="imm-bar-group">
             <a href="${archive('records')}" class="imm-glass imm-glass-icon" aria-label="返回宠物档案">${icon('back')}</a>
-            <label class="imm-glass imm-pet-select-wrap">
+            ${ui.pets.length ? `<label class="imm-glass imm-pet-select-wrap">
               <select data-pet aria-label="选择口袋空间的宠物">${ui.pets.map((p) => `<option value="${h(p.id)}" ${p.id === ui.petId ? 'selected' : ''}>${h(p.name)}${petModes.get(p.id)?.keepsakeEnabledAt ? ' ✦' : ''}</option>`).join('')}</select>
               <span aria-hidden="true">▾</span>
-            </label>
+            </label>` : ''}
           </div>
           <div class="imm-bar-group">
             <a href="${archive('records')}" class="imm-glass">档案与记录</a>
@@ -168,7 +213,7 @@
     stage?.destroy();stage=null;
     const night=ui.screen==='keepsake'&&data()?.twin.keepsakeEnabledAt;
     shell.classList.toggle('night',Boolean(night)); document.body.toggleAttribute('data-night',Boolean(night));
-    if (!pet()) { root.innerHTML=`<div class="page"><div class="empty"><img src="${ART}avatar-desk-idle.jpg" alt="暖色书桌场景示意"><h1>先认识你家的毛孩子</h1><p>确认它的档案后，就能拥有自己的口袋空间。</p><br><a class="primary" href="/mobile/publish">和小栖聊聊，建立档案</a></div></div>`;return; }
+    if (!pet()) { root.innerHTML=removedPanel(); return; }
     if (!data()) {root.innerHTML='<div class="pocket-loading" role="status">正在读取这只宠物的真实记录…</div>';return;}
     root.innerHTML=ui.screen==='postcard'?postcardPage():ui.screen==='scrapbook'?scrapbookPage():night?keepsakePage():pocketPage();
     mountStage(); drawWaves(); updateTimer(); schedulePoll();
@@ -300,9 +345,19 @@
   const release=()=>{clearTimeout(longPress);if(recording)recognition?.stop();};document.addEventListener('pointerup',release);document.addEventListener('pointercancel',release);document.addEventListener('pointermove',()=>clearTimeout(longPress));
   document.addEventListener('keydown',(e)=>{const dialog=document.querySelector('[role=dialog]');if(!dialog)return;if(e.key==='Escape'){e.preventDefault();closeSheet();}if(e.key==='Tab'){const items=[...dialog.querySelectorAll('button:not(:disabled),a[href],input:not(:disabled),textarea:not(:disabled),select:not(:disabled)')];if(!items.length){e.preventDefault();dialog.focus();}else if(!items.includes(document.activeElement)){e.preventDefault();(e.shiftKey?items.at(-1):items[0]).focus();}else if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1).focus();}else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0].focus();}}});
   document.addEventListener('click',(e)=>{if(e.target.classList.contains('sheet-backdrop'))closeSheet();});
+  let petRefreshInFlight = false; let lastPetRefresh = 0;
+  const maybeFocusRefresh = async () => {
+    if (document.visibilityState !== 'visible') return;
+    if (petRefreshInFlight || ui.busy || ui.sheet) return;
+    const now = Date.now(); if (now - lastPetRefresh < 10000) return; lastPetRefresh = now;
+    petRefreshInFlight = true;
+    try { await refreshPet(true); } catch {} finally { petRefreshInFlight = false; }
+  };
+  window.addEventListener('focus', () => { void maybeFocusRefresh(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void maybeFocusRefresh(); });
   window.addEventListener('pocket-audio-error',()=>toast('声音暂时无法播放，请稍后在声音小盒重试'));window.addEventListener('pocket-stage-error',()=>toast('这份影像暂时无法加载，原始记录仍可回查'));
   window.addEventListener('popstate',async()=>{closeSheet();audio.stop();readLocation();try{await load();readFocus();render();}catch(e){toast(e.message);}});
   setInterval(()=>{if(ui.focusEnd&&Date.now()>=ui.focusEnd){ui.focusEnd=0;ui.focusPaused=0;saveFocus();audio.pause();ui.speech='这一段专注结束啦，起来喝口水、休息一下。';toast(ui.speech);void interact('focus_done');render();if(ui.sheet)renderSheet();}updateTimer();},1000);
   window.addEventListener('pagehide',()=>{audio.destroy();stage?.destroy();clearTimeout(poll);recognition?.abort();});
-  (async()=>{try{const [me,pets]=await Promise.all([api('/api/auth/me'),api('/api/pets')]);ui.user=me.user;ui.pets=pets.pets;readLocation();if(!ui.petId){render();return;}await load();readFocus();const query=new URL(location.href).searchParams;if(!ui.screen&&data().twin.mode==='KEEPSAKE')ui.screen='keepsake';history.replaceState({},'',urlFor());render();if(query.has('confirm')||(ui.screen==='keepsake'&&data().twin.mode!=='KEEPSAKE')){ui.confirmStep=0;openSheet('confirm');}if(query.has('reopen')&&data().twin.keepsakeEnabledAt){ui.confirmStep=1;openSheet('confirm');}if(query.get('orderId')){ui.source='order';ui.orderId=query.get('orderId');openSheet('upload');}}catch(e){root.innerHTML=`<div class="page empty"><h1>口袋空间暂时没能打开</h1><p>${h(e.message)}</p><br><a href="${h(location.pathname+location.search)}" class="primary">重新打开</a></div>`;}})();
+  (async()=>{try{const [me,pets]=await Promise.all([api('/api/auth/me'),api('/api/pets')]);ui.user=me.user;ui.pets=pets.pets;readLocation();if(!ui.petId){render();return;}await load();readFocus();const query=new URL(location.href).searchParams;if(!ui.screen&&data()?.twin.mode==='KEEPSAKE')ui.screen='keepsake';history.replaceState({},'',urlFor());render();if(query.has('confirm')||(ui.screen==='keepsake'&&data().twin.mode!=='KEEPSAKE')){ui.confirmStep=0;openSheet('confirm');}if(query.has('reopen')&&data()?.twin.keepsakeEnabledAt){ui.confirmStep=1;openSheet('confirm');}if(query.get('orderId')){ui.source='order';ui.orderId=query.get('orderId');openSheet('upload');}}catch(e){root.innerHTML=`<div class="page empty"><h1>口袋空间暂时没能打开</h1><p>${h(e.message)}</p><br><a href="${h(location.pathname+location.search)}" class="primary">重新打开</a></div>`;}})();
 })();

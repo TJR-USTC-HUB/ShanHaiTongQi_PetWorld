@@ -6,6 +6,8 @@ import { AdminDemoConsole } from "./AdminDemoConsole";
 import { DataHealthPanel } from "./DataHealthPanel";
 import { StorageCleanupPanel } from "./StorageCleanupPanel";
 import { ManagedRecordRelations, ManagedFileViewer } from "./ManagedRecordTools";
+import { AdminManagedOperations } from "./AdminManagedOperations";
+import AdminPermanentDelete from "./AdminPermanentDelete";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adminRequest, displayDate } from "./client";
 
@@ -15,9 +17,11 @@ interface CatalogOption { value: string; label: string }
 interface CatalogField {
   key: string; label: string; type: FieldType;
   required?: boolean; options?: CatalogOption[]; resource?: string; readOnly?: boolean;
+  /** Only writable at create time; server rejects this field on update. */
+  createOnly?: boolean;
 }
 interface CatalogColumn { key: string; label: string; type?: string }
-interface CatalogResource {
+export interface CatalogResource {
   key: string; label: string; group: string; model: string; titleField: string;
   searchFields: string[]; columns: CatalogColumn[]; fields: CatalogField[];
   canCreate: boolean; canArchive: boolean; canDisable: boolean; canDelete: boolean;
@@ -27,16 +31,25 @@ interface CatalogResource {
 interface ListRow { id: string; values: Record<string, unknown>; state: { archivedAt: string | null; disabledAt: string | null; revision: number } }
 interface ListResult { resource: string; items: ListRow[]; total: number; page: number; pageSize: number; sortKey: string; sortDir: "asc" | "desc" }
 interface DetailActions { canUpdate: boolean; canArchive: boolean; canRestore: boolean; canDisable: boolean; canEnable: boolean; canDelete: boolean }
-interface DetailResult {
+export interface DetailResult {
   resource: string; metadata: CatalogResource; id: string; values: Record<string, unknown>;
   state: { archivedAt: string | null; disabledAt: string | null; revision: number };
   actions: DetailActions; domain?: string;
 }
-interface DeletePreview { previewId: string; fingerprint: string; expiresAt: string; affected: Array<{ model: string; count: number; sampleIds: string[] }>; restricted: boolean }
+export interface DeletePreview {
+  previewId: string; fingerprint: string; expiresAt: string;
+  affected: Array<{ model: string; count: number; sampleIds: string[] }>;
+  restricted: boolean;
+  blocked?: Array<{ model: string; reason: string; count: number }>;
+  retained?: Array<{ model: string; count: number; note: string }>;
+  expectedRevision?: number;
+  scope?: string;
+  linkedOrderId?: string;
+}
 
 const PAGE_SIZES = [10, 20, 50, 100] as const;
 
-function errorMessage(reason: unknown, fallback: string): string {
+export function errorMessage(reason: unknown, fallback: string): string {
   return reason instanceof Error && reason.message ? reason.message : fallback;
 }
 
@@ -433,7 +446,10 @@ function DataTab() {
 
   async function executeDeleteAction() {
     if (!resource || !detail || !preview) return;
-    if (preview.restricted) { setActionError("存在引用记录，禁止删除"); return; }
+    if (preview.blocked && preview.blocked.length > 0) { setActionError("存在受限记录，禁止清理"); return; }
+    if (preview.restricted && (!preview.blocked || preview.blocked.length === 0) && (!preview.scope || !["orders", "conversations", "users"].includes(preview.scope))) {
+      setActionError("存在引用记录，禁止删除"); return;
+    }
     const reason = operationReason;
     if (reason.trim().length < 3) { setActionError("请填写至少 3 个字的删除原因"); return; }
     setPending(true); setActionError(""); setNotice("");
@@ -456,7 +472,10 @@ function DataTab() {
   }
 
   const [restoreJobId, setRestoreJobId] = useState("");
-  const [recoveryReceipts, setRecoveryReceipts] = useState<Array<{ jobId: string; recordId: string; createdAt: string }>>([]);
+  const [recoveryReceipts, setRecoveryReceipts] = useState<Array<{ jobId: string; recordId: string; createdAt: string; purgePending?: boolean }>>([]);
+  // Child-domain (AdminPermanentDelete) write-in-flight signal, merged with
+  // `pending` for submit disabling and control operations.
+  const [purgeBusy, setPurgeBusy] = useState(false);
   useEffect(() => {
     setOperationReason(""); setRestoreJobId(""); setRestoreTargetId("");
   }, [resourceKey]);
@@ -464,7 +483,7 @@ function DataTab() {
     setRecoveryReceipts([]);
     if (!resourceKey) return;
     const controller = new AbortController();
-    adminRequest<{ receipts: Array<{ kind: string; jobId: string; recordId: string; createdAt: string }> }>(`/api/admin/maintenance-receipts?resource=${encodeURIComponent(resourceKey)}`, { signal: controller.signal })
+    adminRequest<{ receipts: Array<{ kind: string; jobId: string; recordId: string; createdAt: string; purgePending?: boolean }> }>(`/api/admin/maintenance-receipts?resource=${encodeURIComponent(resourceKey)}`, { signal: controller.signal })
       .then(({ receipts }) => {
         if (controller.signal.aborted) return;
         const items = receipts.filter((item) => item.kind === "DELETE");
@@ -549,13 +568,37 @@ function DataTab() {
       {notice && <p className="admin-alert" role="status">{notice}</p>}
       {actionError && <p className="admin-alert error" role="alert">{actionError}</p>}
       <label className="admin-field">维护操作原因（归档、启停、删除、恢复共用）<input value={operationReason} onChange={event => setOperationReason(event.target.value)} minLength={3} maxLength={1000} placeholder="说明操作原因，至少 3 字" /></label>
-      {recoveryReceipts.length > 0 && <section className="admin-section"><h3>从服务端备份恢复</h3><p className="admin-muted">可恢复任务由服务器保存，切换浏览器后仍可查找。</p><label className="admin-field">选择删除记录<select value={restoreJobId} onChange={event => { const receipt = recoveryReceipts.find(item => item.jobId === event.target.value); setRestoreJobId(receipt?.jobId ?? ""); setRestoreTargetId(receipt?.recordId ?? ""); }}>{recoveryReceipts.map(item => <option key={item.jobId} value={item.jobId}>{displayDate(item.createdAt)} · {item.recordId}</option>)}</select></label><button className="admin-button" disabled={pending || !restoreTargetId} onClick={() => void restoreDeleteAction()}>从备份恢复</button></section>}
+      {recoveryReceipts.length > 0 && <section className="admin-section"><h3>从服务端备份恢复</h3><p className="admin-muted">可恢复任务由服务器保存，切换浏览器后仍可查找。</p><label className="admin-field">选择删除记录<select value={restoreJobId} onChange={event => { const receipt = recoveryReceipts.find(item => item.jobId === event.target.value); setRestoreJobId(receipt?.jobId ?? ""); setRestoreTargetId(receipt?.recordId ?? ""); }}>{recoveryReceipts.map(item => <option key={item.jobId} value={item.jobId}>{displayDate(item.createdAt)} · {item.recordId}{item.purgePending ? "（未清完，可续）" : ""}</option>)}</select></label><button className="admin-button" disabled={pending || purgeBusy || !restoreTargetId || recoveryReceipts.some(item => item.jobId === restoreJobId && item.purgePending === true)} onClick={() => void restoreDeleteAction()}>从备份恢复</button></section>}
+      {recoveryReceipts.length > 0 && <AdminPermanentDelete
+        key={restoreJobId}
+        resource={resourceKey}
+        recordId={restoreTargetId}
+        jobId={restoreJobId}
+        reason={operationReason}
+        onBusyChange={setPurgeBusy}
+        onPurged={() => {
+          const purgedJobId = restoreJobId;
+          setRecoveryReceipts(prev => prev.filter(item => item.jobId !== purgedJobId));
+          setRestoreJobId(""); setRestoreTargetId("");
+          setNotice("记录已彻底删除，不可恢复");
+          setActionError("");
+          refreshAll();
+        }}
+      />}
       {detailLoading && <p className="admin-empty" role="status">正在加载记录详情…</p>}
       {detailError && <p className="admin-alert error" role="alert">{detailError}</p>}
       {resource?.canCreate && <CreateForm resource={resource} pending={pending} onSubmit={submitCreate} />}
+      {!detail && resource && <AdminManagedOperations
+        key={resource.key}
+        resource={resource.key}
+        recordId=""
+        revision={0}
+        values={{}}
+        onChanged={(newId) => { refreshAll(); if (newId) { reloadDetail(newId); afterAction(`已新建 ${resource.label} 记录`, newId); } else { afterAction(`已更新 ${resource.label} 列表`); } }}
+      />}
       {!detail && !detailLoading && <p className="admin-empty">选择列表中记录的“详情”以查看与维护</p>}
       {detail && <DetailPanel
-        resource={resource ?? detail.metadata}
+        resource={detail.metadata}
         detail={detail}
         pending={pending}
         canGoBack={stack.length > 0}
@@ -567,6 +610,7 @@ function DataTab() {
         onState={stateAction}
         onPreviewDelete={previewDeleteAction}
         onExecuteDelete={executeDeleteAction}
+        onRefresh={() => { refreshAll(); if (detail) reloadDetail(detail.id); }}
         onResetPreview={() => setPreview(null)}
         restoreJobId={restoreJobId}
         setRestoreJobId={setRestoreJobId}
@@ -586,11 +630,13 @@ function renderCell(resource: CatalogResource, col: CatalogColumn, row: ListRow)
 interface CollectResult { data: Record<string, unknown>; error?: string }
 
 /** Read form fields into a typed payload. Empty/unchanged omitted so updates stay minimal. */
-function collectPayload(resource: CatalogResource, form: HTMLFormElement, creating: boolean): CollectResult {
+export function collectPayload(resource: CatalogResource, form: HTMLFormElement, creating: boolean): CollectResult {
   const data: Record<string, unknown> = {};
   const formData = new FormData(form);
   for (const field of resource.fields) {
-    if (field.readOnly) continue;
+    // createOnly fields are accepted only on create; omit them entirely on update.
+    if (field.createOnly && !creating) continue;
+    if (field.readOnly && !(creating && field.createOnly)) continue;
     const inputName = `f_${field.key}`;
     if (!formData.has(inputName)) continue;
     const raw = formData.get(inputName);
@@ -635,10 +681,7 @@ function FieldInput({ field, value }: { field: CatalogField; value: unknown }) {
   if (field.type === "relation") {
     return <label className="admin-field">{field.label}{field.resource ? <Link className="admin-badge trust" href={`/admin/data?resource=${encodeURIComponent(field.resource)}`} style={{ width: "fit-content" }}>查看 {field.resource}</Link> : null}<input name={name} defaultValue={typeof value === "string" ? value : ""} placeholder={field.resource ? `关联 ${field.resource} 记录 ID` : "记录 ID"} required={required} /></label>;
   }
-  if (field.type === "select") {
-    const options = field.options ?? [];
-    return <label className="admin-field">{field.label}<select name={name} defaultValue={typeof value === "string" ? value : ""} required={required}><option value="">请选择</option>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
-  }
+  if (field.type === "select") return <SelectFieldInput field={field} value={value} name={name} required={required} />;
   if (field.type === "boolean") {
     return <label className="admin-record-check"><input type="checkbox" name={name} defaultChecked={value === true} />{field.label}</label>;
   }
@@ -656,6 +699,14 @@ function FieldInput({ field, value }: { field: CatalogField; value: unknown }) {
   return <label className="admin-field">{field.label}<input name={name} defaultValue={typeof value === "string" ? value : ""} required={required} /></label>;
 }
 
+// Select inputs are controlled by local state so that an async parent re-render
+// (e.g. receipts arriving) can only change them through the Form key boundary.
+function SelectFieldInput({ field, value, name, required }: { field: CatalogField; value: unknown; name: string; required: boolean }) {
+  const options = field.options ?? [];
+  const [selected, setSelected] = useState(typeof value === "string" ? value : "");
+  return <label className="admin-field">{field.label}<select name={name} value={selected} required={required} onChange={(event) => setSelected(event.currentTarget.value)}><option value="">请选择</option>{options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select></label>;
+}
+
 function toLocalInput(value: unknown): string {
   if (typeof value !== "string" || !value) return "";
   const date = new Date(value);
@@ -664,9 +715,10 @@ function toLocalInput(value: unknown): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-function CreateForm({ resource, pending, onSubmit }: { resource: CatalogResource; pending: boolean; onSubmit: (form: HTMLFormElement) => Promise<void> }) {
-  const [open, setOpen] = useState(false);
-  const writable = resource.fields.filter((f) => !f.readOnly);
+export function CreateForm({ resource, pending, onSubmit, initialOpen }: { resource: CatalogResource; pending: boolean; onSubmit: (form: HTMLFormElement) => Promise<void>; initialOpen?: boolean }) {
+  const [open, setOpen] = useState(initialOpen === true);
+  // Create form renders every non-readOnly field plus createOnly fields even if flagged readOnly.
+  const writable = resource.fields.filter((f) => !f.readOnly || f.createOnly);
   if (!open) return <div className="admin-panel-heading"><h2>新建 {resource.label}</h2><button type="button" className="admin-button primary" onClick={() => setOpen(true)}>新建记录</button></div>;
   return <div className="admin-section">
     <div className="admin-panel-heading"><h3>新建 {resource.label}</h3><button type="button" className="admin-button" onClick={() => setOpen(false)} disabled={pending}>收起</button></div>
@@ -694,15 +746,24 @@ interface DetailPanelProps {
   onPreviewDelete: () => Promise<void>;
   onExecuteDelete: () => Promise<void>;
   onResetPreview: () => void;
-  restoreJobId: string;
-  setRestoreJobId: (value: string) => void;
-  onRestore: () => Promise<void>;
+  /** Optional: the dialog host renders its own authoritative receipts restore UI
+   *  and passes none of these. Existing callers (AdminDataManager) still supply
+   *  all three and keep the in-panel restore subsection. */
+  restoreJobId?: string;
+  setRestoreJobId?: (value: string) => void;
+  onRestore?: () => Promise<void>;
+  onRefresh?: () => void;
+  onBusyChange?: (busy: boolean) => void;
+  /** When true (dialog host), suppress the in-panel restore UI; the authoritative
+   *  receipts selector is rendered once at the dialog level. */
+  hideRestore?: boolean;
 }
 
-function DetailPanel(props: DetailPanelProps) {
+export function DetailPanel(props: DetailPanelProps) {
   const { resource, detail, pending, preview } = props;
-  const writable = resource.fields.filter((f) => !f.readOnly);
-  const readonly = resource.fields.filter((f) => f.readOnly);
+  // createOnly fields are read-only in the edit form and shown in the read-only block.
+  const writable = resource.fields.filter((f) => !f.readOnly && !f.createOnly);
+  const readonly = resource.fields.filter((f) => f.readOnly || f.createOnly);
   return <div>
     <div className="admin-panel-heading"><h2>{resource.label} 详情</h2><span className="admin-badge brand">版本 {detail.state.revision}</span></div>
     {props.canGoBack && <div className="admin-actions" style={{ paddingBottom: 8 }}>
@@ -731,20 +792,36 @@ function DetailPanel(props: DetailPanelProps) {
     </div>
 
     {preview && <div className="admin-section"><h3>删除预览</h3>
-      <p className="admin-muted">到期：{displayDate(preview.expiresAt)} · {preview.restricted ? "存在引用，禁止删除" : "无引用，可执行删除"}</p>
-      {preview.affected.length > 0 ? <ul className="admin-finding-list">{preview.affected.map((a) => <li key={a.model}>{a.model} · 引用 {a.count} 条</li>)}</ul> : <p className="admin-muted">未发现引用记录</p>}
+      <p className="admin-muted">到期：{displayDate(preview.expiresAt)} · {preview.blocked && preview.blocked.length > 0 ? "存在受限记录，禁止清理" : preview.scope ? "整单/整会话删除范围如下" : preview.restricted ? "存在引用，禁止删除" : "无引用，可执行删除"}</p>
+      {preview.affected.length > 0 ? <ul className="admin-finding-list">{preview.affected.map((a) => <li key={a.model}>{a.model} · 将删除 {a.count} 条</li>)}</ul> : <p className="admin-muted">未发现关联记录</p>}
+      {preview.retained && preview.retained.length > 0 && <ul className="admin-finding-list">{preview.retained.map((a) => <li key={a.model}>{a.model} · 保留 {a.count} 条：{a.note}</li>)}</ul>}
+      {preview.blocked && preview.blocked.length > 0 && <ul className="admin-finding-list">{preview.blocked.map((a, i) => <li key={`${a.model}-${i}`}>{a.model} · {a.reason}（{a.count} 条）</li>)}</ul>}
+      {preview.linkedOrderId && <p className="admin-muted">该会话已绑定订单 {preview.linkedOrderId}，请从订单管理中的整单清理入口删除。</p>}
       <div className="admin-actions" style={{ marginTop: 10 }}>
-        <button type="button" className="admin-button danger" disabled={pending || preview.restricted} onClick={() => void props.onExecuteDelete()}>执行删除</button>
+        <button type="button" className="admin-button danger" disabled={pending || (preview.blocked && preview.blocked.length > 0) || (!preview.scope && preview.restricted) || !!preview.linkedOrderId} onClick={() => void props.onExecuteDelete()}>执行删除</button>
         <button type="button" className="admin-button" disabled={pending} onClick={props.onResetPreview}>取消</button>
       </div>
     </div>}
 
-    <div className="admin-section"><h3>删除恢复</h3>
-      <label className="admin-field">删除维护任务编号<input value={props.restoreJobId} onChange={(event) => props.setRestoreJobId(event.target.value)} placeholder="执行删除后返回的任务编号" /></label>
-      <button type="button" className="admin-button" style={{ marginTop: 10 }} disabled={pending || props.restoreJobId.trim().length < 4} onClick={() => void props.onRestore()}>从备份恢复</button>
-    </div>
+    {!props.hideRestore && props.setRestoreJobId && props.onRestore && <div className="admin-section"><h3>删除恢复</h3>
+      <label className="admin-field">删除维护任务编号<input value={props.restoreJobId ?? ""} onChange={(event) => props.setRestoreJobId?.(event.target.value)} placeholder="执行删除后返回的任务编号" /></label>
+      <button type="button" className="admin-button" style={{ marginTop: 10 }} disabled={pending || (props.restoreJobId ?? "").trim().length < 4} onClick={() => void props.onRestore?.()}>从备份恢复</button>
+    </div>}
 
     <ManagedDomainEntry resource={resource.key} recordId={detail.id} values={detail.values} />
+
+    <div className="admin-section">
+      <h3>业务操作（领域动作）</h3>
+      <AdminManagedOperations
+        key={`${detail.id}:${detail.state.revision}`}
+        resource={resource.key}
+        recordId={detail.id}
+        revision={detail.state.revision}
+        values={detail.values}
+        onChanged={(id, targetResource) => { if (id) void props.onNavigate(targetResource ?? resource.key, id); else props.onRefresh?.(); }}
+        onBusyChange={props.onBusyChange}
+      />
+    </div>
 
     <div className="admin-section">
       <ManagedRecordRelations

@@ -8,8 +8,20 @@ import {
 } from "@/server/admin/data-catalog";
 import { recordAdminAction } from "@/server/admin/audit";
 import { invalidateKnowledge } from "@/server/ai/knowledge";
+import {
+  isBusinessCleanupScope,
+  previewBusinessDelete,
+  executeBusinessDelete,
+  restoreBusinessDelete,
+  type BusinessDeletePreview,
+  type CleanupScope,
+} from "@/server/admin/business-cleanup";
 import { Prisma } from "@prisma/client";
 import { createHmac } from "node:crypto";
+import {
+  createManagedContent,
+  updateManagedContent,
+} from "@/server/admin/managed-content";
 
 /** SUPER-only entry guards. Narrow domain consoles keep their own guards. */
 export interface SuperActor {
@@ -92,6 +104,20 @@ function readOnlyField(resource: ManagedResource, key: string): boolean {
 function writableField(resource: ManagedResource, key: string): ManagedField | null {
   const field = resource.fields.find((f) => f.key === key);
   if (!field || field.readOnly) return null;
+  return field;
+}
+
+/** Field is writable for create if not readOnly (createOnly is allowed on create). */
+function creatableField(resource: ManagedResource, key: string): ManagedField | null {
+  const field = resource.fields.find((f) => f.key === key);
+  if (!field || field.readOnly) return null;
+  return field;
+}
+
+/** Field is writable for update only if not readOnly and not createOnly. */
+function updatableField(resource: ManagedResource, key: string): ManagedField | null {
+  const field = resource.fields.find((f) => f.key === key);
+  if (!field || field.readOnly || field.createOnly) return null;
   return field;
 }
 
@@ -342,14 +368,31 @@ export async function getDetail(resourceKey: string, id: string): Promise<Manage
   }
   const archived = !!state?.archivedAt;
   const disabled = !!state?.disabledAt;
+  const orderRow = resource.key === "orders" ? (row as unknown as { status?: unknown; ownerConfirmedAt?: unknown; providerConfirmedAt?: unknown }) : null;
+  const orderLocked = !!orderRow && (
+    (orderRow.status !== "DRAFT" && orderRow.status !== "NEEDS_INFO") ||
+    !!orderRow.ownerConfirmedAt ||
+    !!orderRow.providerConfirmedAt
+  );
+  const metadata = resourceMetadata(resource);
+  const effectiveMetadata = orderLocked
+    ? {
+        ...metadata,
+        fields: metadata.fields.map((f: ManagedField) =>
+          SECRET_FIELD.test(f.key) || (f.readOnly as boolean | undefined) || f.createOnly
+            ? f
+            : { ...f, readOnly: true },
+        ),
+      }
+    : metadata;
   return {
     resource: resource.key,
-    metadata: resourceMetadata(resource),
+    metadata: effectiveMetadata,
     id,
     values,
     state: { revision: state?.revision ?? 0, archivedAt: state?.archivedAt?.toISOString() ?? null, disabledAt: state?.disabledAt?.toISOString() ?? null },
     actions: {
-      canUpdate: resource.fields.some((f) => !f.readOnly) && !archived && !disabled,
+      canUpdate: resource.fields.some((f) => !f.readOnly && !f.createOnly) && !archived && !disabled && !orderLocked,
       canArchive: resource.canArchive && !archived,
       canRestore: resource.canArchive && archived,
       canDisable: resource.canDisable && !disabled,
@@ -432,6 +475,32 @@ async function validatePayload(resource: ManagedResource, input: Record<string, 
   return data;
 }
 
+async function validateCreatePayload(resource: ManagedResource, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const data: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(input)) {
+    const field = creatableField(resource, key);
+    if (!field) throw new V5ApiError("FIELD_FORBIDDEN", `字段 ${key} 不允许新建`, 400);
+    data[key] = await coerceFieldValue({ resource }, field, raw);
+  }
+  return data;
+}
+
+async function validateUpdatePayload(resource: ManagedResource, input: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const data: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(input)) {
+    const field = updatableField(resource, key);
+    if (!field) {
+      const existing = resource.fields.find((f) => f.key === key);
+      if (existing && existing.createOnly) {
+        throw new V5ApiError("FIELD_CREATE_ONLY", `字段 ${key} 仅可在创建时初始化，不允许更新`, 400);
+      }
+      throw new V5ApiError("FIELD_FORBIDDEN", `字段 ${key} 不允许修改`, 400);
+    }
+    data[key] = await coerceFieldValue({ resource }, field, raw);
+  }
+  return data;
+}
+
 function requireReason(reason: string | undefined): string {
   if (!reason || reason.trim().length < 3) throw new V5ApiError("REASON_REQUIRED", "必须填写变更原因", 400);
   return reason.trim();
@@ -508,14 +577,67 @@ function rejectForbiddenRoleMutation(resource: ManagedResource, data: Record<str
   }
 }
 
+// Content resources routed to managed-content; each key maps to the exact
+// server-side whitelist in managed-content. Users/providers/pets/addresses/
+// orders/conversations are deliberately NOT re-routed here except where the
+// content module owns the create/update flow.
+const CONTENT_CREATE_ROUTE = new Set<string>([
+  "conversations",
+  "provider-applications",
+  "postcards",
+  "moments",
+  "pocket-twins",
+]);
+
+const CONTENT_UPDATE_ROUTE = new Set<string>([
+  "postcards",
+  "moments",
+  "voices",
+  "pocket-assets",
+  "pocket-twins",
+  "media",
+  "provider-applications",
+]);
+
+/**
+ * Server-side domain defaults for generic create. These fill Prisma-required
+ * columns the UI catalog intentionally treats as optional (e.g. pets.profile /
+ * pets.publicPrefs marked optional so the Create form omits empty values). Only
+ * applied when the caller did not provide the field, so real JSON is preserved.
+ * Applied before canonical fingerprint so same-key replays stay identical.
+ */
+const SERVER_CREATE_DEFAULTS: Record<string, Record<string, unknown>> = {
+  pets: {
+    profile: {},
+    publicPrefs: {},
+  },
+};
+
+function applyServerCreateDefaults(resource: ManagedResource, data: Record<string, unknown>): void {
+  const defaults = SERVER_CREATE_DEFAULTS[resource.key];
+  if (!defaults) return;
+  for (const [key, value] of Object.entries(defaults)) {
+    if (key in data) continue;
+    if (!creatableField(resource, key)) continue;
+    data[key] = value;
+  }
+}
+
 export async function createRecord(actor: SuperActor, resourceKey: string, input: MutationInput): Promise<{ id: string; state: { revision: number } }> {
   const adminId = await requireAdminSuper(actor);
   const resource = getManagedResource(resourceKey);
   if (!resource.canCreate) throw new V5ApiError("CREATE_FORBIDDEN", "该资源不支持新建", 400);
+  if (CONTENT_CREATE_ROUTE.has(resource.key)) {
+    const reason = requireReason(input.reason);
+    const idempotencyKey = requireKey(input.idempotencyKey);
+    const created = await createManagedContent(actor, resource.key, { data: input.data, reason, idempotencyKey });
+    return { id: created.id, state: { revision: 0 } };
+  }
   const reason = requireReason(input.reason);
   const requestKey = requireKey(input.idempotencyKey);
-  const data = await validatePayload(resource, input.data);
+  const data = await validateCreatePayload(resource, input.data);
   rejectForbiddenRoleMutation(resource, data);
+  applyServerCreateDefaults(resource, data);
   for (const f of resource.fields) {
     if (f.required && !f.readOnly && !(f.key in data)) {
       throw new V5ApiError("VALIDATION_ERROR", `${f.label} 为必填字段`, 400);
@@ -570,9 +692,20 @@ export async function createRecord(actor: SuperActor, resourceKey: string, input
 export async function updateRecord(actor: SuperActor, resourceKey: string, id: string, input: MutationInput & { expectedRevision: number }): Promise<{ revision: number }> {
   const adminId = await requireAdminSuper(actor);
   const resource = getManagedResource(resourceKey);
+  if (CONTENT_UPDATE_ROUTE.has(resource.key)) {
+    const reason = requireReason(input.reason);
+    const idempotencyKey = requireKey(input.idempotencyKey);
+    const updated = await updateManagedContent(actor, resource.key, id, {
+      data: input.data,
+      reason,
+      idempotencyKey,
+      expectedRevision: input.expectedRevision,
+    });
+    return { revision: updated.revision };
+  }
   const reason = requireReason(input.reason);
   const requestKey = requireKey(input.idempotencyKey);
-  const data = await validatePayload(resource, input.data);
+  const data = await validateUpdatePayload(resource, input.data);
   rejectForbiddenRoleMutation(resource, data);
   if (Object.keys(data).length === 0) throw new V5ApiError("VALIDATION_ERROR", "没有可更新字段", 400);
   const canonical = canonicalFingerprint({ resource: resource.key, id, expectedRevision: input.expectedRevision, data });
@@ -581,6 +714,9 @@ export async function updateRecord(actor: SuperActor, resourceKey: string, id: s
   const del = delegateFor(resource.model);
 
   return prisma.$transaction(async (tx) => {
+    if (resource.key === "orders") {
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE id=${id} FOR UPDATE`;
+    }
     await acquireResourceLock(tx, lockKey);
     const existingJob = await tx.dataMaintenanceJob.findUnique({
       where: { requestKey },
@@ -606,6 +742,22 @@ export async function updateRecord(actor: SuperActor, resourceKey: string, id: s
     if (revision !== input.expectedRevision) throw new V5ApiError("REVISION_CONFLICT", "记录已被修改，请刷新后重试", 409);
     if (current?.archivedAt) throw new V5ApiError("RECORD_ARCHIVED", "已归档记录不可修改", 409);
     if (current?.disabledAt) throw new V5ApiError("RECORD_DISABLED", "已禁用记录不可修改", 409);
+    if (resource.key === "orders") {
+      const order = await tx.order.findUnique({
+        where: { id },
+        select: { status: true, ownerConfirmedAt: true, providerConfirmedAt: true },
+      });
+      if (!order) throw new V5ApiError("NOT_FOUND", "记录不存在", 404);
+      const orderFields = new Set(["requestRaw", "serviceType", "district", "timezone"]);
+      const touchesOrderFields = Object.keys(data).some((k) => orderFields.has(k));
+      if (touchesOrderFields) {
+        const editable = order.status === "DRAFT" || order.status === "NEEDS_INFO";
+        const unconfirmed = !order.ownerConfirmedAt && !order.providerConfirmedAt;
+        if (!editable || !unconfirmed) {
+          throw new V5ApiError("ORDER_LOCKED", "订单已进入确认或履约阶段，不可直接编辑该字段；请使用正式变更流程，如需更正已确认信息请提交报告更正。", 409);
+        }
+      }
+    }
     await (tx as unknown as Record<string, DynamicDelegate>)[resource.model].update({ where: { id }, data });
     const next = await tx.managedRecordState.upsert({
       where: { resource_recordId: { resource: resource.key, recordId: id } },
@@ -905,8 +1057,13 @@ function tokensEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export async function previewDelete(actor: SuperActor, resourceKey: string, id: string, input: { reason?: string; idempotencyKey?: string }): Promise<DeletePreview> {
+export function previewDelete(actor: SuperActor, resourceKey: CleanupScope, id: string, input: { reason?: string; idempotencyKey?: string }): Promise<BusinessDeletePreview>;
+export function previewDelete(actor: SuperActor, resourceKey: string, id: string, input: { reason?: string; idempotencyKey?: string }): Promise<DeletePreview | BusinessDeletePreview>;
+export async function previewDelete(actor: SuperActor, resourceKey: string, id: string, input: { reason?: string; idempotencyKey?: string }): Promise<DeletePreview | BusinessDeletePreview> {
   const adminId = await requireAdminSuper(actor);
+  if (isBusinessCleanupScope(resourceKey)) {
+    return previewBusinessDelete(actor, resourceKey, id, input);
+  }
   const resource = getManagedResource(resourceKey);
   if (!resource.canDelete) throw new V5ApiError("DELETE_FORBIDDEN", "该资源不支持删除", 400);
   const reason = requireReason(input.reason);
@@ -1009,6 +1166,10 @@ async function lockManagedRow(tx: Prisma.TransactionClient, modelName: string, i
 
 export async function executeDelete(actor: SuperActor, resourceKey: string, id: string, input: { previewId: string; expectedRevision: number; reason?: string; idempotencyKey?: string }): Promise<{ deleted: boolean; jobId: string }> {
   const adminId = await requireAdminSuper(actor);
+  if (isBusinessCleanupScope(resourceKey)) {
+    const result = await executeBusinessDelete(actor, resourceKey, id, input);
+    return { deleted: true, jobId: result.jobId };
+  }
   const resource = getManagedResource(resourceKey);
   if (!resource.canDelete) throw new V5ApiError("DELETE_FORBIDDEN", "该资源不支持删除", 400);
   const reason = requireReason(input.reason);
@@ -1090,6 +1251,10 @@ function restoreScalarValue(value: unknown): unknown {
 
 export async function restoreDelete(actor: SuperActor, resourceKey: string, id: string, input: { jobId: string; reason?: string; idempotencyKey?: string }): Promise<{ restored: boolean }> {
   const adminId = await requireAdminSuper(actor);
+  if (isBusinessCleanupScope(resourceKey)) {
+    const result = await restoreBusinessDelete(actor, resourceKey, id, input);
+    return { restored: result.restored };
+  }
   const resource = getManagedResource(resourceKey);
   const reason = requireReason(input.reason);
   const requestKey = requireKey(input.idempotencyKey);

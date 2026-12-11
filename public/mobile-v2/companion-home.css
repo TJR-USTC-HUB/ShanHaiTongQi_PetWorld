@@ -1,0 +1,136 @@
+/* Companion home hero — scoped to .companion-hero* only. No font-family/global selectors. */
+
+.companion-hero {
+  position: relative;
+  border: 2px solid #E7D8C6;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #FFFDF9 0%, #FDF3E7 100%);
+  padding: 14px 14px 12px;
+  box-shadow: 0 1px 0 #F3E7D8;
+}
+.companion-hero::before {
+  content: "";
+  position: absolute;
+  top: -8px;
+  left: 18px;
+  width: 46px;
+  height: 14px;
+  background: #F3D9BE;
+  opacity: 0.75;
+  border-radius: 3px;
+  transform: rotate(-2deg);
+}
+
+.companion-hero-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.companion-hero-avatar {
+  flex: 0 0 auto;
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  background: #FFF3E3;
+  border: 1px solid #EBD9C4;
+  color: #8C6548;
+}
+
+.companion-hero-kicker {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #C94F35;
+  background: #FDEBDA;
+  padding: 1px 8px;
+  border-radius: 999px;
+}
+
+.companion-hero-name {
+  margin: 2px 0 0;
+  color: #3B2B21;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.companion-hero-species {
+  margin: 0;
+  font-size: 13px;
+  color: #7F6C5D;
+}
+
+.companion-hero-tagline {
+  margin: 10px 0 0;
+  font-size: 15px;
+  color: #5A4638;
+}
+
+.companion-hero-honest {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.55;
+  color: #9A8578;
+}
+
+.companion-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.companion-hero-cta {
+  flex: 1 1 auto;
+  min-width: 132px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  padding: 9px 14px;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 700;
+  color: #FFFDF9;
+  background: #E8674A;
+  border: 1px solid #D25638;
+  box-shadow: 0 1px 0 #B5442E;
+}
+.companion-hero-cta:active {
+  transform: translateY(1px);
+}
+
+.companion-hero-secondary {
+  flex: 0 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  padding: 9px 12px;
+  border-radius: 12px;
+  font-size: 14px;
+  color: #5A4638;
+  background: #FFFDF9;
+  border: 1px solid #E0CDB8;
+}
+
+.companion-hero-empty .companion-hero-kicker {
+  margin-bottom: 4px;
+}
+
+@media (max-width: 340px) {
+  .companion-hero {
+    padding: 12px 12px 10px;
+  }
+  .companion-hero-cta,
+  .companion-hero-secondary {
+    flex: 1 1 100%;
+  }
+}
