@@ -4,6 +4,7 @@ import { prisma } from "@/server/db";
 import { requireAdmin } from "@/server/admin/auth";
 import { handleError, jsonOk } from "@/app/api/_utils";
 import { getDemoDataSet } from "@/server/admin/demo-datasets";
+import { isDemoPassEnabled } from "@/server/demo-runtime";
 
 // Cookie contract must match src/app/api/auth/view-mode/route.ts so the UI role
 // mode stays consistent across refreshes and direct /mobile/service navigation.
@@ -20,13 +21,13 @@ export const dynamic = "force-dynamic";
 
 const enterSchema = z.object({ role: z.enum(["owner", "sitter"]) }).strict();
 
-function demoEnabled() {
-  return process.env.DEMO_MODE === "true";
+async function demoEnabled() {
+  return isDemoPassEnabled();
 }
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    if (!demoEnabled()) {
+    if (!(await demoEnabled())) {
       return NextResponse.json(
         { error: { code: "DEMO_MODE_REQUIRED", message: "演示数据集功能未开启" }, data: null },
         { status: 403 },

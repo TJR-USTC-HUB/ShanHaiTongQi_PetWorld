@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { isDemoPassEnabledSync } from "@/server/demo-runtime";
 import { createNonce, signWechatRequest } from "./wechat-signature";
 import type { AuthIntent, PaymentAttempt, PaymentSnapshot, VerifiedIdentityResult, WechatGatewayClient } from "./wechat-contracts";
 
@@ -14,7 +15,7 @@ function nowIso(offsetMs = 0) { return new Date(Date.now() + offsetMs).toISOStri
 function base64UrlSha256(value: string) { return createHash("sha256").update(value).digest("base64url"); }
 
 function fakeAllowed() {
-  if (process.env.DEMO_MODE !== "true") throw new WechatGatewayError("CHANNEL_NOT_CONFIGURED", "真实微信网关未配置，假网关仅允许在演示模式运行", 503);
+  if (!isDemoPassEnabledSync()) throw new WechatGatewayError("CHANNEL_NOT_CONFIGURED", "真实微信网关未配置，假网关仅允许在演示模式运行", 503);
 }
 
 function fakeClient(): WechatGatewayClient & { setPaymentStatus(id: string, status: PaymentSnapshot["status"]): PaymentSnapshot } {

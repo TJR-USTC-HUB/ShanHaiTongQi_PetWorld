@@ -4,11 +4,15 @@ import { AdminListControls, AdminSortHeader, listConfig, useAdminList, createdDa
 import { AdminPager } from "./AdminPager";
 import { AdminNativeDrawer } from "./AdminNativeDrawer";
 import { AdminRecordDialog } from "./AdminRecordDialog";
+import { AdminBatchToolbar, AdminSelectCell, AdminSelectHeader, type BatchResultSummary } from "./AdminBatchToolbar";
+import { useAdminSelection } from "./useAdminSelection";
+import { batchRecoverableDelete } from "./adminBatchActions";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { adminRequest, displayDate, shortId, writeRequest } from "./client";
 import "./admin-native-drawer.css";
+import "./admin-domain-lists.css";
 
 type PetRow = { id: string; name: string; species: string; birthApprox: string | null; createdAt?: string; publicPrefs: { pocketSceneUrl?: string | null; pocketSceneLabel?: string | null }; owner: { displayName: string; phone: string | null }; _count: { ordersV13: number }; pocketTwin: { mode: string; remindersMuted: boolean; _count: { assets: number; stickers: number; postcards: number; voices: number } } | null };
 type PocketItem = { id: string; label?: string; title?: string; storyText?: string; ownerContent?: string; replyContent?: string };
@@ -38,6 +42,35 @@ export function AdminPets({ canDelete }: { canDelete: boolean }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const selection = useRef(0);
+  const pageIds = useMemo(() => rows.map((pet) => pet.id), [rows]);
+  const selectionResetKey = `${list.page}|${list.pageSize}|${list.sortBy ?? ""}|${list.sortDir}|${JSON.stringify(list.filters)}`;
+  const rowSelection = useAdminSelection(pageIds, selectionResetKey);
+  const [batchReason, setBatchReason] = useState("");
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchError, setBatchError] = useState("");
+  const [batchSummary, setBatchSummary] = useState<BatchResultSummary | null>(null);
+
+  async function runBatchDelete() {
+    if (!canDelete || batchBusy || rowSelection.selectedIds.length === 0) return;
+    if (batchReason.trim().length < 3) {
+      setBatchError("请填写至少 3 个字的批量删除原因");
+      return;
+    }
+    setBatchBusy(true);
+    setBatchError("");
+    setBatchSummary(null);
+    try {
+      const summary = await batchRecoverableDelete("pets", rowSelection.selectedIds, batchReason);
+      setBatchSummary(summary);
+      rowSelection.clear();
+      setBatchReason("");
+      load();
+    } catch (batchErr) {
+      setBatchError(batchErr instanceof Error ? batchErr.message : "批量删除失败");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
   async function open(id: string) {
     const token = ++selection.current;
     setError(""); setNotice(""); setSelected(null);
@@ -75,8 +108,33 @@ export function AdminPets({ canDelete }: { canDelete: boolean }) {
     </div>
     {(error || list.error) && <p role="alert" className="admin-alert error">{error || list.error}</p>}{notice && <p role="status" className="admin-alert">{notice}</p>}
     <section className="admin-panel"><div className="admin-panel-heading"><h2>宠物列表</h2><span className="admin-muted">共 {total} 只</span></div>
-      <AdminListControls list={list} />
+      <AdminListControls
+        list={list}
+        trailing={canDelete ? (
+          <AdminBatchToolbar
+            selectedCount={rowSelection.selectedCount}
+            busy={batchBusy}
+            reason={batchReason}
+            onReasonChange={setBatchReason}
+            reasonPlaceholder="批量可恢复删除原因（至少 3 个字）"
+            onClear={rowSelection.clear}
+            primaryLabel="批量可恢复删除"
+            primaryDanger
+            onPrimary={() => void runBatchDelete()}
+            summary={batchSummary}
+            error={batchError}
+          />
+        ) : undefined}
+      />
       <div className="admin-table-wrap"><table className="admin-table"><thead><tr>
+          {canDelete && (
+            <AdminSelectHeader
+              checked={rowSelection.allPageSelected}
+              indeterminate={rowSelection.somePageSelected}
+              disabled={batchBusy || loading || rows.length === 0}
+              onChange={rowSelection.togglePage}
+            />
+          )}
           <AdminSortHeader field="name" label="宠物" list={list} />
           <AdminSortHeader field="species" label="种类 / 品种" list={list} />
           <th>主人</th>
@@ -88,7 +146,34 @@ export function AdminPets({ canDelete }: { canDelete: boolean }) {
           <AdminSortHeader field="createdAt" label="创建时间" list={list} />
           <th>操作</th>
         </tr></thead><tbody>
-          {rows.map((pet) => <tr key={pet.id}><td><button type="button" className="admin-button" disabled={busy} onClick={() => void open(pet.id)} aria-label={`查看 ${pet.name} 档案`}>{pet.name}</button></td><td>{pet.species}</td><td>{pet.owner.displayName}<br />{pet.owner.phone || "未绑定手机"}</td><td>{pet.pocketTwin ? pet.pocketTwin.mode === "KEEPSAKE" ? "留念" : "口袋陪伴" : "未开启"}</td><td>{pet.publicPrefs.pocketSceneUrl ? "已设置" : "默认场景"}</td><td>{pet.pocketTwin ? [pet.pocketTwin._count.assets, pet.pocketTwin._count.stickers, pet.pocketTwin._count.postcards, pet.pocketTwin._count.voices].join(" / ") : "—"}</td><td>{pet._count.ordersV13}</td><td>{pet.birthApprox?.slice(0, 10) || "—"}</td><td>{displayDate(pet.createdAt)}</td><td><div className="admin-row-actions"><button className="admin-button" disabled={busy} onClick={() => void open(pet.id)}>查看与编辑</button>{canDelete && <button type="button" className="admin-link-button" onClick={() => setDialog({ kind: "maintenance", petId: pet.id })}>编辑资料</button>}{canDelete && <button type="button" className="admin-link-button danger" onClick={() => { setSelected(null); setDrawerOpen(false); selection.current++; setDialog({ kind: "maintenance", petId: pet.id }); }}>删除</button>}</div></td></tr>)}
+          {rows.map((pet) => (
+            <tr key={pet.id}>
+              {canDelete && (
+                <AdminSelectCell
+                  checked={rowSelection.isSelected(pet.id)}
+                  disabled={batchBusy}
+                  onChange={() => rowSelection.toggle(pet.id)}
+                  label={`选择 ${pet.name}`}
+                />
+              )}
+              <td><button type="button" className="admin-button ghost" disabled={busy || batchBusy} onClick={() => void open(pet.id)} aria-label={`打开 ${pet.name} 档案`}>{pet.name}</button></td>
+              <td>{pet.species}</td>
+              <td>{pet.owner.displayName}<br />{pet.owner.phone || "未绑定手机"}</td>
+              <td>{pet.pocketTwin ? pet.pocketTwin.mode === "KEEPSAKE" ? "留念" : "口袋陪伴" : "未开启"}</td>
+              <td>{pet.publicPrefs.pocketSceneUrl ? "已设置" : "默认场景"}</td>
+              <td>{pet.pocketTwin ? [pet.pocketTwin._count.assets, pet.pocketTwin._count.stickers, pet.pocketTwin._count.postcards, pet.pocketTwin._count.voices].join(" / ") : "—"}</td>
+              <td>{pet._count.ordersV13}</td>
+              <td>{pet.birthApprox?.slice(0, 10) || "—"}</td>
+              <td>{displayDate(pet.createdAt)}</td>
+              <td>
+                <div className="admin-row-actions">
+                  <button type="button" className="admin-button" disabled={busy || batchBusy} onClick={() => void open(pet.id)}>打开</button>
+                  {canDelete && <button type="button" className="admin-button ghost" disabled={batchBusy} onClick={() => setDialog({ kind: "maintenance", petId: pet.id })}>维护</button>}
+                  {canDelete && <button type="button" className="admin-button danger" disabled={batchBusy} onClick={() => { setSelected(null); setDrawerOpen(false); selection.current++; setDialog({ kind: "maintenance", petId: pet.id }); }}>删除</button>}
+                </div>
+              </td>
+            </tr>
+          ))}
         </tbody></table></div>
         {loading ? <p className="admin-empty" role="status">正在加载宠物…</p> : !rows.length && !list.error && <p className="admin-empty">暂无符合条件的宠物</p>}
       <AdminPager total={total} page={page} onPageChange={setPage} pageSize={list.pageSize} onPageSizeChange={list.setPageSize} disabled={loading} />

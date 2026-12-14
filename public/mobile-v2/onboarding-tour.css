@@ -1,15 +1,28 @@
-/* 独立外挂式新手引导层样式（零 emoji 暖手账线条风，聚光灯暗罩 + 悬浮指示胶囊 + 深夜星海适配 + 桌面侧栏停靠） */
+/* 独立外挂式新手引导层样式（暖手账线条风：灰色可读遮罩 + 聚光洞 + 悬浮指示 + 深夜适配） */
+:root {
+  --sh-tour-dim: rgba(42, 38, 34, 0.42);
+  --sh-tour-dim-night: rgba(8, 12, 24, 0.52);
+  --sh-tour-accent: #e8742a;
+  --sh-tour-accent-deep: #b9531a;
+}
+
 .sh-tour-highlight {
   z-index: 48 !important;
 }
 
+/* Gray cutout panels (no glass blur) so page content stays readable */
 .sh-tour-blur-panel {
   position: fixed;
   z-index: 10019;
   pointer-events: none;
-  background: transparent;
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: var(--sh-tour-dim);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: opacity 0.22s ease;
+}
+
+body[data-night] .sh-tour-blur-panel {
+  background: var(--sh-tour-dim-night);
 }
 
 .sh-tour-backdrop-full {
@@ -17,13 +30,13 @@
   inset: 0;
   z-index: 10019;
   pointer-events: none;
-  background: rgba(20, 15, 11, 0.58);
-  backdrop-filter: blur(2px);
-  -webkit-backdrop-filter: blur(2px);
+  background: var(--sh-tour-dim);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 body[data-night] .sh-tour-backdrop-full {
-  background: rgba(6, 10, 22, 0.72);
+  background: var(--sh-tour-dim-night);
 }
 
 .sh-tour-spotlight {
@@ -31,12 +44,12 @@ body[data-night] .sh-tour-backdrop-full {
   z-index: 10020;
   pointer-events: none;
   background: transparent;
-  border: 2.5px solid #e8742a;
+  border: 2.5px solid var(--sh-tour-accent);
   border-radius: 16px;
   box-shadow:
-    0 0 0 9999px rgba(20, 15, 11, 0.62),
-    0 0 0 5px rgba(232, 116, 42, 0.28),
-    0 0 26px rgba(232, 116, 42, 0.42);
+    0 0 0 9999px var(--sh-tour-dim),
+    0 0 0 5px rgba(232, 116, 42, 0.22),
+    0 0 22px rgba(232, 116, 42, 0.34);
   animation: sh-tour-spot-pulse 1.8s ease-in-out infinite;
 }
 
@@ -52,42 +65,39 @@ body[data-night] .sh-tour-backdrop-full {
 body[data-night] .sh-tour-spotlight {
   border-color: #f6c270;
   box-shadow:
-    0 0 0 9999px rgba(6, 10, 22, 0.74),
-    0 0 0 5px rgba(246, 194, 112, 0.32),
-    0 0 28px rgba(246, 194, 112, 0.48);
+    0 0 0 9999px var(--sh-tour-dim-night),
+    0 0 0 5px rgba(246, 194, 112, 0.28),
+    0 0 24px rgba(246, 194, 112, 0.4);
+  animation-name: sh-tour-spot-pulse-night;
 }
 
 @keyframes sh-tour-spot-pulse {
   0%, 100% {
     box-shadow:
-      0 0 0 9999px rgba(20, 15, 11, 0.62),
-      0 0 0 4px rgba(232, 116, 42, 0.26),
-      0 0 20px rgba(232, 116, 42, 0.36);
+      0 0 0 9999px var(--sh-tour-dim),
+      0 0 0 4px rgba(232, 116, 42, 0.2),
+      0 0 16px rgba(232, 116, 42, 0.28);
   }
   50% {
     box-shadow:
-      0 0 0 9999px rgba(20, 15, 11, 0.62),
-      0 0 0 8px rgba(232, 116, 42, 0.42),
-      0 0 32px rgba(232, 116, 42, 0.56);
+      0 0 0 9999px var(--sh-tour-dim),
+      0 0 0 7px rgba(232, 116, 42, 0.34),
+      0 0 26px rgba(232, 116, 42, 0.42);
   }
-}
-
-body[data-night] .sh-tour-spotlight {
-  animation-name: sh-tour-spot-pulse-night;
 }
 
 @keyframes sh-tour-spot-pulse-night {
   0%, 100% {
     box-shadow:
-      0 0 0 9999px rgba(6, 10, 22, 0.74),
-      0 0 0 4px rgba(246, 194, 112, 0.28),
-      0 0 22px rgba(246, 194, 112, 0.4);
+      0 0 0 9999px var(--sh-tour-dim-night),
+      0 0 0 4px rgba(246, 194, 112, 0.24),
+      0 0 18px rgba(246, 194, 112, 0.34);
   }
   50% {
     box-shadow:
-      0 0 0 9999px rgba(6, 10, 22, 0.74),
-      0 0 0 8px rgba(246, 194, 112, 0.46),
-      0 0 34px rgba(246, 194, 112, 0.62);
+      0 0 0 9999px var(--sh-tour-dim-night),
+      0 0 0 7px rgba(246, 194, 112, 0.4),
+      0 0 28px rgba(246, 194, 112, 0.5);
   }
 }
 
@@ -98,7 +108,7 @@ body[data-night] .sh-tour-spotlight {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 11px;
+  padding: 5px 12px;
   border-radius: 999px;
   background: linear-gradient(135deg, #e8742a, #c95219);
   color: #fffdf9;
@@ -107,7 +117,7 @@ body[data-night] .sh-tour-spotlight {
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: 0.01em;
-  box-shadow: 0 6px 18px rgba(185, 83, 26, 0.42);
+  box-shadow: 0 6px 18px rgba(185, 83, 26, 0.38);
   white-space: nowrap;
 }
 
@@ -134,13 +144,15 @@ body[data-night] .sh-tour-tag {
   transform: translateX(-50%);
   width: min(calc(100vw - 24px), 356px);
   z-index: 10050;
-  background: rgba(255, 253, 249, 0.97);
+  background: linear-gradient(180deg, #fffefb 0%, #fff8f0 100%);
   color: #3e2c21;
-  border: 1.5px solid #e6c9a8;
-  border-radius: 16px;
-  padding: 10px 12px 10px;
-  box-shadow: 0 14px 36px rgba(62, 44, 33, 0.22), 0 3px 0 rgba(214, 190, 162, 0.45);
-  backdrop-filter: blur(10px);
+  border: 1.5px solid #e4c9ab;
+  border-radius: 18px;
+  padding: 12px 14px 12px;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.8) inset,
+    0 16px 36px rgba(62, 44, 33, 0.18),
+    0 3px 0 rgba(214, 190, 162, 0.4);
   font-family: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
   line-height: 1.45;
 }
@@ -162,10 +174,32 @@ body[data-night] .sh-tour-tag {
 }
 
 body[data-night] .sh-tour-card {
-  background: rgba(28, 37, 60, 0.96);
+  background: linear-gradient(180deg, rgba(32, 42, 68, 0.98), rgba(24, 32, 54, 0.98));
   color: #faf3e6;
-  border-color: rgba(246, 194, 112, 0.55);
+  border-color: rgba(246, 194, 112, 0.5);
   box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
+}
+
+.sh-tour-body {
+  display: block;
+}
+
+.sh-tour-card.is-enter-next .sh-tour-body {
+  animation: sh-tour-slide-in-next 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.sh-tour-card.is-enter-prev .sh-tour-body {
+  animation: sh-tour-slide-in-prev 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes sh-tour-slide-in-next {
+  from { opacity: 0; transform: translateX(16px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes sh-tour-slide-in-prev {
+  from { opacity: 0; transform: translateX(-16px); }
+  to { opacity: 1; transform: translateX(0); }
 }
 
 .sh-tour-head {
@@ -173,14 +207,14 @@ body[data-night] .sh-tour-card {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 7px;
 }
 
 .sh-tour-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 2px 9px;
+  padding: 3px 10px;
   border-radius: 999px;
   background: #ffe9d2;
   color: #b9531a;
@@ -224,7 +258,7 @@ body[data-night] .sh-tour-skip {
 }
 
 .sh-tour-title {
-  margin: 0 0 3px;
+  margin: 0 0 4px;
   font-size: 14.5px;
   font-weight: 700;
   color: #2a2420;
@@ -238,7 +272,7 @@ body[data-night] .sh-tour-title {
   margin: 0;
   font-size: 12px;
   color: #6b594c;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 body[data-night] .sh-tour-desc {
@@ -246,37 +280,45 @@ body[data-night] .sh-tour-desc {
 }
 
 .sh-tour-dots {
+  margin: 10px 0 12px;
+}
+
+.sh-tour-bars {
   display: flex;
-  gap: 5px;
-  margin: 8px 0 8px;
+  gap: 6px;
+  align-items: center;
+  height: 8px;
 }
 
-.sh-tour-dots span {
-  height: 4px;
-  flex: 1;
+.sh-tour-bars span {
+  flex: 1 1 0;
+  height: 6px;
   border-radius: 999px;
-  background: #eadbca;
-  transition: background 0.2s ease;
+  background: #e6d8c6;
+  transition: height 0.22s ease, background 0.22s ease, box-shadow 0.22s ease;
 }
 
-.sh-tour-dots span.done {
-  background: #f0a46b;
+.sh-tour-bars span.done {
+  background: #e8742a;
 }
 
-.sh-tour-dots span.active {
+.sh-tour-bars span.active {
+  height: 8px;
   background: #b9531a;
+  box-shadow: 0 0 0 3px rgba(185, 83, 26, 0.16);
 }
 
-body[data-night] .sh-tour-dots span {
-  background: rgba(255, 255, 255, 0.15);
+body[data-night] .sh-tour-bars span {
+  background: rgba(255, 255, 255, 0.16);
 }
 
-body[data-night] .sh-tour-dots span.done {
-  background: rgba(246, 194, 112, 0.55);
-}
-
-body[data-night] .sh-tour-dots span.active {
+body[data-night] .sh-tour-bars span.done,
+body[data-night] .sh-tour-bars span.active {
   background: #f6c270;
+}
+
+body[data-night] .sh-tour-bars span.active {
+  box-shadow: 0 0 0 3px rgba(246, 194, 112, 0.2);
 }
 
 .sh-tour-actions {
@@ -305,7 +347,7 @@ body[data-night] .sh-tour-hint {
 }
 
 .sh-tour-btn {
-  border-radius: 10px;
+  border-radius: 11px;
   font-size: 12px;
   font-weight: 600;
   padding: 6px 12px;
@@ -314,12 +356,18 @@ body[data-night] .sh-tour-hint {
   border: 1px solid #e4d4c2;
   background: #fffdf9;
   color: #5a4638;
+  transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.sh-tour-btn:active {
+  transform: translateY(1px) scale(0.98);
 }
 
 .sh-tour-btn.primary {
-  background: #b9531a;
+  background: linear-gradient(135deg, #e8742a, #b9531a);
   border-color: #b9531a;
   color: #fffdf9;
+  box-shadow: 0 6px 14px rgba(185, 83, 26, 0.24);
 }
 
 body[data-night] .sh-tour-btn {
@@ -329,9 +377,10 @@ body[data-night] .sh-tour-btn {
 }
 
 body[data-night] .sh-tour-btn.primary {
-  background: #f6c270;
+  background: linear-gradient(135deg, #f6c270, #e2a447);
   border-color: #f6c270;
   color: #2f2111;
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.28);
 }
 
 /* 引导按钮显式呈现「上一步 / 下一步」语义 */
@@ -378,7 +427,6 @@ body[data-tour-suspended] #sh-tour-ring {
   font-size: 11.5px;
   font-weight: 600;
   box-shadow: 0 4px 12px rgba(90, 70, 56, 0.12);
-  backdrop-filter: blur(8px);
   cursor: pointer;
 }
 
@@ -403,7 +451,7 @@ body[data-night] .sh-tour-reopen {
   stroke-linejoin: round;
 }
 
-/* 「我的」页面里的重看教程手账卡片（与连接知乎卡片风格统一） */
+/* 「我的」页面里的重看教程手账卡片 */
 .sh-tour-me-card[data-tour-me-card] {
   display: flex;
   align-items: center;
@@ -496,7 +544,11 @@ body[data-night] .sh-tour-reopen {
 
 @media (prefers-reduced-motion: reduce) {
   .sh-tour-highlight,
-  .sh-tour-spotlight {
+  .sh-tour-spotlight,
+  .sh-tour-card.is-enter-next .sh-tour-body,
+  .sh-tour-card.is-enter-prev .sh-tour-body,
+  .sh-tour-bars span,
+  .sh-tour-btn {
     animation: none !important;
     transition: none !important;
   }

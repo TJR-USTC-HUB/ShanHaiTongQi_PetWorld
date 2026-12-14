@@ -9,6 +9,7 @@ import {
   previewDemoReset,
   type DemoScenario,
 } from "@/server/admin/demo-datasets";
+import { isDemoPassEnabled } from "@/server/demo-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +44,8 @@ const actionSchema = z.discriminatedUnion("action", [
     .strict(),
 ]);
 
-function demoEnabled() {
-  return process.env.DEMO_MODE === "true";
+async function demoEnabled() {
+  return isDemoPassEnabled();
 }
 
 function demoDisabledResponse() {
@@ -90,7 +91,7 @@ export async function GET(_request: Request, context: { params: Promise<{ id: st
  */
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    if (!demoEnabled()) return demoDisabledResponse();
+    if (!(await demoEnabled())) return demoDisabledResponse();
     const admin = await requireAdmin();
     if (admin.role !== "SUPER") {
       return NextResponse.json(

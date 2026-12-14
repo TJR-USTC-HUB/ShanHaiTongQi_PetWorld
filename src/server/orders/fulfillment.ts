@@ -13,6 +13,9 @@ import { chooseExceptionAction, generateReportSummary, interpretObservation } fr
 import { evaluateCaptureTimes, normalizeCapturedAt, type CapturedAtSource } from "./capture-time";
 import { demoRoute, evaluateWalk, summarizeTrack, type TrackPoint } from "./walk-track";
 import { compareBeforeAfterImages, inspectEvidenceImage, isFeedingCheck, photoChecksFromContract, photoCompareChecksFromContract, readEvidencePreview, visionUnavailable, type EvidenceVisionResult, type PhotoCompareResult } from "@/server/ai/vision";
+import { demoUploadEnabled } from "@/server/demo-runtime";
+
+export { demoUploadEnabled };
 
 type Db = typeof defaultPrisma;
 type Location = { latitude?: number; longitude?: number; accuracyM?: number; capturedAt?: string; denied?: boolean; /** 演示坐标（服务区中心点），仅 DEMO_MODE 允许，并随定位记录保存，审计可见。 */ demo?: boolean };
@@ -134,8 +137,6 @@ export function withDemoCoordinates(order: { pricingSnapshot: Prisma.JsonValue |
 }
 /** 演示坐标不是真实定位：只有演示模式接受，且会被如实记录。 */
 export function assertDemoLocationAllowed(demo: boolean | undefined) { if (demo && !demoUploadEnabled()) throw new OrderError("CONFLICT", "仅演示模式允许使用演示定位"); }
-/** 演示上传开关：与 DEMO_MODE 同一个开关，生产环境默认关闭。 */
-export function demoUploadEnabled(env: Record<string, string | undefined> = process.env): boolean { return env.DEMO_MODE?.trim() === "true"; }
 
 export async function submitTaskEvidence(input: { taskId: string; actorId: string; buffer: Buffer; mimeType: string; captureToken?: string; evidenceRole: "BEFORE" | "AFTER" | "SINGLE"; idempotencyKey: string;
   /** CAMERA：站内相机（默认）。SYSTEM_CAMERA：系统相机/水印相机拍摄（浏览器无法证明确为现场实拍）。DEMO_UPLOAD：演示模式下从相册选图，来源如实记为补充上传。 */

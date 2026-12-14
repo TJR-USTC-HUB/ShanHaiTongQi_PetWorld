@@ -27,4 +27,11 @@
   --radius-sheet: 24px;
   --shadow-card: 2px 3px 0 rgba(196, 165, 136, .13), 0 12px 24px -14px rgba(122, 88, 66, .32);
   --shadow-sticker: 0 3px 0 #A83D29, 0 9px 18px rgba(201, 79, 53, .24);
+  /* Derived atmosphere / motion — stay on the oat + brand orange palette. */
+  --bg-wash: radial-gradient(circle at 18% 12%, rgba(252, 224, 206, .55), transparent 42%),
+    radial-gradient(circle at 86% 18%, rgba(229, 242, 236, .45), transparent 40%),
+    var(--bg);
+  --brand-soft-stroke: #d9a082;
+  --motion-fast: 150ms;
+  --motion-med: 280ms;
 }

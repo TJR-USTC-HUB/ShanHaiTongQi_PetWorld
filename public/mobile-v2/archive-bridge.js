@@ -266,7 +266,7 @@
     const current = pet();
     if (!current && !owner.loading) {
       if (!container.querySelector('[data-sample-onboarding]')) {
-        container.insertAdjacentHTML('afterbegin', onboardingCard());
+        container.insertAdjacentHTML('beforeend', onboardingCard());
       }
       return;
     }

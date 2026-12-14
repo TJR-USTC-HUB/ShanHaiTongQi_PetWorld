@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { loginDemoViaForm } from "./support/demo-login";
 
-/** 地址簿在 2026-12 改版：我的页入口 → 常用上门地址；表单改为「地图选点 + 手选省市 + 门牌号」。 */
+/** 地址簿：我的页入口 → 常用上门地址；表单为常显省市区 + 手动详细地址（无地图选点）。 */
 
 async function openAddressForm(page: import("@playwright/test").Page) {
   const heading = page.getByRole("heading", { name: /新增上门地址|编辑上门地址/ });
@@ -12,8 +12,6 @@ async function openAddressForm(page: import("@playwright/test").Page) {
 }
 
 async function pickRegion(page: import("@playwright/test").Page, city: string, district: string) {
-  const toggle = page.getByRole("button", { name: "手选省市" });
-  if (await toggle.count()) await toggle.click();
   await page.getByLabel("省 / 直辖市").selectOption("北京市");
   await page.getByLabel("城市").selectOption(city);
   await page.getByLabel("区 / 县").selectOption(district);

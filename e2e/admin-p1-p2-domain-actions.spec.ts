@@ -208,7 +208,7 @@ test("P1/P2 真实后台页面：任务重验、补交材料、撤回错图、�
 
     // 7. P2 Provider Qualification Document Maintenance & Supplement on /admin/reviews/[id]
     await page.goto(`/admin/reviews/${application.id}`);
-    await expect(page.getByRole("heading", { name: "注册审核详情" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "宠托师审核详情" })).toBeVisible();
     const docMaintain = page.locator(`[data-admin-doc-maintain="${initialDoc.id}"]`);
     await docMaintain.locator("summary").click();
     await docMaintain.getByLabel("材料状态").selectOption("ACCEPTED");

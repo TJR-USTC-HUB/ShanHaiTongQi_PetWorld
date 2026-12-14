@@ -453,17 +453,35 @@ describe("扩展业务清理作用域：真实数据库集成", () => {
     expect(await prisma.media.findUnique({ where: { id: otherMedia } })).not.toBeNull();
   });
 
-  it("ProviderApplication（pending）连带私有 reviewLog 一并删除恢复", async () => {
+  it("ProviderApplication（pending）禁止删除", async () => {
+    const applicant = await makeUser("app-pending-block");
+    const appId = await makeProviderApplication(applicant);
+    const preview = await previewDelete(actor, "provider-applications", appId, {
+      reason: `${scope}-pending-app`,
+      idempotencyKey: key(),
+    });
+    expect(preview.restricted).toBe(true);
+    await expect(
+      executeDelete(actor, "provider-applications", appId, {
+        previewId: preview.previewId,
+        expectedRevision: preview.expectedRevision,
+        reason: `${scope}-pending-app`,
+        idempotencyKey: key(),
+      }),
+    ).rejects.toMatchObject({ code: "DELETE_RESTRICTED" });
+  });
+
+  it("ProviderApplication（rejected）连带私有 reviewLog 一并删除恢复", async () => {
     const applicant = await makeUser("app-applicant");
     const appId = await makeProviderApplication(applicant);
+    await prisma.providerApplication.update({ where: { id: appId }, data: { status: "rejected" } });
     const log = await prisma.providerReviewLog.create({
       data: {
         applicationId: appId,
         applicationVersion: 1,
         adminId: actor.id,
         action: "note",
-        checklist: {}
-          ,
+        checklist: {},
         idempotencyKey: `${scope}-log-${randomUUID()}`,
       },
     });
@@ -481,9 +499,8 @@ describe("扩展业务清理作用域：真实数据库集成", () => {
     const res = await restoreJob("provider-applications", appId, exec.jobId);
     expect(res.restored).toBe(true);
     const appRestored = await prisma.providerApplication.findUniqueOrThrow({ where: { id: appId } });
-    expect(appRestored.status).toBe("pending");
+    expect(appRestored.status).toBe("rejected");
     expect(appRestored.bio).toBe(`${scope}-app-bio`);
-    // reviewlog 也恢复
     expect(await prisma.providerReviewLog.findUnique({ where: { id: log.id } })).not.toBeNull();
   });
 

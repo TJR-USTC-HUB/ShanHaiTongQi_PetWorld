@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { Prisma } from "@prisma/client";
+import { Prisma, ProviderStatus, ProviderType } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/server/db";
 import { V5ApiError } from "@/lib/auth/guard";
@@ -8,6 +8,20 @@ import { sceneAssetUrl, validateSceneUrl } from "@/server/pocket/scenes";
 import { recordAdminAction } from "./audit";
 
 import { adminListFields, createdAtRange, dateRangeError, isOrderedDateRange, listPagination } from "./list-query";
+
+/** Admin-granted sitter defaults: listed, approved, nationwide coverage for hand testing. */
+const ADMIN_SITTER_RADIUS_M = 2_000_000_000;
+const ADMIN_SITTER_TIERS = [
+  { maxDistanceM: 3000, priceCents: 3000 },
+  { maxDistanceM: 5000, priceCents: 3500 },
+  { maxDistanceM: 7000, priceCents: 4000 },
+  { maxDistanceM: 9000, priceCents: 4500 },
+  { maxDistanceM: ADMIN_SITTER_RADIUS_M, priceCents: 4500 },
+] as const;
+
+const OPEN_SITTER_ORDER_STATUSES = [
+  "DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING",
+] as const;
 
 export const adminPetsListSchema = z.object({
   ...adminListFields,
@@ -32,8 +46,11 @@ const petPatchSchema = z.object({
 }).strict().refine((value) => Object.keys(value).length > 0, "请填写修改内容");
 // Wallet adjustments must be accompanied by a trimmed operator reason (3..500 chars).
 export const walletAdjustmentReasonSchema = z.string().trim().min(3, "请填写余额调整原因（至少 3 个字）").max(500, "余额调整原因不能超过 500 个字");
+const identityRoleSchema = z.enum(["owner", "sitter"]);
 const userPatchSchema = z.object({
   displayName: z.string().trim().min(1).max(80).optional(),
+  /** owner = 仅主人；sitter = 授予已通过可接单的宠托师档案。 */
+  identityRole: identityRoleSchema.optional(),
   walletDeltaCents: z.number().int().min(-2147483647).max(2147483647).optional(),
   walletAdjustmentReason: walletAdjustmentReasonSchema.optional(),
   unlinkOAuthId: z.string().min(1).max(128).optional(),
@@ -42,6 +59,72 @@ const userPatchSchema = z.object({
   .refine((value) => value.walletDeltaCents === undefined || value.walletAdjustmentReason !== undefined, "余额调整请填写原因");
 export const maskPhone = (phone: string | null) => phone ? phone.length >= 7 ? `${phone.slice(0, 3)}****${phone.slice(-4)}` : "****" : null;
 const ownerSelect = { id: true, displayName: true, phone: true } as const;
+
+function deriveIdentityRole(profiles: Array<{ status: ProviderStatus; isListed: boolean }>): "owner" | "sitter" {
+  return profiles.some((profile) => profile.status === ProviderStatus.approved && profile.isListed) ? "sitter" : "owner";
+}
+
+async function applyIdentityRole(tx: Prisma.TransactionClient, userId: string, identityRole: "owner" | "sitter") {
+  if (identityRole === "sitter") {
+    const existing = await tx.providerProfile.findFirst({
+      where: { userId },
+      orderBy: [{ status: "asc" }, { createdAt: "asc" }],
+      select: { id: true, type: true },
+    });
+    if (existing) {
+      await tx.providerProfile.update({
+        where: { id: existing.id },
+        data: {
+          status: ProviderStatus.approved,
+          isListed: true,
+          suspendedAt: null,
+          suspendReason: null,
+          demoFlag: true,
+        },
+      });
+      return { identityRole, providerProfileId: existing.id, granted: false as const };
+    }
+    const created = await tx.providerProfile.create({
+      data: {
+        userId,
+        type: ProviderType.individual,
+        businessName: "管理员开通的宠托师",
+        serviceTypes: ["PET_HOME_VISIT", "PET_GROOMING", "DOG_WALKING"],
+        species: ["全部"],
+        districts: ["全国"],
+        priceText: "示例价格：80 元/次",
+        bio: "由后台管理员开通的宠托师身份，可接单履约。",
+        status: ProviderStatus.approved,
+        linkedPublicPetIds: [],
+        isExample: false,
+        isListed: true,
+        latitude: 39.983,
+        longitude: 116.307,
+        serviceRadiusM: ADMIN_SITTER_RADIUS_M,
+        tierPricing: ADMIN_SITTER_TIERS,
+        demoFlag: true,
+      },
+    });
+    return { identityRole, providerProfileId: created.id, granted: true as const };
+  }
+
+  const openSitterOrders = await tx.order.count({
+    where: { sitterId: userId, status: { in: [...OPEN_SITTER_ORDER_STATUSES] } },
+  });
+  if (openSitterOrders > 0) {
+    throw new V5ApiError("CONFLICT", "该用户仍有进行中的服务订单，不能改为仅主人身份", 409);
+  }
+  await tx.providerProfile.updateMany({
+    where: { userId },
+    data: {
+      isListed: false,
+      status: ProviderStatus.suspended,
+      suspendedAt: new Date(),
+      suspendReason: "管理员设为仅主人身份",
+    },
+  });
+  return { identityRole, providerProfileId: null, granted: false as const };
+}
 
 /** Extract the operator-supplied reason into a bounded, safe audit detail value. */
 function auditWalletReason(body: unknown): string | undefined {
@@ -169,10 +252,52 @@ export async function listAdminUsers(input: z.infer<typeof adminUsersListSchema>
     createdAt: { createdAt: sortDir },
   }[sortBy];
   const [users, total] = await Promise.all([
-    prisma.user.findMany({ where, select: { id: true, displayName: true, phone: true, walletCents: true, createdAt: true, oauthIdentities: { select: { id: true, provider: true, displayName: true } }, _count: { select: { pets: true, ownedOrdersV13: true, sitterOrdersV13: true } } }, orderBy: [orderBy, { id: sortDir }], skip, take: pageSize }),
+    prisma.user.findMany({
+      where,
+      select: {
+        id: true,
+        displayName: true,
+        phone: true,
+        walletCents: true,
+        createdAt: true,
+        oauthIdentities: { select: { id: true, provider: true, displayName: true } },
+        _count: { select: { pets: true, ownedOrdersV13: true, sitterOrdersV13: true } },
+      },
+      orderBy: [orderBy, { id: sortDir }],
+      skip,
+      take: pageSize,
+    }),
     prisma.user.count({ where }),
   ]);
-  return { users: users.map((user) => ({ ...user, phone: maskPhone(user.phone) })), total, page, pageSize };
+  // ProviderProfile.userId is a loose FK (no Prisma relation on User); load in a second query.
+  const profiles = users.length
+    ? await prisma.providerProfile.findMany({
+      where: { userId: { in: users.map((user) => user.id) } },
+      select: { userId: true, status: true, isListed: true, businessName: true },
+      orderBy: { createdAt: "asc" },
+    })
+    : [];
+  const profilesByUser = new Map<string, Array<{ status: ProviderStatus; isListed: boolean; businessName: string | null }>>();
+  for (const profile of profiles) {
+    if (!profile.userId) continue;
+    const list = profilesByUser.get(profile.userId) ?? [];
+    list.push({ status: profile.status, isListed: profile.isListed, businessName: profile.businessName });
+    profilesByUser.set(profile.userId, list);
+  }
+  return {
+    users: users.map((user) => {
+      const userProfiles = profilesByUser.get(user.id) ?? [];
+      return {
+        ...user,
+        phone: maskPhone(user.phone),
+        identityRole: deriveIdentityRole(userProfiles),
+        providerSummary: userProfiles[0]?.businessName ?? null,
+      };
+    }),
+    total,
+    page,
+    pageSize,
+  };
 }
 
 export async function patchAdminUser(adminId: string, id: string, request: Request) {
@@ -189,11 +314,25 @@ export async function patchAdminUser(adminId: string, id: string, request: Reque
       if (!user.phone && await tx.oAuthIdentity.count({ where: { userId: id } }) <= 1) throw new V5ApiError("CONFLICT", "请先绑定手机号或其他登录账号", 409);
       await tx.oAuthIdentity.delete({ where: { id: identity.id } });
     }
+    const identityResult = body.identityRole !== undefined
+      ? await applyIdentityRole(tx, id, body.identityRole)
+      : null;
     await tx.user.update({ where: { id }, data: { ...(body.displayName !== undefined ? { displayName: body.displayName } : {}), ...(body.walletDeltaCents !== undefined ? { walletCents: balance } : {}) } });
     if (body.walletDeltaCents !== undefined) {
       // Ledger and audit both record the real admin-supplied reason; balance never moves without a ledger row.
       await tx.walletEntry.create({ data: { userId: id, kind: "ADMIN_ADJUSTMENT", amountCents: body.walletDeltaCents, balanceAfterCents: balance, idempotencyKey: `admin:${key}`, simulated: true } });
     }
-    return { id, updated: true, walletCents: balance };
+    return {
+      id,
+      updated: true,
+      walletCents: balance,
+      ...(identityResult
+        ? {
+          identityRole: identityResult.identityRole,
+          identityGranted: identityResult.granted,
+          ...(identityResult.providerProfileId ? { providerProfileId: identityResult.providerProfileId } : {}),
+        }
+        : {}),
+    };
   });
 }

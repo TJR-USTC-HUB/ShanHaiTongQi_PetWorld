@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { handleError, jsonOk } from "@/app/api/_utils";
 import { requireAdmin } from "@/server/admin/auth";
-import { createVetCard, listKnowledgeCards } from "@/server/knowledge/store";
+import { listKnowledgeCatalog } from "@/server/knowledge/catalog";
+import { createVetCard } from "@/server/knowledge/store";
 
 const REVIEWERS = ["REVIEWER", "SUPER"] as const;
 
@@ -9,8 +10,12 @@ export async function GET(request: Request) {
   try {
     await requireAdmin([...REVIEWERS]);
     const url = new URL(request.url);
-    const cards = await listKnowledgeCards({ library: url.searchParams.get("library") ?? undefined, status: url.searchParams.get("status") ?? undefined, q: url.searchParams.get("q") ?? undefined });
-    return jsonOk({ cards }, { headers: { "cache-control": "no-store" } });
+    const { cards, catalog } = await listKnowledgeCatalog({
+      library: url.searchParams.get("library") ?? undefined,
+      status: url.searchParams.get("status") ?? undefined,
+      q: url.searchParams.get("q") ?? undefined,
+    });
+    return jsonOk({ cards, catalog }, { headers: { "cache-control": "no-store" } });
   } catch (error) { return handleError(error); }
 }
 

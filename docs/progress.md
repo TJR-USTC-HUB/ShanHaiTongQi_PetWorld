@@ -1,3 +1,223 @@
+## 2026-12-14 03:20 知识目录可插拔 + 复选框尺寸 [完成]
+- 做了什么：CardEditor「兽医意见」复选框改 `admin-check-inline`，不再套用整行输入框高度。知识卡片目录与仓库 `knowledge/` 种子解耦：`listKnowledgeCatalog` + 契约 `knowledge-catalog.ts`；默认只读 PostgreSQL 已有行，不再在列表请求里 `syncSeedCards`；`KNOWLEDGE_CATALOG_BACKEND=external` 时只读占位。顶栏展示数据源徽标并更新页头说明。
+- 验收结果：`eslint`（catalog、AdminKnowledge、useKnowledgeCards、cards route）通过；`vitest run tests/knowledge-catalog.test.ts tests/knowledge-store.test.ts` 8 passed。
+- 改动：`knowledge-catalog.ts`（契约+server）、`store.ts`、`cards/route.ts`、`useKnowledgeCards.ts`、`AdminKnowledge.tsx`、`admin.css`、`knowledge/page.tsx`、`tests/knowledge-catalog.test.ts`
+- 契约变更：新增 `src/lib/contracts/knowledge-catalog.ts`（目录后端元数据）
+- fake / 真实模型：无
+- 遗留问题：外部目录拉取逻辑待接；运行时 RAG 仍走种子+库覆盖（与后台目录分离）；库里若已有历史同步的种子行仍会显示直到清理或改 external
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-14 03:18 知识卡片列表改表格 + 右侧抽屉详情 [完成]
+- 做了什么：知识卡片 Tab 从大卡片网格改为 `admin-table` 逐行列表；点行或「打开」用 `AdminNativeDrawer` 展示详情、通过/改写/下线，「新写卡片」也在抽屉内完成（与宠物档案同一交互）。
+- 验收结果：`eslint src/components/admin/AdminKnowledge.tsx` 通过。请在 `/admin/knowledge` 点行确认列表与抽屉。
+- 改动：`AdminKnowledge.tsx`、`admin.css`、`docs/progress.md`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：待处理信号 / 回答审核 Tab 仍为卡片网格
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-14 03:15 后台顶栏待办铃铛 [完成]
+- 做了什么：顶栏账号区加铃铛，按角色拉待办队列（审核员看申请/知识，客服看投诉/工单，超管全看），红点数字 + 下拉直达对应列表；每 60 秒刷新。
+- 验收结果：`eslint` 通过（notifications route、AdminNotificationBell、AdminShell）。`tsc --noEmit` 仓库里已有 `.next-e2e` 与 `AdminTableHover` 报错，与本改动无关。请打开 `/admin` 点铃铛核对数字与跳转。
+- 改动：`src/app/api/admin/notifications/route.ts`、`AdminNotificationBell.tsx`、`AdminShell.tsx`、`admin.css`、`docs/progress.md`
+- 契约变更：无（新增后台只读接口，非领域契约）
+- fake / 真实模型：无
+- 遗留问题：知识库三个 Tab 仍是页内状态，铃铛只能跳到 `/admin/knowledge` 首页；等待补证工单不计入（主要等人补材料）。
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-14 03:10 后台表格悬停改为弹簧跟手高亮条 [完成]
+- 做了什么：按 Vivid data-table 接独立高亮层：行间 Y 轴弹簧（k=520, zeta=0.7）、圆角条 scale(.985,.8) 弹入、multiply 叠色、左侧细条；不再给单元格刷底色。
+- 验收结果：改动文件 eslint 待跑。请刷新 `/admin/reviews` 在行间快速划过，高亮条应跟手滑过去而不是每行闪一下。
+- 改动：`AdminTableHover.tsx`、`AdminShell.tsx`、`admin.css`、`admin-domain-lists.css`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：无
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-14 03:05 后台表格行悬停对齐 Vivid 高亮条 [完成]
+- 做了什么：去掉整格涂橙。行悬停改为圆角浅底（品牌色 6.5%）、左右圆角、左侧 2.5px 强调条和轻阴影，贴近 [Vivid data table](https://www.vividsites.app/api/component/data-table/index.html) 的浮动高亮条；勾选行用松绿色浅底。
+- 验收结果：纯 CSS，未跑单测。请在 `/admin/reviews` 把鼠标划过数据行对照参考页。
+- 改动：`admin.css`、`admin-domain-lists.css`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：未做参考页的独立 JS 跟随层与 scale 弹入，用行内伪元素近似
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-14 03:00 批量操作并入筛选行 + 审核详情单列 [完成]
+- 做了什么：批量工具条改为与「应用筛选 / 重置筛选 / 刷新」同一行的紧凑控件，不再单独占一块把表格挤下去。宠托师审核详情改为全宽单列：资料 → 记录 → 底部「人工审核决定」。
+- 验收结果：改动文件 eslint 未报错。未跑 e2e；请在 `/admin/reviews` 勾选一行、打开详情看布局。
+- 改动：`AdminListControls.tsx`、`AdminBatchToolbar.tsx`、`admin-domain-lists.css`、`admin.css`、`Reviews.tsx`、`AdminUsers.tsx`、`AdminPets.tsx`、`Complaints.tsx`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：勾选后筛选行会换行，但不再把整块表格往下顶一大段
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-14 02:55 后台表格行悬停暖纸高亮 [完成]
+- 做了什么：后台 `admin-table` 行悬停改为浅橙暖纸底（`--brand-soft` 与 `--surface` 混合），勾选行用松绿浅底；粘滞操作列同步变色，避免右侧仍是白底。
+- 验收结果：未跑单测（纯 CSS）。需在 `/admin/reviews` 等列表用鼠标划过行确认。
+- 改动：`admin.css`、`admin-domain-lists.css`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：无
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-14 02:50 宠托师出发点可点 + 后台审核队列/详情收口 [完成]
+- 做了什么：①出发点三个按钮加大、可点、手风琴不再截点击；②后台导航与标题「注册审核」改为「宠托师审核」；③列表点行或「打开」进详情；④「维护」文案说明为数据管理抽屉；⑤仅 `REJECTED` 显示删除，多选可批量可恢复删除（服务端同样拦截非未通过）；⑥详情改为左右分栏排版。
+- 验收结果：`node --check public/pet-world-sitter.js` 通过；改动文件 eslint 无输出；`pnpm exec vitest run tests/business-cleanup-extended.test.ts` 19 passed。未跑 e2e；请硬刷新 `/pet-world.html` 后再点出发点。后台需超管才能删除。
+- 改动：`pet-world.html`、`pet-world-sitter.js`、`Reviews.tsx`、`admin.css`、`AdminShell.tsx`、`adminBatchActions.ts`、`business-cleanup.ts`、`ManagedDomainEntry.tsx`、相关 e2e 文案、`tests/business-cleanup-extended.test.ts`
+- 契约变更：无（删除仍走 `PREVIEW_DELETE` → `EXECUTE_DELETE`）
+- fake / 真实模型：无
+- 遗留问题：待审核默认筛选项下看不到未通过记录，批量删除前请改筛「未通过」
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 22:05 成为宠托师流程与表单收口（修订）[完成]
+- 做了什么：①清库脚本 `scripts/clear-admin-only.ts` 仅保留 AdminAccount + ADMIN User；②去掉顶栏 role-switch，「我的」pill 为成为/进入宠托师（`/api/auth/me` 增加 `sitterListed`）；③申请页各状态默认只读摘要，点「修改资料」才展开五段手风琴；④免审字段 `PATCH /api/sitter/profile`（businessName/bio/species/经验附件）不改审核状态；需审字段仍 `POST /api/provider-applications` 升版 pending 并下架；⑤申请体支持 `businessName`；⑥后台注册审核详情标明本次需审项。
+- 验收结果：`node --check` public/pet-world-sitter.js、owner.js 通过；改动文件 eslint 0 warning；`vitest run tests/a3.provider-flow.test.ts` 4 passed。浏览器 390 手测需刷新后走：新主人 → 成为宠托师 → 保存免审 / 提交审核 → `/admin/reviews`。
+- 改动：`clear-admin-only.ts`、`pet-world.html`、`pet-world-owner.js`、`pet-world-sitter.js`、`providers/index.ts`、`sitter-overview.ts`、`api/sitter/profile`、`api/provider-applications`、`api/auth/me`、`Reviews.tsx`
+- 契约变更：`PATCH /api/sitter/profile` 新增；`POST /api/provider-applications` 可选 `businessName`；`GET /api/auth/me` 增加 `sitterListed`、`phone`
+- fake / 真实模型：无
+- 遗留问题：清库后手机端需重新注册主人再测；pending 中再提交会升版本仍进审核队列
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 21:30 宠托师资料表单收口（报价/区选/附件/出发点）[完成]
+- 做了什么：三档固定报价改为自填「公里 + 元」一档；参考价 tips 改列表排版；区/县一律下拉（无清单时全市/其他手填），镇乡仍选填；去掉服务区域说明长标签；经验附件支持一次多选；新增「使用所选区域中心」作出发点（地区库近似坐标）。
+- 验收结果：`node --check` 通过。需刷新宠托师完善资料页手测。
+- 改动：`pet-world-sitter.js`、`pet-world-districts.js`
+- 契约变更：无（仍提交单档 tierPricing）
+- fake / 真实模型：无
+- 遗留问题：无区划清单城市仅有「全市 / 其他手填」
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 21:20 宠托师资料：防闪屏 + 区域级联 + 经验附件 + 报价提示 [完成]
+- 做了什么：①未通过审核填表时跳过 8s 轮询重绘，并用 draft 保住输入，避免闪屏；②服务区域改为国→省→市→区/县级联选择（镇/乡可选），芯片多选，全国/全球快捷；③服务经验支持 EXPERIENCE_PROOF 附件上传并随申请关联；④三档报价上方统一参考价格 tips。
+- 验收结果：`node --check public/pet-world-sitter.js` 通过；相关 eslint 0 warning。未跑全量 e2e；需在 390 宽宠托师未建档页手测。
+- 改动：`pet-world-sitter.js`、`report-storage.ts`、`provider-applications` API、`providers/index.ts`、`orders/area.ts`
+- 契约变更：`POST /api/provider-applications/report` 支持 `type`；申请体可选 `experienceDocumentIds`
+- fake / 真实模型：无
+- 遗留问题：regions.json 无镇/乡清单，镇乡为手填；首页未改
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 20:55 后台列表批量操作（共享→用户→宠/审/诉）[完成]
+- 做了什么：新增 `useAdminSelection` + `AdminBatchToolbar`；用户/宠物列表串行 `PREVIEW_DELETE`→`EXECUTE_DELETE` 可恢复删除；审核列表批量 `REJECT`；投诉列表仅对 `SUBMITTED` 批量受理。未改首页。
+- 验收结果：改动文件 eslint 0 warning；全仓 `tsc` 仍有既有 `.next-e2e` 噪声，与本次无关。未跑全量 e2e。
+- 改动：`useAdminSelection.ts`、`AdminBatchToolbar.tsx`、`adminBatchActions.ts`、`AdminUsers`/`AdminPets`/`Reviews`/`Complaints`、`reviews/page.tsx`、`admin-domain-lists.css`
+- 契约变更：无（复用既有单条 API，前端串行）
+- fake / 真实模型：无
+- 遗留问题：批量不新开服务端 batch API；审核列表页现允许 REVIEWER 进入并批量驳回
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 18:40 修复 .next 损坏导致全站 500 [完成]
+- 做了什么：先前 `next build` 与长跑 `pnpm dev` 并发踩坏 `.next`（缺 `routes-manifest.json`），手机/登录/后台均 500；已停旧进程、清 `.next`、`prisma generate`、重启 `pnpm dev`。
+- 验收结果：`/`、`/login`、`/admin/login` 均 HTTP 200。
+- 改动：无业务代码；仅本地缓存与进程
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：不要在 `pnpm dev` 运行时再跑 `next build`
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 18:35 开屏加时 + 修复后台编译 [完成]
+- 做了什么：①开屏 `SPLASH_DURATION_MS` 与进度条 2.2s→2.7s（+500ms），跳过倒计时改为 3s；②修复 `fulfillment.ts` 中 `demoUploadEnabled` 仅 re-export 无本地绑定导致编译失败；③AdminShell 改为从 `lib/contracts/demo-runtime` 取类型，避免客户端拉入服务端模块。
+- 验收结果：相关 eslint 0 warning；未宣称全量 build（存量 `.next-e2e` 类型噪声仍在）。
+- 改动：`AppCover.tsx`、`globals.css`、`fulfillment.ts`、`AdminShell.tsx`、`lib/contracts/demo-runtime.ts`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：无
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 18:05 后台演示放行运行时开关 [完成]
+- 做了什么：新增可剔除包 `src/server/demo-runtime/`（env 总闸 + DB 运行时开关）；后台顶栏 SUPER 可开/关「演示放行」；`isDemoSuper`/审核/投诉/工单/数据集/上传定位等收口到该闸门；缺资料仍走既有测试填充与 `demoOverride` 留痕。
+- 验收结果：迁移 `20261213180000_admin_runtime_setting` 已 apply；`vitest` demo-runtime 5/5 通过；相关 eslint 0 warning。`prisma generate` 因本机占用 query_engine 报 EPERM，但 client 已含 `adminRuntimeSetting`。
+- 改动：`prisma/schema`+migration、`demo-runtime/*`、`AdminShell`/`admin.css`、admin 审核/订单/投诉页、demo-datasets/auth/fulfillment 等入口
+- 契约变更：`GET/PATCH /api/admin/demo-runtime`；设置键 `demo_pass_enabled`
+- fake / 真实模型：无
+- 遗留问题：生产需不设 `DEMO_MODE`/`DEMO_RUNTIME_ALLOWED`；重启占用 Prisma 的 `pnpm dev` 后可再 generate
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 17:45 本地库清空：仅保留宠托师身份 [完成]
+- 做了什么：对本机库执行清理脚本，截断业务表（订单/宠物/地址/会话等），删除非宠托师用户与未绑定示例服务者；保留 B/C 宠托师账号+ProviderProfile，以及 ADMIN 账号与 AdminAccount。
+- 验收结果：清理后 users=3、providers=2、orders=0、pets=0、addresses=0、agentSessions=0；保留 B「海淀猫咪专科」、C「山野照护示例店」（approved+listed），主人 A 已删除。
+- 改动：新增 `scripts/clear-keep-sitter-identity.ts`（本机一次性清理）
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：主人手测需重新登录/注册账号；演示种子若再跑 `pnpm db:seed` 会重新写入 A 与示例宠物
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 17:35 地址簿去地图 + 补区县 + 自定义标签 [完成]
+- 做了什么：①地址页去掉地图选点（删除 `AddressMapPicker`），仅保留电商式省市区表单；②`regions.json` 为沪津渝及深广杭宁汉成等 25 城补充区县清单（含深圳龙华区）；③地址标签增加「自定义」并放宽契约为 1–12 字短标签。
+- 验收结果：`eslint` 相关文件 0 warning；`vitest` `districts`+`address-book` 8/8 通过。
+- 改动：`AddressBook.tsx`、`AddressMapPicker.tsx`（删除）、`public/regions.json`、`public/pet-world-districts.js`、`src/lib/regions.ts`、`service-address.ts`、`tests/districts.test.ts`、`e2e/address-book.spec.ts`
+- 契约变更：`serviceAddressLabelSchema` 由枚举改为 `string(1..12)`
+- fake / 真实模型：无
+- 遗留问题：仍有部分城市无区县清单，无清单时区字段仍为手动输入
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 17:28 地址簿改为电商式常显省市区表单 [完成]
+- 做了什么：去掉「地区摘要卡 / 收起地区 / 手选省市」折叠交互；表单改为淘宝/京东式列表行：国家/地区、所在地区（省市区常显）、详细地址（仅手动）、标签、默认；地图选点只回填省市区，门牌不自动写入；区/市若不在字典中仍保留当前值可选。
+- 验收结果：`pnpm exec eslint src/components/address/AddressBook.tsx --max-warnings 0` 通过。未跑 e2e（既有用例已按 getByLabel 省/市/区）。
+- 改动：`src/components/address/AddressBook.tsx`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：请硬刷新 `/addresses` 确认不再出现橙底摘要卡
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 17:07 后台图标/按钮/缩放样式 + 地址地图选点回填 [完成]
+- 做了什么：①陪伴区侧栏改用 PawPrint / Sparkles / Star；②表格操作统一为「打开 / 维护 / 删除」实心按钮，去掉误用退出图标的 link 按钮；③后台 toolbar 限制搜索框放大、去掉 vw clamp、收紧中窄屏字号；④地图拖动选点用最新坐标反查，失败也回填坐标+本地区划，省市区/门牌可更新。
+- 验收结果：相关 ESLint 0 error（存量 img/a11y warning）；`tests/addresses-geocoding.test.ts` 17/17 通过。未跑全量 e2e。
+- 改动：`AdminShell.tsx`、`admin.css`、`admin-domain-lists.css`、`AdminPets/Users/Orders/Reviews/Companion`、`AddressMapPicker.tsx`、`AddressBook.tsx`
+- 契约变更：无
+- fake / 真实模型：无
+- 遗留问题：无地图商业密钥时反查走 Nominatim/本地区划兜底，门牌仍需用户确认
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
+## 2026-12-13 16:58 三角色手测：后台账号 + 主人无模拟数据 + 管理员设身份 [完成]
+- 做了什么：①本机创建后台超管（写入 `.env.local` 的 `ADMIN_BOOTSTRAP_*`，密码仅对话告知一次，不入库文档）；②种子改为主人 A（`13800000001`）仅登录账号、清空宠物/订单/地址/服务者档案，宠托师 B/C 保留模拟接单档案；③`/admin/users` 可设置用户身份（仅主人 / 宠托师可接单），授予时 upsert 已通过可接单档案，收回时有进行中服务单返回 409。
+- 验收结果：定向 Vitest `pets-users` 26/26 通过；相关 ESLint 0 error；`tsc` 本改动文件无新增报错（存量 `.next-e2e` 类型噪声与本轮无关）；库内核对 A 宠物/订单/服务者档案均为 0，C 仍为 approved+listed「山野照护示例店」。未跑全量 verify。
+- 改动：`prisma/seed.ts`、`src/server/admin/pets-users.ts`、`src/components/admin/AdminUsers.tsx`、`src/app/api/admin/__tests__/pets-users.test.ts`、`scripts/bootstrap-admin.ts`（支持 `.env.local`）
+- 契约变更：`PATCH /api/admin/users/:id` 新增可选 `identityRole: owner|sitter`
+- fake / 真实模型：未涉及模型
+- 遗留问题：主人钱包仍为库表默认演示余额（SIMULATED，供手测付款），非业务种子；若本地已有非 demoKey 的主人脏数据需另清
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交
+
 ## 2026-12-11 GitHub整合交付基线 [提交准备完成]
 
 - 用户授权本地 `feat/local-integrated-review-20261210` 完成现有 `5743564` + `733e74e` 合并并 push 本分支；新增功能基线链接、README 与 AGENTS 入口。

@@ -86,9 +86,8 @@ test("V5 移动端主流程与视觉巡检", async ({ page }) => {
       const phone = page.getByLabel("手机号", { exact: true });
       const code = page.getByLabel("验证码", { exact: true });
       const submit = page.getByRole("button", { name: "进入山海同栖", exact: true });
-      const zhihu = page.getByRole("button", { name: /知乎资料/ });
 
-      for (const control of [phone, code, submit, zhihu]) {
+      for (const control of [phone, code, submit]) {
         await expect.soft(control).toBeVisible();
         await expect.soft(control).toBeInViewport({ ratio: 1 });
       }
@@ -96,7 +95,7 @@ test("V5 移动端主流程与视觉巡检", async ({ page }) => {
         await expect.soft(wrap).toHaveCSS("border-radius", "14px");
       }
       await expect.soft(submit).toHaveClass(/\blogin-v2-submit\b/);
-      await expect.soft(zhihu).toHaveClass(/\blogin-v2-zhihu\b/);
+      await expect.soft(page.getByRole("button", { name: /知乎/ })).toHaveCount(0);
       await auditPage(page, "/login", "01-login.png");
     });
 

@@ -23,7 +23,9 @@
       if (!el.isConnected) { bindings.delete(el); return; }
       if (el.offsetWidth === 0) return;
       if (scope !== currentScope()) {
-        scope = currentScope(); position = { side: 'right', fraction: .48 };
+        scope = currentScope();
+        const homeTour = el.id === 'sh-tour-reopen' && location.pathname === '/mobile/home';
+        position = { side: 'right', fraction: homeTour ? .59 : .48 };
         try { const saved = JSON.parse(localStorage.getItem(key()) || 'null'); if (saved && ['left','right'].includes(saved.side) && Number.isFinite(saved.fraction)) position = saved; } catch {}
       }
       const b = limits(el);

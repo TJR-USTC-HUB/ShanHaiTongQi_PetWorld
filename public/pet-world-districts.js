@@ -1,5 +1,5 @@
-/* 手机端共用：服务地区（全球国家 → 中国省 → 市 → 北京区）。数据来自 /regions.json（服务端和旧页面也读同一份）。
- * 坐标是近似中心点（城市中心/首都/国家中心），只用于估算距离和匹配服务方；精确位置请用手机定位。
+/* 手机端共用：服务地区（全球国家 → 中国省 → 市 → 区）。数据来自 /regions.json（服务端和旧页面也读同一份）。
+ * 坐标是近似中心点（区/城市/首都/国家中心），只用于估算距离和匹配服务方；精确位置请用手动门牌。
  * 页面里用 PetWorldDistricts.ready 等数据加载完再渲染地址表单。 */
 (function (root, factory) {
   const api = factory(root);
@@ -35,21 +35,28 @@
       const p = province(provinceName);
       return (p ? p.cities : []).map((item) => option(item.n, item.n, item.n === selected)).join('') + option('其他城市（手动填写）', '其他城市（手动填写）', false);
     },
-    /** 北京才有区下拉；其他地方让用户填区/县 */
+    /** 有区划清单的城市用下拉（与主人地址页同一份 regions.json）。 */
     hasDistrictList: function (provinceName, cityName) { const c = cityOf(provinceName, cityName); return Boolean(c && c.districts && c.districts.length); },
+    districtNames: function (provinceName, cityName) {
+      const c = cityOf(provinceName, cityName);
+      return ((c && c.districts) || []).map((item) => item.n);
+    },
     districtOptions: function (provinceName, cityName, selected) {
       const c = cityOf(provinceName, cityName);
-      return ((c && c.districts) || []).map((item) => option(item.n, item.n, item.n === selected)).join('');
+      const listed = ((c && c.districts) || []).map((item) => option(item.n, item.n, item.n === selected)).join('');
+      if (listed) return listed;
+      // No catalog: caller should render a free-text field (same as owner address form).
+      return option('__custom__', '手填区/县', selected === '__custom__' || !selected);
     },
     /** 名称 → 中心点 [纬度, 经度]：区 > 市 > 省 > 国家，按层级取，避免重名（长春也有朝阳区） */
     centre: function (place) {
       const p = province(place.province) || null;
-      if ((place.city === '北京市' || place.province === '北京市') && place.district) {
-        const c = cityOf('北京市', '北京市'); const d = c && c.districts && c.districts.find((item) => item.n === place.district);
-        if (d) return d.c;
-      }
       const cities = p ? p.cities : state.china.flatMap((item) => item.cities);
       const city = cities.find((item) => item.n === place.city);
+      if (city && city.districts && place.district) {
+        const d = city.districts.find((item) => item.n === place.district);
+        if (d) return d.c;
+      }
       if (city) return city.c;
       if (p) return p.c;
       const country = state.countries.find((item) => item[1] === place.country);
@@ -87,7 +94,8 @@
   };
   // 浏览器里自动加载数据；Node（测试）里由调用方 load(JSON)
   if (root && typeof root.fetch === 'function' && typeof document !== 'undefined') {
-    api.ready = root.fetch('/regions.json', { cache: 'force-cache' }).then((response) => response.json()).then(load).catch(function () { return api; });
+    // Bust stale CDN/browser cache so newly added city districts (e.g. 深圳) appear.
+    api.ready = root.fetch('/regions.json?v=20261213-districts', { cache: 'no-cache' }).then((response) => response.json()).then(load).catch(function () { return api; });
   } else api.ready = Promise.resolve(api);
   return api;
 });

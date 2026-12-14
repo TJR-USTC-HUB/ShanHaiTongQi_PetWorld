@@ -3,12 +3,16 @@
 import { AdminListControls, AdminSortHeader, useAdminListBack, listConfig, useAdminList, createdDateFields } from "./AdminListControls";
 import { useAdminCollection } from "./useAdminCollection";
 import { AdminPager, useAdminPage } from "./AdminPager";
+import { AdminBatchToolbar, AdminSelectCell, AdminSelectHeader, type BatchResultSummary } from "./AdminBatchToolbar";
+import { useAdminSelection } from "./useAdminSelection";
+import { batchAcceptComplaints } from "./adminBatchActions";
 
 import Link from "next/link";
 import Image from "next/image";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adminRequest, displayDate, shortId, writeRequest } from "./client";
 import { contractStatusLabels, eventLabels, evidenceRoleLabels, evidenceSourceLabels, fulfillmentLabels, issueStatusLabels as sharedIssueStatusLabels, label, orderSourceLabels, orderStatusLabels, reportStatusLabels, taskStatusLabels } from "./labels";
+import "./admin-domain-lists.css";
 
 type ComplaintStatus = "SUBMITTED" | "IN_PROGRESS" | "WAITING_RESPONDENT" | "WAITING_COMPLAINANT" | "ANSWERED" | "CLOSED" | "WITHDRAWN";
 type ComplaintSummary = { id: string; complaintNo: string; orderId: string; complainantRole: "OWNER" | "SITTER"; category: string; priority: "NORMAL" | "HIGH"; status: ComplaintStatus; assigneeAdminId?: string | null; acceptDueAt?: string | null; respondDueAt?: string | null; createdAt: string; updatedAt?: string };
@@ -51,13 +55,67 @@ const config = listConfig({
   ],
 });
 
-export function ComplaintsList({ initialTab, initialQuery = "", demoAdmin = false }: { initialTab: "complaints" | "issues"; initialQuery?: string; demoAdmin?: boolean }) {
+export function ComplaintsList({ initialTab, initialQuery = "", demoAdmin = false, canAccept = true }: { initialTab: "complaints" | "issues"; initialQuery?: string; demoAdmin?: boolean; canAccept?: boolean }) {
   const list = useAdminList<ComplaintSummary>(config, initialTab === "complaints");
   const { items, total, loading, page, setPage, error } = list;
+  const selectableIds = useMemo(
+    () => items.filter((item) => item.status === "SUBMITTED").map((item) => item.id),
+    [items],
+  );
+  const selectionResetKey = `${list.page}|${list.pageSize}|${list.sortBy ?? ""}|${list.sortDir}|${JSON.stringify(list.filters)}`;
+  const selection = useAdminSelection(selectableIds, selectionResetKey);
+  const [batchBusy, setBatchBusy] = useState(false);
+  const [batchError, setBatchError] = useState("");
+  const [batchSummary, setBatchSummary] = useState<BatchResultSummary | null>(null);
+
+  async function runBatchAccept() {
+    if (!canAccept || batchBusy || selection.selectedIds.length === 0) return;
+    setBatchBusy(true);
+    setBatchError("");
+    setBatchSummary(null);
+    try {
+      const summary = await batchAcceptComplaints(selection.selectedIds);
+      setBatchSummary(summary);
+      selection.clear();
+      list.refresh();
+    } catch (batchErr) {
+      setBatchError(batchErr instanceof Error ? batchErr.message : "批量受理失败");
+    } finally {
+      setBatchBusy(false);
+    }
+  }
+
   return <><div className="admin-page-heading"><div><p className="admin-eyebrow">售后处理</p><h1>{initialTab === "issues" ? "履约异常" : "售后投诉"}</h1><p className="admin-muted">用户投诉与履约异常分开处理，决定和依据均留痕。</p></div></div>
     <nav className="admin-tabs" aria-label="售后分类"><Link className={`admin-tab${initialTab === "complaints" ? " active" : ""}`} href="/admin/complaints">用户投诉</Link><Link className={`admin-tab${initialTab === "issues" ? " active" : ""}`} href="/admin/complaints?tab=issues">履约异常</Link></nav>
-    {initialTab === "issues" ? <IssuesBoard initialQuery={initialQuery} demoAdmin={demoAdmin} /> : <section className="admin-panel"><div className="admin-panel-heading"><h2>投诉队列</h2><span className="admin-muted">当前筛选 {total} 件</span></div><AdminListControls list={list} />
+    {initialTab === "issues" ? <IssuesBoard initialQuery={initialQuery} demoAdmin={demoAdmin} /> : <section className="admin-panel"><div className="admin-panel-heading"><h2>投诉队列</h2><span className="admin-muted">当前筛选 {total} 件</span></div>
+      <AdminListControls
+        list={list}
+        trailing={canAccept ? (
+          <AdminBatchToolbar
+            selectedCount={selection.selectedCount}
+            busy={batchBusy}
+            reason=""
+            onReasonChange={() => undefined}
+            requireReason={false}
+            onClear={selection.clear}
+            primaryLabel="批量受理"
+            onPrimary={() => void runBatchAccept()}
+            summary={batchSummary}
+            error={batchError}
+            notice={selection.selectedCount > 0 ? "仅对待受理投诉生效；结案/退款仍在详情页处理。" : undefined}
+          />
+        ) : undefined}
+      />
       {error && <p className="admin-alert error" role="alert">{error}</p>}<div className="admin-table-wrap"><table className="admin-table"><thead><tr>
+          {canAccept && (
+            <AdminSelectHeader
+              checked={selection.allPageSelected}
+              indeterminate={selection.somePageSelected}
+              disabled={batchBusy || loading || selectableIds.length === 0}
+              onChange={selection.togglePage}
+              label="全选本页待受理"
+            />
+          )}
           <th>编号</th>
           <th>类型</th>
           <th>订单</th>
@@ -69,10 +127,38 @@ export function ComplaintsList({ initialTab, initialQuery = "", demoAdmin = fals
           <AdminSortHeader field="createdAt" label="创建时间" list={list} />
           <AdminSortHeader field="updatedAt" label="更新时间" list={list} />
         </tr></thead><tbody>
-          {items.map((item) => <tr key={item.id}><td><Link href={list.detailHref(`/admin/complaints/${encodeURIComponent(item.id)}`)}>{item.complaintNo}</Link></td><td>{category(item.category)}</td><td>{shortId(item.orderId)}</td><td>{item.complainantRole === "OWNER" ? "宠主" : "宠托师"}</td><td><span className={`admin-badge ${item.priority === "HIGH" ? "danger" : ""}`}>{item.priority === "HIGH" ? "高" : "普通"}</span></td><td>{statusLabels[item.status] || item.status}</td><td>{item.assigneeAdminId ? shortId(item.assigneeAdminId) : "未指派"}</td><td className={item.status === "SUBMITTED" && item.acceptDueAt && new Date(item.acceptDueAt).getTime() < Date.now() ? "admin-overdue" : ""}>{due(item.status === "SUBMITTED" ? item.acceptDueAt : item.respondDueAt)}</td><td>{displayDate(item.createdAt)}</td><td>{displayDate(item.updatedAt)}</td></tr>)}
+          {items.map((item) => {
+            const canSelect = item.status === "SUBMITTED";
+            return (
+              <tr key={item.id}>
+                {canAccept && (
+                  canSelect ? (
+                    <AdminSelectCell
+                      checked={selection.isSelected(item.id)}
+                      disabled={batchBusy}
+                      onChange={() => selection.toggle(item.id)}
+                      label={`选择 ${item.complaintNo}`}
+                    />
+                  ) : (
+                    <td className="admin-select-col" aria-hidden="true" />
+                  )
+                )}
+                <td><Link href={list.detailHref(`/admin/complaints/${encodeURIComponent(item.id)}`)}>{item.complaintNo}</Link></td>
+                <td>{category(item.category)}</td>
+                <td>{shortId(item.orderId)}</td>
+                <td>{item.complainantRole === "OWNER" ? "宠主" : "宠托师"}</td>
+                <td><span className={`admin-badge ${item.priority === "HIGH" ? "danger" : ""}`}>{item.priority === "HIGH" ? "高" : "普通"}</span></td>
+                <td>{statusLabels[item.status] || item.status}</td>
+                <td>{item.assigneeAdminId ? shortId(item.assigneeAdminId) : "未指派"}</td>
+                <td className={item.status === "SUBMITTED" && item.acceptDueAt && new Date(item.acceptDueAt).getTime() < Date.now() ? "admin-overdue" : ""}>{due(item.status === "SUBMITTED" ? item.acceptDueAt : item.respondDueAt)}</td>
+                <td>{displayDate(item.createdAt)}</td>
+                <td>{displayDate(item.updatedAt)}</td>
+              </tr>
+            );
+          })}
         </tbody></table></div>
         {loading ? <p className="admin-empty" role="status">正在加载投诉…</p> : !items.length && !error && <p className="admin-empty">当前筛选下没有投诉。</p>}
-      <AdminPager total={total} page={page} onPageChange={setPage} pageSize={list.pageSize} onPageSizeChange={list.setPageSize} disabled={loading} />
+      <AdminPager total={total} page={page} onPageChange={setPage} pageSize={list.pageSize} onPageSizeChange={list.setPageSize} disabled={loading || batchBusy} />
     </section>}
   </>;
 }

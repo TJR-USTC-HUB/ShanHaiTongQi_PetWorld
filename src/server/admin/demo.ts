@@ -1,9 +1,12 @@
-import { prisma } from "@/server/db";
+/**
+ * @deprecated Thin adapter — prefer `@/server/demo-runtime`.
+ * Kept so existing imports keep working until demo-runtime is removed.
+ */
+import { isDemoPassForAdmin, isDemoPassEnabled, demoRuntimeEnvAllowed } from "@/server/demo-runtime";
 
-/** Roadshow overrides require both the local demo switch and an active SUPER session. */
+/** Roadshow overrides require env master gate + runtime demo-pass + active SUPER. */
 export async function isDemoSuper(adminId: string) {
-  if (process.env.DEMO_MODE !== "true") return false;
-  return Boolean(await prisma.adminAccount.findFirst({
-    where: { id: adminId, role: "SUPER", status: "ACTIVE" }, select: { id: true },
-  }));
+  return isDemoPassForAdmin(adminId);
 }
+
+export { isDemoPassEnabled, demoRuntimeEnvAllowed };

@@ -464,6 +464,17 @@ model AdminActionLog {
   @@schema("public")
 }
 
+/// Runtime platform toggles (e.g. demo-pass). Isolated for easy removal of demo features.
+model AdminRuntimeSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  @@schema("public")
+}
+
 model Pet {
   id              String           @id @default(cuid())
   ownerId         String

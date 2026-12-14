@@ -15,5 +15,8 @@ export function providerServesArea(providerAreas: readonly string[], order: { di
   if (!providerAreas.length) return true;
   const names = orderAreaNames(order);
   if (!names.length) return true;
-  return providerAreas.some((area) => area === "全国" || area === "全球" || names.includes(area.trim()));
+  return providerAreas.some((area) => {
+    const token = area.trim().split("·")[0] || area.trim();
+    return token === "全国" || token === "全球" || names.includes(token) || names.includes(area.trim());
+  });
 }

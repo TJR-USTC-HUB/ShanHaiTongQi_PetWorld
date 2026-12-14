@@ -83,16 +83,16 @@ export function ManagedDomainEntry({
       if (safeId) {
         return link(
           `/admin/reviews/${encodeURIComponent(safeId)}`,
-          "打开注册审核详情（通过 / 退回 / 不通过）",
+          "打开宠托师审核详情（通过 / 退回 / 不通过）",
           "审核详情页以申请单 id 定位；审核结论须逐项核对后由人工决定，将写入领域审核日志。若该编号并非审核用的申请单 id，请回到申请队列按申请人筛选后打开。",
         );
       }
-      return missing("申请单编号 (id) 为空，无法打开注册审核详情");
+      return missing("申请单编号 (id) 为空，无法打开宠托师审核详情");
     }
     case "providers": {
       return link(
         "/admin/reviews",
-        "前往注册审核队列",
+        "前往宠托师审核队列",
         "服务者资质审核须在审核队列中按申请人筛选后处理；此处不提供直接改写上架/状态。",
       );
     }
@@ -112,12 +112,12 @@ export function ManagedDomainEntry({
     case "provider-documents": {
       const applicationId = stringValue(values.applicationId);
       if (!applicationId) {
-        return missing("applicationId 未在记录字段中提供，无法定位注册审核详情");
+        return missing("applicationId 未在记录字段中提供，无法定位宠托师审核详情");
       }
       return link(
         `/admin/reviews/${encodeURIComponent(applicationId)}`,
-        "打开注册审核详情（维护资格材料）",
-        "资格材料的状态、有效期与补充上传均在注册审核领域内操作并记录审计，此处不直接覆盖字段。",
+        "打开宠托师审核详情（维护资格材料）",
+        "资格材料的状态、有效期与补充上传均在宠托师审核领域内操作并记录审计，此处不直接覆盖字段。",
       );
     }
     case "media":

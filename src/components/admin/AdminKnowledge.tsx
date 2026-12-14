@@ -1,10 +1,15 @@
 "use client";
 
 import { useAdminCollection } from "./useAdminCollection";
+import { useKnowledgeCards } from "./useKnowledgeCards";
 import { AdminPager, useAdminPage } from "./AdminPager";
+import { AdminNativeDrawer } from "./AdminNativeDrawer";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import type { KnowledgeCatalogView } from "@/lib/contracts/knowledge-catalog";
 import { adminRequest, displayDate, writeRequest } from "@/components/admin/client";
+import "./admin-native-drawer.css";
+import "./admin-domain-lists.css";
 
 type Source = { tier: "VET" | "REFERENCE"; title: string; url?: string; section?: string; accessed: string };
 type Card = { id: string; library: string; status: "draft" | "reviewed" | "retired"; species: string[]; entities: string[]; item: string; level: Level; reason: string; observe?: string[]; redFlags?: string[]; poison?: boolean; lead?: string; sources: Source[]; reviewer: string | null; reviewedAt: string | null; version: number };
@@ -17,7 +22,8 @@ type Answer = { id: string; feature: string; input: { message?: string; species?
 const KINDS: Record<string, string> = { any: "所有宠物", cat: "猫", dog: "狗", bird: "鸟", fish: "鱼", small: "兔鼠等小宠", reptile: "爬宠", other: "其他" };
 const SIGNALS: Record<string, string> = { OWNER_REJECT: "主人不通过的理由", UNCOVERED_HAZARD: "知识缺口（模型报出、知识库没有）", UNCOVERED_SYMPTOM: "症状知识缺口（没有对应的症状卡片）", MODEL_MISSED_DANGER: "模型漏报、卡片补上", EVAL_FAILURE: "评测失败" };
 const STATUS: Record<Card["status"], string> = { draft: "待审核", reviewed: "已审核", retired: "已下线" };
-const ORIGIN: Record<CardRow["origin"], string> = { SEED: "种子", SIGNAL: "信号起草", VET: "兽医新写" };
+const ORIGIN: Record<CardRow["origin"], string> = { SEED: "历史导入", SIGNAL: "信号起草", VET: "兽医新写" };
+const LIBRARY: Record<string, string> = { A: "饮食禁忌与毒物", C: "症状观察与就医信号" };
 const list = (text: string) => text.split(/[,，、\s]+/).map((item) => item.trim()).filter(Boolean);
 const lines = (text: string) => text.split(/\n+/).map((item) => item.trim()).filter(Boolean);
 const today = () => new Date().toISOString().slice(0, 10);
@@ -54,35 +60,124 @@ function CardEditor({ initial, isNew, busy, onSubmit, onCancel }: { initial?: Ca
     <label className="admin-field">检索词和别名（逗号分隔）<input value={entities} onChange={(event) => setEntities(event.target.value)} /></label>
     <label className="admin-field">补充出处（标题）<input value={sourceTitle} onChange={(event) => setSourceTitle(event.target.value)} placeholder="例如：执业兽医审核意见 / Merck 兽医手册某章节" /></label>
     <label className="admin-field">出处链接（可选）<input value={sourceUrl} onChange={(event) => setSourceUrl(event.target.value)} /></label>
-    <label className="admin-checks"><input type="checkbox" checked={vetSource} onChange={(event) => setVetSource(event.target.checked)} /> 这条出处是兽医本人的意见</label>
+    <label className="admin-check-inline"><input type="checkbox" checked={vetSource} onChange={(event) => setVetSource(event.target.checked)} /> 这条出处是兽医本人的意见</label>
     <label className="admin-field">审核备注（可选）<input value={note} onChange={(event) => setNote(event.target.value)} /></label>
     <div className="admin-actions"><button className="admin-button" type="button" disabled={busy} onClick={submit}>{isNew ? "保存并生效" : "改写后通过"}</button><button className="admin-link-button" type="button" onClick={onCancel}>取消</button></div>
   </div>;
 }
 
+function KnowledgeCatalogBanner({ catalog, total }: { catalog: KnowledgeCatalogView; total: number }) {
+  return (
+    <p className="admin-knowledge-catalog" role="status">
+      <span className="admin-badge brand">数据源 · {catalog.label}</span>
+      <span className="admin-muted">当前目录 {total} 张{catalog.notice ? ` · ${catalog.notice}` : ""}</span>
+    </p>
+  );
+}
+
+function levelBadge(level: Level) {
+  const tone = level === "danger" || level === "emergency" ? "danger" : level === "routine" ? "trust" : "attention";
+  return <span className={`admin-badge ${tone}`}>{LEVELS[level]}</span>;
+}
+
+function cardStatusBadge(status: Card["status"]) {
+  return <span className={`admin-badge${status === "reviewed" ? " trust" : status === "retired" ? "" : " brand"}`}>{STATUS[status]}</span>;
+}
+
+function KnowledgeCardDetail({
+  row,
+  editing,
+  busy,
+  readOnly,
+  onEdit,
+  onCancelEdit,
+  onAct,
+}: {
+  row: CardRow;
+  editing: boolean;
+  busy: boolean;
+  readOnly: boolean;
+  onEdit: () => void;
+  onCancelEdit: () => void;
+  onAct: (url: string, body: unknown, closeAfter?: boolean) => void;
+}) {
+  const { card, origin, updatedAt } = row;
+  if (editing) {
+    return <CardEditor initial={card} busy={busy} onCancel={onCancelEdit} onSubmit={(next, note) => onAct(`/api/admin/knowledge/cards/${card.id}`, { decision: "REVISE", card: next, note }, false)} />;
+  }
+  return <div className={`admin-knowledge-detail risk-${card.level}`}>
+    <p className="admin-eyebrow">{card.id} · v{card.version} · {ORIGIN[origin]} · 更新于 {displayDate(updatedAt)}</p>
+    <h3 className="admin-knowledge-detail-title">
+      {card.library === "C" ? "症状 · " : ""}{card.item} {levelBadge(card.level)} {cardStatusBadge(card.status)}
+    </h3>
+    <p>{card.reason}</p>
+    {card.observe?.length ? <p className="admin-muted">上门观察：{card.observe.join("；")}</p> : null}
+    {card.redFlags?.length ? <p className="admin-muted">立即就医信号：{card.redFlags.join("；")}</p> : null}
+    <div className="admin-knowledge-species">{card.species.map((kind) => <span className="admin-badge trust" key={kind}>{KINDS[kind] ?? kind}</span>)}</div>
+    <p className="admin-muted">检索词：{card.entities.join("、")}{card.poison ? "；毒物（会追问是不是兽医开的药）" : ""}</p>
+    <p className="admin-muted">出处：{card.sources.length ? card.sources.map((source, index) => <span key={index}>{index ? "；" : ""}{source.tier === "VET" ? "兽医意见 · " : ""}{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : source.title}</span>) : "暂无（需要补充后才能通过）"}{card.reviewer ? ` · 审核人 ${card.reviewer}（${card.reviewedAt}）` : ""}</p>
+    {!readOnly && <div className="admin-actions admin-knowledge-detail-actions">
+      {card.status !== "reviewed" && <button className="admin-button" type="button" disabled={busy || !card.sources.length} onClick={() => onAct(`/api/admin/knowledge/cards/${card.id}`, { decision: "APPROVE" }, true)}>通过</button>}
+      <button className="admin-button" type="button" disabled={busy} onClick={onEdit}>改写</button>
+      {card.status !== "retired" && <button className="admin-link-button" type="button" disabled={busy} onClick={() => onAct(`/api/admin/knowledge/cards/${card.id}`, { decision: "RETIRE" }, true)}>下线</button>}
+    </div>}
+  </div>;
+}
+
+type CardDrawerState = { mode: "view"; cardId: string } | { mode: "create" } | null;
+
 function CardsTab() {
   const [status, setStatus] = useState("");
   const [library, setLibrary] = useState("");
   const [q, setQ] = useState("");
-  const [editing, setEditing] = useState<string | null>(null);
+  const [drawer, setDrawer] = useState<CardDrawerState>(null);
+  const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { rows, error: listError, loading, refresh: load } = useAdminCollection<CardRow>(`/api/admin/knowledge/cards?${new URLSearchParams({ ...(library ? { library } : {}), ...(status ? { status } : {}), ...(q ? { q } : {}) })}`, "cards");
-  async function act(url: string, body: unknown) {
-    setBusy(true); setError("");
-    try { await adminRequest(url, writeRequest(body)); setEditing(null); load(); }
-    catch (reason) { setError(reason instanceof Error ? reason.message : "操作失败"); }
-    finally { setBusy(false); }
-  }
+  const listUrl = useMemo(
+    () => `/api/admin/knowledge/cards?${new URLSearchParams({ ...(library ? { library } : {}), ...(status ? { status } : {}), ...(q ? { q } : {}) })}`,
+    [library, q, status],
+  );
+  const { rows, catalog, error: listError, loading, refresh: load } = useKnowledgeCards<CardRow>(listUrl);
+  const readOnly = catalog?.readOnly ?? false;
   const [ascending, setAscending] = useState(false);
   const { page, setPage, items, pageSize, setPageSize } = useAdminPage(rows, JSON.stringify([status, library, q, ascending]),
     (a, b) => (ascending ? -1 : 1) * b.updatedAt.localeCompare(a.updatedAt));
+
+  const activeRow = drawer?.mode === "view" ? rows.find((row) => row.card.id === drawer.cardId) ?? null : null;
+
+  useEffect(() => {
+    if (drawer?.mode === "view" && !activeRow && rows.length && !loading) setDrawer(null);
+  }, [activeRow, drawer, loading, rows.length]);
+
+  function openRow(row: CardRow) {
+    setEditing(false);
+    setDrawer({ mode: "view", cardId: row.card.id });
+  }
+
+  function closeDrawer() {
+    setDrawer(null);
+    setEditing(false);
+  }
+
+  async function act(url: string, body: unknown, closeAfter = false) {
+    setBusy(true); setError("");
+    try {
+      await adminRequest(url, writeRequest(body));
+      setEditing(false);
+      load();
+      if (closeAfter || drawer?.mode === "create") closeDrawer();
+    }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "操作失败"); }
+    finally { setBusy(false); }
+  }
+
   return <section className="admin-panel" data-testid="knowledge-cards">
     <div className="admin-toolbar">
       <select value={library} onChange={(event) => setLibrary(event.target.value)} aria-label="按知识库筛选"><option value="">全部知识库</option><option value="A">饮食禁忌与毒物</option><option value="C">症状观察与就医信号</option></select>
       <select value={status} onChange={(event) => setStatus(event.target.value)} aria-label="按状态筛选"><option value="">全部状态</option><option value="DRAFT">待审核</option><option value="REVIEWED">已审核</option><option value="RETIRED">已下线</option></select>
       <input value={q} onChange={(event) => setQ(event.target.value)} placeholder="搜索对象、检索词或原因" aria-label="搜索卡片" />
-      <button className="admin-button" type="button" onClick={() => setEditing("__new__")}>新写卡片</button>
+      <button className="admin-button" type="button" disabled={readOnly} title={readOnly ? "当前为只读外部目录，无法在本库新写" : undefined} onClick={() => { setEditing(false); setDrawer({ mode: "create" }); }}>新写卡片</button>
     </div>
     <div className="admin-toolbar">
       <button className="admin-button" type="button" onClick={() => setAscending(!ascending)}>更新时间{ascending ? " ↑ 升序" : " ↓ 降序"}</button>
@@ -90,24 +185,76 @@ function CardsTab() {
       <button className="admin-button" type="button" onClick={load}>刷新</button>
     </div>
     {(error || listError) && <p className="admin-alert error" role="alert">{error || listError}</p>}
-    {editing === "__new__" && <CardEditor isNew busy={busy} onCancel={() => setEditing(null)} onSubmit={(card, note) => void act("/api/admin/knowledge/cards", { card, note })} />}
-    <p className="admin-muted">接口返回 {rows.length} 张。“待审核”的种子卡片已经在用（与原来的规则一致），但回复里不显示依据；兽医审核通过后才显示“依据：…（兽医审核）”。通过前至少要有一个出处。</p>
-    <div className="admin-knowledge-grid">{items.map(({ card, origin, updatedAt }) => <article className={`admin-knowledge-card risk-${card.level}`} key={card.id}>
-      <div className="admin-panel-heading"><div><p className="admin-eyebrow">{card.id} · v{card.version} · {ORIGIN[origin]} · 更新于 {displayDate(updatedAt)}</p><h3>{card.library === "C" ? "症状 · " : ""}{card.item} <span className={`admin-badge ${card.level === "danger" || card.level === "emergency" ? "danger" : card.level === "routine" ? "trust" : "attention"}`}>{LEVELS[card.level]}</span> <span className={`admin-badge${card.status === "reviewed" ? " trust" : ""}`}>{STATUS[card.status]}</span></h3></div></div>
-      <p>{card.reason}</p>
-      {card.observe?.length ? <p className="admin-muted">上门观察：{card.observe.join("；")}</p> : null}
-      {card.redFlags?.length ? <p className="admin-muted">立即就医信号：{card.redFlags.join("；")}</p> : null}
-      <div className="admin-knowledge-species">{card.species.map((kind) => <span className="admin-badge trust" key={kind}>{KINDS[kind] ?? kind}</span>)}</div>
-      <p className="admin-muted">检索词：{card.entities.join("、")}{card.poison ? "；毒物（会追问是不是兽医开的药）" : ""}</p>
-      <p className="admin-muted">出处：{card.sources.length ? card.sources.map((source, index) => <span key={index}>{index ? "；" : ""}{source.tier === "VET" ? "兽医意见 · " : ""}{source.url ? <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a> : source.title}</span>) : "暂无（需要补充后才能通过）"}{card.reviewer ? ` · 审核人 ${card.reviewer}（${card.reviewedAt}）` : ""}</p>
-      {editing === card.id ? <CardEditor initial={card} busy={busy} onCancel={() => setEditing(null)} onSubmit={(next, note) => void act(`/api/admin/knowledge/cards/${card.id}`, { decision: "REVISE", card: next, note })} />
-        : <div className="admin-actions">
-          {card.status !== "reviewed" && <button className="admin-button" type="button" disabled={busy || !card.sources.length} onClick={() => void act(`/api/admin/knowledge/cards/${card.id}`, { decision: "APPROVE" })}>通过</button>}
-          <button className="admin-button" type="button" disabled={busy} onClick={() => setEditing(card.id)}>改写</button>
-          {card.status !== "retired" && <button className="admin-link-button" type="button" disabled={busy} onClick={() => void act(`/api/admin/knowledge/cards/${card.id}`, { decision: "RETIRE" })}>下线</button>}
-        </div>}
-    </article>)}</div>
-    <AdminPager total={rows.length} page={page} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={busy || loading} totalLabel="接口返回" />
+    {catalog && <KnowledgeCatalogBanner catalog={catalog} total={rows.length} />}
+    <p className="admin-muted">点击行或「打开」在右侧抽屉查看详情与审核。目录只读展示已连接数据源中的卡片；在本库（PostgreSQL）下可新写、通过或下线。兽医审核通过后才对用户显示「依据：…（兽医审核）」，通过前至少要有一个出处。</p>
+    <div className="admin-table-wrap admin-domain-lists-enabled">
+      <table className="admin-table">
+        <thead>
+          <tr>
+            <th>对象</th>
+            <th>知识库</th>
+            <th>等级</th>
+            <th>状态</th>
+            <th>来源</th>
+            <th>原因摘要</th>
+            <th>更新时间</th>
+            <th scope="col" className="admin-actions-col">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {items.map((row) => (
+            <tr
+              key={row.card.id}
+              tabIndex={0}
+              onClick={() => openRow(row)}
+              onKeyDown={(event) => {
+                if (event.target !== event.currentTarget) return;
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  openRow(row);
+                }
+              }}
+            >
+              <td>{row.card.library === "C" ? `症状 · ${row.card.item}` : row.card.item}</td>
+              <td>{LIBRARY[row.card.library] ?? row.card.library}</td>
+              <td>{levelBadge(row.card.level)}</td>
+              <td>{cardStatusBadge(row.card.status)}</td>
+              <td>{ORIGIN[row.origin]}</td>
+              <td className="admin-knowledge-reason">{row.card.reason}</td>
+              <td>{displayDate(row.updatedAt)}</td>
+              <td className="admin-actions-col" onClick={(event) => event.stopPropagation()}>
+                <button type="button" className="admin-button" disabled={busy} onClick={() => openRow(row)}>打开</button>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {loading ? <p className="admin-empty" role="status">正在加载知识卡片…</p> : !items.length && !listError && <p className="admin-empty">当前筛选下没有卡片。</p>}
+    </div>
+    <AdminPager total={rows.length} page={page} onPageChange={setPage} pageSize={pageSize} onPageSizeChange={setPageSize} disabled={busy || loading} totalLabel="当前目录" />
+    {drawer?.mode === "create" && !readOnly && (
+      <AdminNativeDrawer title="新写知识卡片" onClose={closeDrawer} busy={busy}>
+        <p className="admin-muted">饮食禁忌以 A- 开头，症状观察以 C- 开头。保存后进入待审核，可在列表中继续打开审核。</p>
+        <CardEditor isNew busy={busy} onCancel={closeDrawer} onSubmit={(card, note) => void act("/api/admin/knowledge/cards", { card, note }, true)} />
+      </AdminNativeDrawer>
+    )}
+    {drawer?.mode === "view" && activeRow && (
+      <AdminNativeDrawer
+        title={`${activeRow.card.item} · ${activeRow.card.id}`}
+        onClose={closeDrawer}
+        busy={busy}
+      >
+        <KnowledgeCardDetail
+          row={activeRow}
+          editing={editing && !readOnly}
+          busy={busy}
+          readOnly={readOnly}
+          onEdit={() => setEditing(true)}
+          onCancelEdit={() => setEditing(false)}
+          onAct={(url, body, closeAfter) => void act(url, body, closeAfter)}
+        />
+      </AdminNativeDrawer>
+    )}
   </section>;
 }
 

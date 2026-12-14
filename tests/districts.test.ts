@@ -33,10 +33,11 @@ describe("服务地区：全国与全球", () => {
     expect(placeCentre({ country: "日本", city: "东京", district: "涩谷区" })).toBeTruthy(); // 国家级估算
     expect(placeCentre({ country: "火星", city: "奥林帕斯", district: "山" })).toBeUndefined();
   });
-  it("按定位找最近的已收录地点：北京到区，其他中国城市到市，国外到国家", () => {
+  it("按定位找最近的已收录地点：有区划的城市到区，其他到市，国外到国家", () => {
     expect(nearestPlace(39.98, 116.31)).toMatchObject({ precision: "DISTRICT", province: "北京市", district: "海淀区" });
-    expect(nearestPlace(31.23, 121.47)).toMatchObject({ precision: "CITY", province: "上海市", city: "上海市" });
-    expect(nearestPlace(23.13, 113.26)).toMatchObject({ city: "广州市" });
+    expect(nearestPlace(31.23, 121.47)).toMatchObject({ precision: "DISTRICT", province: "上海市", city: "上海市" });
+    expect(nearestPlace(23.13, 113.26)).toMatchObject({ precision: "DISTRICT", city: "广州市" });
+    expect(nearestPlace(22.657, 114.036)).toMatchObject({ precision: "DISTRICT", city: "深圳市", district: "龙华区" });
     expect(nearestPlace(35.68, 139.69)).toMatchObject({ precision: "COUNTRY", country: "日本" });
     expect(nearestPlace(Number.NaN, 0)).toBeNull();
   });
@@ -49,16 +50,20 @@ describe("服务地区：全国与全球", () => {
     const phoneCentre = Districts.centre({ country: "中国", province: "吉林省", city: "长春市", district: "朝阳区" })!;
     const serverCentre = placeCentre({ country: "中国", province: "吉林省", city: "长春市", district: "朝阳区" })!;
     expect(phoneCentre).toEqual([serverCentre.latitude, serverCentre.longitude]);
-    expect(Districts.hasDistrictList("北京市", "北京市")).toBe(true); expect(Districts.hasDistrictList("上海市", "上海市")).toBe(false);
+    expect(Districts.hasDistrictList("北京市", "北京市")).toBe(true);
+    expect(Districts.hasDistrictList("上海市", "上海市")).toBe(true);
+    expect(Districts.hasDistrictList("广东省", "深圳市")).toBe(true);
+    expect(Districts.districtOptions("广东省", "深圳市", "龙华区")).toContain('value="龙华区" selected');
     expect(Districts.districtOptions("北京市", "北京市", "通州区")).toContain('value="通州区" selected');
     expect(Districts.cityOptions("广东省", "深圳市")).toContain("其他城市（手动填写）");
     expect(Districts.countryOptions().indexOf("中国")).toBeLessThan(Districts.countryOptions().indexOf("日本"));
     expect(Districts.areaSuggestions()).toEqual(expect.arrayContaining(["海淀区", "上海市", "广东省", "日本", "全国", "全球"]));
   });
-  it("地址契约：旧客户端只传区仍按北京；国外地址可用；坐标要成对", () => {
+  it("地址契约：旧客户端只传区仍按北京；国外地址可用；自定义标签与坐标成对", () => {
     const base = { label: "家", detail: "测试路 1 号院 2 单元" } as const;
     expect(serviceAddressInputSchema.parse({ ...base, district: "海淀区" })).toMatchObject({ country: "中国", city: "北京市" });
     expect(serviceAddressInputSchema.safeParse({ ...base, country: "日本", city: "东京", district: "涩谷区" }).success).toBe(true);
+    expect(serviceAddressInputSchema.parse({ ...base, label: "父母家", district: "龙华区", province: "广东省", city: "深圳市" })).toMatchObject({ label: "父母家" });
     expect(serviceAddressInputSchema.safeParse({ ...base, district: "海淀区", latitude: 39.98 }).success).toBe(false);
     expect(serviceAddressInputSchema.safeParse({ ...base, district: "海淀区", latitude: 99, longitude: 116 }).success).toBe(false);
   });

@@ -28,6 +28,74 @@
   let trackUntil = 0;
   let alignTimer = 0;
   let moveTimer = 0;
+  let tourAnimDir = 'next';
+  let lastRenderedStep = 0;
+
+  function progressRatio(step) {
+    return Math.min(1, Math.max(1, clampStep(step)) / 6);
+  }
+
+  function applyProgressFill(fill, ratio, animate) {
+    if (!fill) return;
+    if (!animate) {
+      fill.style.transition = 'none';
+      fill.style.setProperty('--p', String(ratio));
+      fill.style.width = `${(ratio * 100).toFixed(4)}%`;
+      void fill.offsetWidth;
+      fill.style.transition = '';
+      return;
+    }
+    fill.style.transition = '';
+    fill.style.setProperty('--p', String(ratio));
+    fill.style.width = `${(ratio * 100).toFixed(4)}%`;
+  }
+
+  function lockTourStep(step) {
+    const st = getOrInitState();
+    const next = clampStep(step);
+    saveState({
+      ...st,
+      step: next,
+      stepLock: { step: next, page: pageIdentity(currentSanitizedUrl() || location.pathname) },
+    });
+    return next;
+  }
+
+  function resolveDisplayedStep(st, pageStep) {
+    const page = pageIdentity(currentSanitizedUrl() || location.pathname);
+    const lock = st.stepLock;
+    if (!lock || !Number.isFinite(Number(lock.step))) return pageStep;
+    const locked = clampStep(lock.step);
+    if (lock.page === page) return locked;
+    if (pageStep > locked) {
+      st.stepLock = null;
+      return pageStep;
+    }
+    st.stepLock = { step: locked, page };
+    return locked;
+  }
+
+  function syncTourProgress(card, step, animateFromStep) {
+    if (!card) return;
+    const dots = card.querySelector('.sh-tour-dots');
+    const marks = card.querySelectorAll('.sh-tour-bars span');
+    const badge = card.querySelector('.sh-tour-badge span:last-child');
+    if (!dots || !marks.length) return;
+
+    const next = clampStep(step);
+    dots.setAttribute('aria-valuenow', String(next));
+    dots.setAttribute('aria-label', `教程进度第 ${next} 步，共 6 步`);
+    if (badge) badge.textContent = `新手教程 · 第 ${next}/6 步`;
+
+    marks.forEach((mark, index) => {
+      const n = index + 1;
+      mark.classList.toggle('done', n < next);
+      mark.classList.toggle('active', n === next);
+    });
+
+    card.dataset.progressStep = String(next);
+    lastRenderedStep = next;
+  }
 
   function clampStep(value) {
     const n = Number(value);
@@ -253,21 +321,85 @@
     };
   }
 
-  function ensureBlurPanels() {
-    const panels = {};
+  function clearDimPanels() {
     for (const side of ['t', 'b', 'l', 'r']) {
-      const id = `sh-tour-blur-${side}`;
-      let el = document.getElementById(id);
-      if (!el) {
-        el = document.createElement('div');
-        el.id = id;
-        el.className = 'sh-tour-blur-panel';
-        el.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(el);
-      }
-      panels[side] = el;
+      document.getElementById(`sh-tour-blur-${side}`)?.remove();
     }
-    return panels;
+  }
+
+  function rectsOverlap(a, b, pad = 10) {
+    return !(
+      a.right + pad <= b.left
+      || a.left - pad >= b.right
+      || a.bottom + pad <= b.top
+      || a.top - pad >= b.bottom
+    );
+  }
+
+  function avoidRectForTarget(target) {
+    const t = target.getBoundingClientRect();
+    const tag = document.getElementById('sh-tour-tag');
+    if (!tag) {
+      return { top: t.top, left: t.left, right: t.right, bottom: t.bottom };
+    }
+    const g = tag.getBoundingClientRect();
+    return {
+      top: Math.min(t.top, g.top),
+      left: Math.min(t.left, g.left),
+      right: Math.max(t.right, g.right),
+      bottom: Math.max(t.bottom, g.bottom),
+    };
+  }
+
+  function estimatePosClass(preferPos, target) {
+    const pocketTight = document.body.hasAttribute('data-pocket-standalone') && !document.querySelector('.bottom-nav');
+    if (!target) {
+      if (preferPos) return `pos-${preferPos}`;
+      return pocketTight ? 'pos-bottom-tight' : 'pos-bottom';
+    }
+
+    const rect = target.getBoundingClientRect();
+    const need = 200;
+    const topSpace = rect.top - 8;
+    const bottomSpace = window.innerHeight - rect.bottom - 8;
+    let preferred = preferPos
+      ? `pos-${preferPos}`
+      : (topSpace > bottomSpace && rect.top > window.innerHeight * 0.42
+        ? 'pos-top'
+        : (pocketTight ? 'pos-bottom-tight' : 'pos-bottom'));
+
+    if (preferred.startsWith('pos-bottom') && bottomSpace < need && topSpace >= bottomSpace) {
+      preferred = preferred.includes('tight') ? 'pos-top-tight' : 'pos-top';
+    } else if (preferred.startsWith('pos-top') && topSpace < need && bottomSpace > topSpace) {
+      preferred = preferred.includes('tight') ? 'pos-bottom-tight' : 'pos-bottom';
+    }
+    return preferred;
+  }
+
+  function resolveSafePosClass(card, target, preferred) {
+    if (!target || !card) return preferred;
+    // Desktop dock keeps the card beside the phone frame; skip collision flip.
+    if (window.matchMedia('(min-width: 940px)').matches) return preferred;
+
+    const flip = {
+      'pos-bottom': 'pos-top',
+      'pos-top': 'pos-bottom',
+      'pos-bottom-tight': 'pos-top-tight',
+      'pos-top-tight': 'pos-bottom-tight',
+    };
+    const order = [preferred];
+    if (flip[preferred]) order.push(flip[preferred]);
+    for (const pos of ['pos-top', 'pos-bottom', 'pos-top-tight', 'pos-bottom-tight']) {
+      if (!order.includes(pos)) order.push(pos);
+    }
+
+    const avoid = avoidRectForTarget(target);
+    for (const pos of order) {
+      card.className = `sh-tour-card ${pos}`;
+      const c = card.getBoundingClientRect();
+      if (!rectsOverlap(c, avoid, 12)) return pos;
+    }
+    return avoid.top > window.innerHeight * 0.45 ? 'pos-bottom-tight' : 'pos-top-tight';
   }
 
   function syncSpotlight(animate = false) {
@@ -280,9 +412,7 @@
     if (!activeHighlight || !isVisible(activeHighlight)) {
       document.getElementById('sh-tour-spotlight')?.remove();
       document.getElementById('sh-tour-tag')?.remove();
-      for (const side of ['t', 'b', 'l', 'r']) {
-        document.getElementById(`sh-tour-blur-${side}`)?.remove();
-      }
+      clearDimPanels();
       if (!document.getElementById('sh-tour-backdrop-full')) {
         const bg = document.createElement('div');
         bg.id = 'sh-tour-backdrop-full';
@@ -297,6 +427,8 @@
     if (!rect) return;
 
     document.getElementById('sh-tour-backdrop-full')?.remove();
+    // Single gray veil via spotlight ring shadow — avoid stacking opaque panels on top.
+    clearDimPanels();
 
     let spot = document.getElementById('sh-tour-spotlight');
     if (!spot) {
@@ -326,27 +458,6 @@
 
     const vw = window.innerWidth;
     const vh = window.innerHeight;
-    const panels = ensureBlurPanels();
-    // 顶部虚化条
-    panels.t.style.left = '0px';
-    panels.t.style.top = '0px';
-    panels.t.style.width = `${vw}px`;
-    panels.t.style.height = `${Math.max(0, rect.top)}px`;
-    // 底部虚化条
-    panels.b.style.left = '0px';
-    panels.b.style.top = `${rect.bottom}px`;
-    panels.b.style.width = `${vw}px`;
-    panels.b.style.height = `${Math.max(0, vh - rect.bottom)}px`;
-    // 左侧虚化条
-    panels.l.style.left = '0px';
-    panels.l.style.top = `${rect.top}px`;
-    panels.l.style.width = `${Math.max(0, rect.left)}px`;
-    panels.l.style.height = `${rect.height}px`;
-    // 右侧虚化条
-    panels.r.style.left = `${rect.right}px`;
-    panels.r.style.top = `${rect.top}px`;
-    panels.r.style.width = `${Math.max(0, vw - rect.right)}px`;
-    panels.r.style.height = `${rect.height}px`;
 
     if (activeTagLabel) {
       let tag = document.getElementById('sh-tour-tag');
@@ -505,6 +616,27 @@
       }
       const archiveCard = firstVisible(['[data-home-archive-card]']);
       if (archiveCard) {
+        // Allow 上一步 to land on step 1 even after sample pet exists.
+        if (clampStep(st.step) < 2) {
+          return {
+            step: 1,
+            title: '先从首页开始新手体验',
+            desc: '示例档案已经就绪。点击「下一步」继续，高亮「毛孩子档案」卡片，进入口袋陪伴路线。',
+            hint: '点击「下一步」继续第 2 步',
+            tagLabel: '',
+            preferPos: 'bottom',
+            target: null,
+            primaryLabel: '下一步',
+            onPrimary: () => {
+              tourAnimDir = 'next';
+              const from = clampStep(getOrInitState().step);
+              const next = lockTourStep(2);
+              const card = document.getElementById('sh-tour-card');
+              if (card) syncTourProgress(card, next, from);
+              scheduleRender();
+            },
+          };
+        }
         return {
           step: 2,
           title: '打开「毛孩子档案」进入口袋陪伴',
@@ -867,6 +999,7 @@
    * ------------------------------------------------------------------- */
   function activateContinue() {
     if (inFlight) return;
+    tourAnimDir = 'next';
     const st = getOrInitState();
     if (!st.active) {
       scheduleRender();
@@ -876,6 +1009,12 @@
     if (!cfg) {
       updateStatus('当前页面暂无可继续的引导目标，请稍候…');
       return;
+    }
+    const fromStep = clampStep(st.step);
+    if (!(cfg.primaryLabel && typeof cfg.onPrimary === 'function') && fromStep < 6) {
+      const nextStep = lockTourStep(fromStep + 1);
+      const card = document.getElementById('sh-tour-card');
+      if (card) syncTourProgress(card, nextStep, fromStep);
     }
     if (cfg.primaryLabel && typeof cfg.onPrimary === 'function') {
       stopRetry();
@@ -913,6 +1052,7 @@
    * ------------------------------------------------------------------- */
   function goToPreviousSnapshot() {
     if (inFlight) return;
+    tourAnimDir = 'prev';
     const st = getOrInitState();
     if (!st.active) return;
     const curUrl = currentSanitizedUrl();
@@ -920,9 +1060,11 @@
       updateStatus('当前页面不支持返回上一步');
       return;
     }
+    const fromStep = clampStep(st.step);
     const trail = loadTrail();
     const curPage = pageIdentity(curUrl);
     let index = -1;
+    // Prefer a different page first; otherwise an earlier step snapshot.
     for (let i = trail.length - 1; i >= 0; i -= 1) {
       if (pageIdentity(trail[i].url) !== curPage) {
         index = i;
@@ -930,18 +1072,56 @@
       }
     }
     if (index < 0) {
-      updateStatus('已经是引导的起点，无法再返回上一步');
+      for (let i = trail.length - 1; i >= 0; i -= 1) {
+        if (clampStep(trail[i].step) < fromStep) {
+          index = i;
+          break;
+        }
+      }
+    }
+
+    // Fallback: no trail entry — still move progress, and leave pages that force a higher step.
+    if (index < 0) {
+      if (fromStep <= 1) {
+        updateStatus('已经是引导的起点，无法再返回上一步');
+        return;
+      }
+      const prevStep = lockTourStep(fromStep - 1);
+      const cur = getOrInitState();
+      saveState({
+        ...cur,
+        visitedScrapbook: prevStep >= 4 ? Boolean(cur.visitedScrapbook) : false,
+      });
+      lastScrollKey = '';
+      const card = document.getElementById('sh-tour-card');
+      if (card) syncTourProgress(card, prevStep, fromStep);
+      // Page-derived configs (e.g. pocket => step 2) would overwrite a lowered step;
+      // jump home for step 1 so the progress bar can stay at the new value.
+      if (prevStep <= 1 && currentPageKind() !== 'home') {
+        stopRetry();
+        updateStatus('正在返回上一步…');
+        startFlight(FLIGHT_MS, false);
+        location.assign('/mobile/home');
+        return;
+      }
+      scheduleRender();
       return;
     }
+
     const snapshot = trail[index];
     // 截断到目标快照，避免来回点击产生 A→B→A 回环
     saveTrail(trail.slice(0, index + 1));
-    saveState({ ...st, step: snapshot.step, visitedScrapbook: snapshot.visitedScrapbook });
+    lockTourStep(snapshot.step);
+    const locked = getOrInitState();
+    saveState({ ...locked, visitedScrapbook: snapshot.visitedScrapbook });
     lastScrollKey = '';
+    const card = document.getElementById('sh-tour-card');
+    if (card) syncTourProgress(card, snapshot.step, fromStep);
     if (snapshot.url === curUrl) {
       scheduleRender();
       return;
-    }    stopRetry();
+    }
+    stopRetry();
     updateStatus('正在返回上一步…');
     startFlight(FLIGHT_MS, false);
     location.assign(snapshot.url);
@@ -954,7 +1134,7 @@
     updateStatus('');
     saveTrail([]);
     removeSpotlight();
-    saveState({ active: false, dismissed: false, completed: true, step: 6, visitedScrapbook: true });
+    saveState({ active: false, dismissed: false, completed: true, step: 6, visitedScrapbook: true, stepLock: null });
     removeCard();
     renderReopenTriggers();
   }
@@ -977,7 +1157,7 @@
     updateStatus('');
     saveTrail([]);
     lastScrollKey = '';
-    saveState({ active: true, dismissed: false, completed: false, step: 1, visitedScrapbook: false });
+    saveState({ active: true, dismissed: false, completed: false, step: 1, visitedScrapbook: false, stepLock: null });
     if (currentPageKind() !== 'home') {
       location.assign('/mobile/home');
       return;
@@ -1066,11 +1246,15 @@
       return;
     }
 
-    // 同步当前步骤进度（步骤只跟随已渲染出的页面，不提前自增）
-    const step = clampStep(cfg.step || st.step || 1);
-    if (step !== st.step) {
+    // 上下一步写入的 stepLock 优先；只有进入更后面的页面才放开
+    const pageStep = clampStep(cfg.step || st.step || 1);
+    const hadLock = Boolean(st.stepLock);
+    const step = resolveDisplayedStep(st, pageStep);
+    if (step !== clampStep(st.step) || hadLock !== Boolean(st.stepLock)) {
       st.step = step;
       saveState(st);
+    } else {
+      st.step = step;
     }
     recordTrail(st);
 
@@ -1114,22 +1298,8 @@
       updateStatus('');
     }
 
-    // 智能决定浮卡放顶部还是底部，永不遮挡目标按钮
-    let posClass = 'pos-bottom';
-    if (cfg.preferPos) {
-      posClass = `pos-${cfg.preferPos}`;
-    } else if (target) {
-      const rect = target.getBoundingClientRect();
-      const topSpace = rect.top;
-      const bottomSpace = window.innerHeight - rect.bottom;
-      if (topSpace > bottomSpace && rect.top > window.innerHeight * 0.42) {
-        posClass = 'pos-top';
-      } else if (document.body.hasAttribute('data-pocket-standalone') && !document.querySelector('.bottom-nav')) {
-        posClass = 'pos-bottom-tight';
-      }
-    } else if (document.body.hasAttribute('data-pocket-standalone') && !document.querySelector('.bottom-nav')) {
-      posClass = 'pos-bottom-tight';
-    }
+    // Prefer space away from the highlight; never cover the framed target.
+    let posClass = estimatePosClass(cfg.preferPos || '', target);
 
     let card = document.getElementById('sh-tour-card');
     const isNewCard = !card;
@@ -1144,35 +1314,61 @@
 
     const primaryLabel = cfg.primaryLabel || (target ? '下一步' : '重试定位');
     const canLocate = Boolean(target && !hasPrimary);
-    const renderKey = `${step}|${cfg.title}|${cfg.desc}|${cfg.hint || ''}|${primaryLabel}|${activeTagLabel}|${posClass}|${canLocate ? 1 : 0}`;
-    if (!isNewCard && card.dataset.renderKey === renderKey) {
+    const contentKey = `${step}|${cfg.title}|${cfg.desc}|${cfg.hint || ''}|${primaryLabel}|${activeTagLabel}|${canLocate ? 1 : 0}`;
+    // Keep early-return stable even after collision flips the pos class.
+    if (!isNewCard && card.dataset.contentKey === contentKey) {
+      const safePos = resolveSafePosClass(card, target, posClass);
+      card.className = `sh-tour-card ${safePos}`;
+      card.dataset.renderKey = `${contentKey}|${safePos}`;
+      syncTourProgress(card, step, Number(card.dataset.progressStep || lastRenderedStep || step));
       syncSpotlight(targetChanged);
       if (targetChanged) startSpotlightTrack(750);
       return;
     }
-    card.dataset.renderKey = renderKey;
 
-    const dots = [1, 2, 3, 4, 5, 6]
+    const shouldAnimate = !isNewCard && lastRenderedStep > 0 && lastRenderedStep !== step;
+    const animClass = shouldAnimate
+      ? (tourAnimDir === 'prev' ? 'is-enter-prev' : 'is-enter-next')
+      : '';
+    const marks = [1, 2, 3, 4, 5, 6]
       .map((n) => `<span class="${n < step ? 'done' : n === step ? 'active' : ''}"></span>`)
       .join('');
 
     card.innerHTML = `
-      <div class="sh-tour-head">
-        <span class="sh-tour-badge">${COMPASS_SVG}<span>新手教程 · 第 ${step}/6 步</span></span>
-        <button type="button" class="sh-tour-skip" data-tour-skip>跳过引导</button>
-      </div>
-      <h3 class="sh-tour-title">${cfg.title}</h3>
-      <p class="sh-tour-desc">${cfg.desc}</p>
-      <div class="sh-tour-dots" aria-hidden="true">${dots}</div>
-      <div class="sh-tour-actions">
-        <span class="sh-tour-hint">${cfg.hint || ''}</span>
-        <div class="sh-tour-btns">
-          <button type="button" class="sh-tour-btn" data-tour-prev aria-label="上一步">上一步</button>
-          <button type="button" class="sh-tour-btn primary" data-tour-next data-tour-go data-tour-primary>${primaryLabel}</button>
+      <div class="sh-tour-body">
+        <div class="sh-tour-head">
+          <span class="sh-tour-badge">${COMPASS_SVG}<span>新手教程 · 第 ${step}/6 步</span></span>
+          <button type="button" class="sh-tour-skip" data-tour-skip>跳过引导</button>
         </div>
+        <h3 class="sh-tour-title">${cfg.title}</h3>
+        <p class="sh-tour-desc">${cfg.desc}</p>
+        <div class="sh-tour-dots" role="progressbar" aria-valuemin="1" aria-valuemax="6" aria-valuenow="${step}" aria-label="教程进度第 ${step} 步，共 6 步">
+          <div class="sh-tour-bars" aria-hidden="true">${marks}</div>
+        </div>
+        <div class="sh-tour-actions">
+          <span class="sh-tour-hint">${cfg.hint || ''}</span>
+          <div class="sh-tour-btns">
+            <button type="button" class="sh-tour-btn" data-tour-prev aria-label="上一步">上一步</button>
+            <button type="button" class="sh-tour-btn primary" data-tour-next data-tour-go data-tour-primary>${primaryLabel}</button>
+          </div>
+        </div>
+        <p class="sh-tour-status" data-tour-status role="status" hidden></p>
       </div>
-      <p class="sh-tour-status" data-tour-status role="status" hidden></p>
     `;
+
+    posClass = resolveSafePosClass(card, target, posClass);
+    card.className = `sh-tour-card ${posClass}${animClass ? ` ${animClass}` : ''}`;
+    card.dataset.contentKey = contentKey;
+    card.dataset.renderKey = `${contentKey}|${posClass}`;
+    const fromStep = lastRenderedStep > 0 ? lastRenderedStep : step;
+    card.dataset.progressStep = String(fromStep);
+    requestAnimationFrame(() => syncTourProgress(card, step, fromStep));
+
+    if (animClass) {
+      window.setTimeout(() => {
+        card?.classList.remove('is-enter-next', 'is-enter-prev');
+      }, 320);
+    }
 
     card.querySelector('[data-tour-skip]')?.addEventListener('click', skipTour);
     card.querySelector('[data-tour-prev]')?.addEventListener('click', goToPreviousSnapshot);

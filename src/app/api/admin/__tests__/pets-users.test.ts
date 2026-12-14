@@ -9,6 +9,8 @@ const db = vi.hoisted(() => ({
   $transaction: vi.fn(), $executeRaw: vi.fn(),
   pet: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(), update: vi.fn(), delete: vi.fn() },
   user: { findUnique: vi.fn(), findMany: vi.fn(), count: vi.fn(), update: vi.fn() },
+  providerProfile: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  order: { count: vi.fn() },
   petPocketTwin: { upsert: vi.fn() }, petPocketAsset: { findMany: vi.fn() },
   oAuthIdentity: { findFirst: vi.fn(), count: vi.fn(), delete: vi.fn() },
   walletEntry: { create: vi.fn() }, adminActionLog: { findFirst: vi.fn(), create: vi.fn() },
@@ -77,20 +79,25 @@ describe("后台宠物与用户接口", () => {
     expect(db.pet.findMany).toHaveBeenCalledWith(expect.objectContaining({ skip: 20, take: 20, where: expect.objectContaining({ pocketTwin: { is: { mode: "KEEPSAKE" } }, OR: expect.arrayContaining([{ owner: { phone: { contains: "奶牛" } } }]) }) }));
     expect((await response.json()).data.pets[0]).toEqual({ id: "pet-1", owner: { phone: "138****5678" }, publicPrefs: { pocketSceneUrl: "/scene.jpg" } });
   });
-  it("用户列表只选择知乎绑定展示字段并脱敏手机号", async () => {
-    db.user.findMany.mockResolvedValueOnce([{ id: "user-1", phone: "13812345678", oauthIdentities: [{ id: "oauth-1", provider: "ZHIHU", displayName: "知乎昵称" }], walletCents: 50000 }]); db.user.count.mockResolvedValueOnce(1);
-    const response = await listUsers(new Request("http://localhost/api/admin/users?q=知乎"));
-    expect((await response.json()).data.users[0].phone).toBe("138****5678");
+  it("用户列表脱敏手机号并保留第三方绑定字段", async () => {
+    db.user.findMany.mockResolvedValueOnce([{ id: "user-1", phone: "13812345678", oauthIdentities: [{ id: "oauth-1", provider: "ZHIHU", displayName: "历史绑定" }], walletCents: 50000 }]);
+    db.user.count.mockResolvedValueOnce(1);
+    db.providerProfile.findMany.mockResolvedValueOnce([{ userId: "user-1", status: "approved", isListed: true, businessName: "山野照护示例店" }]);
+    const response = await listUsers(new Request("http://localhost/api/admin/users?q=主人"));
+    const row = (await response.json()).data.users[0];
+    expect(row.phone).toBe("138****5678");
+    expect(row.identityRole).toBe("sitter");
+    expect(row.providerSummary).toBe("山野照护示例店");
     expect(db.user.findMany).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ oauthIdentities: { select: { id: true, provider: true, displayName: true } } }) }));
   });
   it("applies user relation filters and count ordering before pagination", async () => {
     db.user.findMany.mockResolvedValueOnce([]);
     db.user.count.mockResolvedValueOnce(52);
-    const response = await listUsers(new Request("http://localhost/api/admin/users?zhihu=unbound&hasPets=yes&orderRole=none&page=2&pageSize=50&sortBy=pets&sortDir=asc"));
+    db.providerProfile.findMany.mockResolvedValueOnce([]);
+    const response = await listUsers(new Request("http://localhost/api/admin/users?hasPets=yes&orderRole=none&page=2&pageSize=50&sortBy=pets&sortDir=asc"));
     expect(response.status).toBe(200);
     expect((await response.json()).data).toEqual({ users: [], total: 52, page: 2, pageSize: 50 });
     const where = {
-      oauthIdentities: { none: { provider: "ZHIHU" } },
       pets: { some: {} },
       ownedOrdersV13: { none: {} },
       sitterOrdersV13: { none: {} },
@@ -133,7 +140,7 @@ describe("后台宠物与用户接口", () => {
     expect((await patchUser(request({ unlinkOAuthId: "other-oauth" }), userContext)).status).toBe(404);
     expect(db.oAuthIdentity.findFirst).toHaveBeenCalledWith({ where: { id: "other-oauth", userId: "user-1" } }); expect(db.oAuthIdentity.delete).not.toHaveBeenCalled();
   });
-  it("解绑知乎身份并留痕", async () => {
+  it("解绑第三方身份并留痕", async () => {
     db.oAuthIdentity.findFirst.mockResolvedValueOnce({ id: "oauth-1" });
     expect((await patchUser(request({ unlinkOAuthId: "oauth-1" }), userContext)).status).toBe(200);
     expect(db.oAuthIdentity.delete).toHaveBeenCalledWith({ where: { id: "oauth-1" } });
@@ -141,5 +148,30 @@ describe("后台宠物与用户接口", () => {
   it("不能解绑没有手机用户的唯一登录身份", async () => {
     db.user.findUnique.mockResolvedValueOnce({ id: "user-1", phone: null, walletCents: 0 }); db.oAuthIdentity.findFirst.mockResolvedValueOnce({ id: "oauth-1" }); db.oAuthIdentity.count.mockResolvedValueOnce(1);
     expect((await patchUser(request({ unlinkOAuthId: "oauth-1" }), userContext)).status).toBe(409); expect(db.oAuthIdentity.delete).not.toHaveBeenCalled();
+  });
+  it("管理员可授予宠托师身份并创建可接单档案", async () => {
+    db.providerProfile.findFirst.mockResolvedValueOnce(null);
+    db.providerProfile.create.mockResolvedValueOnce({ id: "provider-new" });
+    const response = await patchUser(request({ identityRole: "sitter" }), userContext);
+    expect(response.status).toBe(200);
+    expect(db.providerProfile.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ userId: "user-1", status: "approved", isListed: true, demoFlag: true }),
+    }));
+    expect(await response.json()).toMatchObject({ data: { identityRole: "sitter", providerProfileId: "provider-new", identityGranted: true } });
+  });
+  it("管理员改回仅主人时有进行中服务单则拒绝", async () => {
+    db.order.count.mockResolvedValueOnce(1);
+    expect((await patchUser(request({ identityRole: "owner" }), userContext)).status).toBe(409);
+    expect(db.providerProfile.updateMany).not.toHaveBeenCalled();
+  });
+  it("管理员改回仅主人时停用服务者档案", async () => {
+    db.order.count.mockResolvedValueOnce(0);
+    db.providerProfile.updateMany.mockResolvedValueOnce({ count: 1 });
+    const response = await patchUser(request({ identityRole: "owner" }), userContext);
+    expect(response.status).toBe(200);
+    expect(db.providerProfile.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { userId: "user-1" },
+      data: expect.objectContaining({ isListed: false, status: "suspended" }),
+    }));
   });
 });

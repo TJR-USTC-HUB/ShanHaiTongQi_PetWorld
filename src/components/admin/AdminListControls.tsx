@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ADMIN_PAGE_SIZE, ADMIN_PAGE_SIZES } from "./AdminPager";
 import { adminRequest } from "./client";
 
@@ -128,7 +128,7 @@ export function useAdminListBack(path: string) {
   return path + search;
 }
 
-export function AdminListControls({ list }: { list: Pick<ReturnType<typeof useAdminList>, "filters" | "fields" | "apply" | "refresh" | "dateError"> }) {
+export function AdminListControls({ list, trailing }: { list: Pick<ReturnType<typeof useAdminList>, "filters" | "fields" | "apply" | "refresh" | "dateError">; trailing?: ReactNode }) {
   const renderField = (field: Field) => {
     const value = list.filters[field.name] ?? "";
     if (field.options) return <label className="admin-field" key={field.name}>{field.label}<select aria-label={field.label} name={field.name} defaultValue={value}>
@@ -148,13 +148,16 @@ export function AdminListControls({ list }: { list: Pick<ReturnType<typeof useAd
       <div className="admin-toolbar">{secondary.map(renderField)}</div>
     </details>}
     {list.dateError && <p className="admin-alert error" role="alert">{list.dateError}</p>}
-    <div className="admin-actions">
-      <button className="admin-button primary" type="submit">应用筛选</button>
-      <button className="admin-button" type="button" onClick={(event) => {
-        event.currentTarget.form?.reset();
-        list.apply(Object.fromEntries(list.fields.map(({ name }) => [name, ""])));
-      }}>重置筛选</button>
-      <button className="admin-button" type="button" onClick={list.refresh}>刷新</button>
+    <div className="admin-list-actions">
+      <div className="admin-actions">
+        <button className="admin-button primary" type="submit">应用筛选</button>
+        <button className="admin-button" type="button" onClick={(event) => {
+          event.currentTarget.form?.reset();
+          list.apply(Object.fromEntries(list.fields.map(({ name }) => [name, ""])));
+        }}>重置筛选</button>
+        <button className="admin-button" type="button" onClick={list.refresh}>刷新</button>
+      </div>
+      {trailing}
     </div>
   </form>;
 }

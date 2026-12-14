@@ -26,7 +26,7 @@ test("用户会话不能进入独立人工后台；管理员可审核并查看�
   await page.getByLabel("密码").fill(password!);
   await page.getByRole("button", { name: "登录后台" }).click();
   await expect(page).toHaveURL(/\/admin\/reviews$/);
-  await expect(page.getByRole("heading", { name: "注册审核", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "宠托师审核", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "售后投诉" })).toBeVisible();
   await page.getByRole("link", { name: "运营总览" }).click();
   await expect(page.getByRole("heading", { name: "运营总览" })).toBeVisible();
@@ -40,7 +40,7 @@ test("用户会话不能进入独立人工后台；管理员可审核并查看�
   await page.setViewportSize({ width: 390, height: 844 });
 
   await page.goto(`/admin/reviews/${encodeURIComponent(applicationId)}`);
-  await expect(page.getByRole("heading", { name: "注册审核详情" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "宠托师审核详情" })).toBeVisible();
   await page.getByLabel("处理原因").fill("请补充有效的体检报告与出具日期。");
   await page.getByRole("button", { name: "退回补充" }).click();
   await expect(page.getByText("已退回补充，原因已保存")).toBeVisible();

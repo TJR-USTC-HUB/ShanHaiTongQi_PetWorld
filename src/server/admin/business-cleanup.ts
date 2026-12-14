@@ -1098,27 +1098,34 @@ async function collectScopedGraph(db: Tx, scope: CleanupScope, targetId: string)
   if (scope === "provider-applications") {
     graph.rows.push({ model: "ProviderApplication", data: rootRow });
     const status = String(rootRow.status ?? "").trim().toLowerCase();
-    if (status === "approved") {
+    if (status !== "rejected") {
       graph.blockers.push({
         model: "ProviderApplication.status",
         count: 1,
         sampleIds: [targetId],
-        reason: "已批准的入驻申请不能裸删，请走撤销/解绑流程",
+        reason: status === "approved"
+          ? "已通过的宠托师申请不能删除，请走撤销/解绑流程"
+          : "仅审核未通过的申请可删除；待审核与待补充请先做出不通过决定",
       });
     }
-    const docCount = await db.providerDocument.count({ where: { applicationId: targetId } });
-    if (docCount > 0) {
-      // Documents linked to an approved application must be withdrawn first.
+    const documents = await db.providerDocument.findMany({ where: { applicationId: targetId } });
+    if (status === "rejected") {
+      for (const doc of documents) graph.rows.push({ model: "ProviderDocument", data: doc as unknown as Record<string, unknown> });
+    } else if (documents.length > 0) {
       graph.blockers.push({
         model: "ProviderDocument.applicationId",
-        count: docCount,
+        count: documents.length,
         sampleIds: [],
         reason: "申请存在关联资质文件，请先撤回相关 ProviderDocument 后再删除申请",
       });
     }
     const reviewLogs = await db.providerReviewLog.findMany({ where: { applicationId: targetId } });
     for (const log of reviewLogs) graph.rows.push({ model: "ProviderReviewLog", data: log as unknown as Record<string, unknown> });
-    retained.push({ model: "ProviderApplication", count: 1, note: "已生效申请需先撤回；未生效且无外引用才允许真删恢复" });
+    retained.push({
+      model: "ProviderApplication",
+      count: 1,
+      note: "仅未通过申请允许可恢复删除；通过/待审请走审核决定",
+    });
   }
 
   graph.detach = detach;

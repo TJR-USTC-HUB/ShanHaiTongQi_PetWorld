@@ -6,6 +6,7 @@ import { adminRequest, displayDate } from "./client";
 import { AdminRecordDialog } from "./AdminRecordDialog";
 import type { CatalogResource } from "./AdminDataManager";
 import "./admin-workspace.css";
+import "./admin-domain-lists.css";
 
 // -----------------------------------------------------------------------------
 // Companion (口袋 / 纪念) workspace. Real domain page over /api/admin/data — no
@@ -285,12 +286,14 @@ export function AdminCompanion() {
                 <tr key={row.id}>
                   {columns.map((col) => <td key={col.key}>{displayValue(row.values[col.key])}</td>)}
                   <td><span className={`admin-badge${row.state.archivedAt || row.state.disabledAt ? " attention" : ""}`}>{rowStatus(row)}</span></td>
-                  <td className="admin-actions">
-                    <button type="button" className="admin-button" onClick={() => openDetail(row.id)}>{tab.filterMode === "KEEPSAKE" ? "详情 / 关联内容" : "详情"}</button>
-                    {tab.filterMode !== "KEEPSAKE" && <>
-                      <button type="button" className="admin-button" onClick={() => openDetail(row.id)}>编辑</button>
-                      <button type="button" className="admin-button danger" onClick={() => openDetail(row.id)}>删除</button>
-                    </>}
+                  <td>
+                    <div className="admin-row-actions">
+                      <button type="button" className="admin-button" onClick={() => openDetail(row.id)}>打开</button>
+                      {tab.filterMode !== "KEEPSAKE" && <>
+                        <button type="button" className="admin-button ghost" onClick={() => openDetail(row.id)}>维护</button>
+                        <button type="button" className="admin-button danger" onClick={() => openDetail(row.id)}>删除</button>
+                      </>}
+                    </div>
                   </td>
                 </tr>
               ))}

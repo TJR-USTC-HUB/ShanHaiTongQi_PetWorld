@@ -2,9 +2,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { prisma } from "@/server/db";
 import { canonicalJson } from "@/server/privacy/redaction";
-import { bindOrCreateZhihuUser } from "@/server/auth/zhihu-oauth";
-import { GET as oauthStatus } from "@/app/api/auth/zhihu/status/route";
-import { GET as oauthStart } from "@/app/api/auth/zhihu/start/route";
 import { GET as listEntries, POST as createEntry } from "@/app/api/pets/[id]/care-entries/route";
 import { POST as reviewEntry } from "@/app/api/pets/[id]/care-entries/[entryId]/review/route";
 import { GET as listReminders, POST as createReminder } from "@/app/api/pets/[id]/reminders/route";
@@ -75,7 +72,6 @@ describe.sequential("V5 Route Handler 全链路（真实 PostgreSQL）", () => {
   const petA = `${runId}-pet-a`;
   const petB = `${runId}-pet-b`;
   const orderId = `${runId}-order`;
-  const providerUserId = `${runId}-zhihu`;
   const tokenA = `${runId}-session-a`;
   const tokenB = `${runId}-session-b`;
   const phone = "13912345678";
@@ -87,11 +83,7 @@ describe.sequential("V5 Route Handler 全链路（真实 PostgreSQL）", () => {
   const blockedFetch = vi.fn(() => { throw new Error("集成测试禁止外网请求"); });
 
   async function cleanup() {
-    // OAuth 创建的 User ID 由真实实现生成，即便断言失败也按唯一 providerUserId 找回。
-    const identity = await prisma.oAuthIdentity.findUnique({
-      where: { provider_providerUserId: { provider: "ZHIHU", providerUserId } },
-    });
-    const userIds = [ownerA, ownerB, ...(identity ? [identity.userId] : [])];
+    const userIds = [ownerA, ownerB];
     await prisma.$transaction(async (db) => {
       await db.shareSnapshot.deleteMany({ where: { orderId } });
       await db.order.deleteMany({ where: { id: orderId, ownerId: ownerA } });
@@ -103,7 +95,6 @@ describe.sequential("V5 Route Handler 全链路（真实 PostgreSQL）", () => {
       await db.pet.deleteMany({ where: { id: { in: [petA, petB] }, ownerId: { in: [ownerA, ownerB] } } });
       await db.idempotencyRecord.deleteMany({ where: { userId: { in: userIds } } });
       await db.session.deleteMany({ where: { userId: { in: userIds } } });
-      await db.oAuthIdentity.deleteMany({ where: { provider: "ZHIHU", providerUserId } });
       await db.user.deleteMany({ where: { id: { in: userIds } } });
     });
   }
@@ -155,47 +146,6 @@ describe.sequential("V5 Route Handler 全链路（真实 PostgreSQL）", () => {
     if (databaseReady) await cleanup();
     // prisma 是共享单例，不在此断开其他测试可能使用的连接。
   }, 30_000);
-
-  it("未配置 OAuth 时关闭入口，临时配置后返回带 state Cookie 的授权跳转", async () => {
-    const names = ["ZHIHU_OAUTH_APP_ID", "ZHIHU_OAUTH_APP_KEY", "ZHIHU_OAUTH_REDIRECT_URI"] as const;
-    const previous = names.map((name) => process.env[name]);
-    try {
-      for (const name of names) delete process.env[name];
-      expect(await dataOf<{ enabled: boolean }>(await oauthStatus())).toMatchObject({ enabled: false });
-      await errorOf(await oauthStart(request("/api/auth/zhihu/start")), 503, "OAUTH_NOT_CONFIGURED");
-      process.env.ZHIHU_OAUTH_APP_ID = "integration-test-app";
-      process.env.ZHIHU_OAUTH_APP_KEY = "integration-test-key";
-      process.env.ZHIHU_OAUTH_REDIRECT_URI = "https://pets.example/api/auth/zhihu/callback";
-      const response = await oauthStart(request("/api/auth/zhihu/start"));
-      expect(response.status).toBe(302);
-      const cookie = response.headers.get("set-cookie") ?? "";
-      expect(cookie).toContain("zhihu_oauth_state=");
-      expect(cookie).toMatch(/HttpOnly/i);
-      const state = new URL(response.headers.get("location")!).searchParams.get("state");
-      expect(state).toMatch(/^[a-f0-9]{64}$/);
-      expect(cookie).toContain(`zhihu_oauth_state=${state}`);
-      expect(blockedFetch).not.toHaveBeenCalled();
-    } finally {
-      names.forEach((name, index) => {
-        if (previous[index] === undefined) delete process.env[name];
-        else process.env[name] = previous[index];
-      });
-    }
-  });
-
-  it("知乎身份真实落库，重复绑定复用同一 User", async () => {
-    const profile = { id: providerUserId, displayName: `${runId} 知乎用户` };
-    const first = await bindOrCreateZhihuUser(profile);
-    const second = await bindOrCreateZhihuUser(profile);
-    expect(second.id).toBe(first.id);
-    const identity = await prisma.oAuthIdentity.findUniqueOrThrow({
-      where: { provider_providerUserId: { provider: "ZHIHU", providerUserId } }, include: { user: true },
-    });
-    expect(identity.userId).toBe(first.id);
-    expect(identity.user.displayName).toBe(profile.displayName);
-    expect(await prisma.oAuthIdentity.count({ where: { provider: "ZHIHU", providerUserId } })).toBe(1);
-    expect(await prisma.user.count({ where: { displayName: profile.displayName } })).toBe(1);
-  });
 
   it("登录态隔离宠物，拒绝身份覆盖，照护记录幂等落库并以新行纠错", async () => {
     const path = `/api/pets/${petA}/care-entries`;

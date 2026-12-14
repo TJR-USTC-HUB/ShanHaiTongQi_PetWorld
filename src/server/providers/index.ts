@@ -88,9 +88,20 @@ export async function assertBookableProvider(id: string) {
 export type ProviderApplicationInput = {
   applicantId: string; serviceTypes: string[]; species: string[]; districts: string[];
   priceText: string; bio: string; linkedPublicPetIds: string[];
+  businessName?: string;
   originLatitude?: number; originLongitude?: number; serviceRadiusM?: number;
   tierPricing?: { maxDistanceM: number; priceCents: number }[];
   healthReportMediaId?: string; healthReportIssuedAt?: string; healthReportExpiresAt?: string;
+  experienceDocumentIds?: string[];
+};
+
+/** Free-save fields: never change application status / listing; no admin review queue. */
+export type SitterFreeProfileInput = {
+  userId: string;
+  businessName?: string;
+  bio?: string;
+  species?: string[];
+  experienceDocumentIds?: string[];
 };
 
 /** 服务方声明的服务类型：上门喂养照护、洗护美容、遛狗；没有声明有效值时按上门喂养照护。 */
@@ -136,12 +147,20 @@ export async function createProviderApplication(input: ProviderApplicationInput)
   if (latest?.status === ProviderStatus.pending) {
     const profile = latest.profileId ? await prisma.providerProfile.findUnique({ where: { id: latest.profileId } }) : null;
     if (sameSubmission(latest, input, profile?.linkedPublicPetIds ?? [])) return latest;
-    throw new ProviderError("CONFLICT", "已有一份待审核资料");
+    // Allow re-submit while pending (edit then 提交审核 again); still stays in review queue.
   }
   const document = input.healthReportMediaId ? await prisma.providerDocument.findUnique({ where: { id: input.healthReportMediaId } }) : null;
   if (input.healthReportMediaId && (!document || document.applicantId !== input.applicantId || document.type !== "HEALTH_REPORT")) {
     throw new ProviderError("FORBIDDEN", "只能提交自己上传的体检报告");
   }
+  const experienceIds = Array.from(new Set(input.experienceDocumentIds ?? []));
+  const experienceDocs = experienceIds.length
+    ? await prisma.providerDocument.findMany({ where: { id: { in: experienceIds }, applicantId: input.applicantId, type: "EXPERIENCE_PROOF" } })
+    : [];
+  if (experienceDocs.length !== experienceIds.length) {
+    throw new ProviderError("FORBIDDEN", "只能提交自己上传的经验材料");
+  }
+  const businessName = input.businessName?.trim() || undefined;
   try {
   return await prisma.$transaction(async (tx) => {
     const profile = await tx.providerProfile.upsert({
@@ -150,6 +169,7 @@ export async function createProviderApplication(input: ProviderApplicationInput)
         serviceTypes, species: input.species, districts: input.districts,
         priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds,
         status: ProviderStatus.pending, isListed: false,
+        ...(businessName != null ? { businessName } : {}),
         ...(input.originLatitude != null ? { latitude: input.originLatitude, longitude: input.originLongitude } : {}),
         ...(input.serviceRadiusM != null ? { serviceRadiusM: input.serviceRadiusM } : {}),
       },
@@ -158,6 +178,7 @@ export async function createProviderApplication(input: ProviderApplicationInput)
         serviceTypes, species: input.species, districts: input.districts,
         priceText: input.priceText, bio: input.bio, linkedPublicPetIds: input.linkedPublicPetIds,
         status: ProviderStatus.pending, isListed: false,
+        businessName: businessName ?? null,
         latitude: input.originLatitude ?? null, longitude: input.originLongitude ?? null,
         serviceRadiusM: input.serviceRadiusM ?? null,
       },
@@ -189,6 +210,12 @@ export async function createProviderApplication(input: ProviderApplicationInput)
       issuedAt: input.healthReportIssuedAt ? new Date(input.healthReportIssuedAt) : document.issuedAt,
       expiresAt: input.healthReportExpiresAt ? new Date(input.healthReportExpiresAt) : document.expiresAt,
     } });
+    if (experienceDocs.length) {
+      await tx.providerDocument.updateMany({
+        where: { id: { in: experienceDocs.map((item) => item.id) }, applicantId: input.applicantId },
+        data: { applicationId: row.id, providerId: profile.id, status: "SUBMITTED" },
+      });
+    }
     return row;
   });
   } catch (error) {
@@ -212,7 +239,64 @@ export async function getLatestProviderApplication(applicantId: string) {
     tierPricing: row.tierPricing, healthReportMediaId: row.healthReportMediaId,
     healthReportIssuedAt: row.healthReportIssuedAt, healthReportExpiresAt: row.healthReportExpiresAt,
     createdAt: row.createdAt, updatedAt: row.updatedAt,
+    /** Review-gated fields only; bio/species/businessName free-saves do not bump this. */
+    reviewGated: true as const,
   };
+}
+
+/** Patch free fields only. Does not create/bump ProviderApplication or change status/isListed. */
+export async function updateSitterFreeProfile(input: SitterFreeProfileInput) {
+  const businessName = input.businessName !== undefined ? input.businessName.trim() : undefined;
+  const bio = input.bio !== undefined ? input.bio.trim() : undefined;
+  const species = input.species?.map((item) => item.trim()).filter(Boolean);
+  if (businessName !== undefined && (businessName.length < 1 || businessName.length > 80)) {
+    throw new ProviderError("CONFLICT", "对外服务名不合法");
+  }
+  if (bio !== undefined && (bio.length < 1 || bio.length > 2000)) {
+    throw new ProviderError("CONFLICT", "经验说明不合法");
+  }
+  if (species && !species.length) throw new ProviderError("CONFLICT", "适用宠物不能为空");
+  const experienceIds = Array.from(new Set(input.experienceDocumentIds ?? []));
+  const experienceDocs = experienceIds.length
+    ? await prisma.providerDocument.findMany({ where: { id: { in: experienceIds }, applicantId: input.userId, type: "EXPERIENCE_PROOF" } })
+    : [];
+  if (experienceDocs.length !== experienceIds.length) {
+    throw new ProviderError("FORBIDDEN", "只能提交自己上传的经验材料");
+  }
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.providerProfile.findFirst({ where: { userId: input.userId, type: ProviderType.individual } });
+    const profile = existing
+      ? await tx.providerProfile.update({
+          where: { id: existing.id },
+          data: {
+            ...(businessName !== undefined ? { businessName } : {}),
+            ...(bio !== undefined ? { bio } : {}),
+            ...(species ? { species } : {}),
+          },
+        })
+      : await tx.providerProfile.create({
+          data: {
+            userId: input.userId,
+            type: ProviderType.individual,
+            businessName: businessName || null,
+            bio: bio || "（草稿，尚未提交审核）",
+            species: species ?? [],
+            serviceTypes: ["PET_HOME_VISIT"],
+            districts: [],
+            priceText: "待完善",
+            linkedPublicPetIds: [],
+            status: ProviderStatus.pending,
+            isListed: false,
+          },
+        });
+    if (experienceDocs.length) {
+      await tx.providerDocument.updateMany({
+        where: { id: { in: experienceDocs.map((item) => item.id) }, applicantId: input.userId },
+        data: { providerId: profile.id, status: "SUBMITTED" },
+      });
+    }
+    return profile;
+  });
 }
 
 export async function listAdminProviders() {

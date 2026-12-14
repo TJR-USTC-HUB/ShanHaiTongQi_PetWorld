@@ -8,6 +8,7 @@ import {
   listDemoDataSets,
   type DemoScenario,
 } from "@/server/admin/demo-datasets";
+import { isDemoPassEnabled } from "@/server/demo-runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -21,8 +22,8 @@ const createSchema = z
   })
   .strict();
 
-function demoEnabled() {
-  return process.env.DEMO_MODE === "true";
+async function demoEnabled() {
+  return isDemoPassEnabled();
 }
 
 export async function GET() {
@@ -37,7 +38,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    if (!demoEnabled()) {
+    if (!(await demoEnabled())) {
       return NextResponse.json(
         { error: { code: "DEMO_MODE_REQUIRED", message: "演示数据集功能未开启" }, data: null },
         { status: 403 },

@@ -151,7 +151,7 @@ export async function decideReviewApplication(input: {
   const missing = missingRequirements(application, document);
   const profile = application.profileId ? await prisma.providerProfile.findUnique({ where: { id: application.profileId } }) : null;
   const verified = missing.length === 0 && checklistKeys.every((key) => input.checklist[key]);
-  // 路演演示（DEMO_MODE + 超级管理员）可强制通过：资料或清单未核实也放行，立即进入接单目录；
+  // 演示放行（demo-runtime 开启 + 超级管理员）可强制通过：资料或清单未核实也放行，并以测试资料补缺口；
   // 未核实的缺项仍写进审核日志和后台操作记录（demoOverride / missingRequirements）。已停用的服务方不在此列。
   const canList = (verified || demoAdmin) && !profile?.suspendedAt;
   const effectiveReason = reason || (demoAdmin && input.action !== "APPROVE" ? "路演演示处理" : "");

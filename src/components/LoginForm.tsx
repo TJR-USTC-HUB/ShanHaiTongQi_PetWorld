@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { StatusCard } from "@/components/ui";
 
 function normalizePhone(raw: string): string {
@@ -15,22 +15,12 @@ export type LoginFormProps = {
   returnTo: string;
 };
 
-/** 主登录使用手机号；同时支持知乎账号一键登录。渐进增强：无 JS 时 form 直接 POST。 */
+/** 主登录使用手机号验证码。渐进增强：无 JS 时 form 直接 POST。 */
 export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(initialError);
-  const [zhihuEnabled, setZhihuEnabled] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/auth/zhihu/status")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (json?.data?.loginEnabled) setZhihuEnabled(true);
-      })
-      .catch(() => {});
-  }, []);
 
   const finishLogin = () => {
     window.location.replace(returnTo);
@@ -70,26 +60,30 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
   }
 
   return (
-    <main className="login-v2-page">
+    <main className="login-v2-page login-v2-page-scene login-v2-page-enter">
+      <div className="login-v2-scene" aria-hidden="true">
+        <div className="login-v2-scene-bg" />
+        <div className="login-v2-scene-veil" />
+        <div className="login-v2-scene-grain" />
+      </div>
+
       <div className="login-v2-shell">
-        <header className="login-v2-hero">
-          <div className="login-v2-wash" aria-hidden="true" />
+        <header className="login-v2-hero login-v2-hero-enter">
           <div className="login-v2-logo-row">
-            <h1 className="login-v2-calligraphy">山海同栖</h1>
-            <span className="shanhai-seal login-v2-seal" aria-hidden="true">栖</span>
+            <h1 className="login-v2-calligraphy" aria-label="山海同栖">
+              {["山", "海", "同", "栖"].map((ch, index) => (
+                <span key={ch} className="login-v2-char" style={{ ["--i" as string]: index }}>{ch}</span>
+              ))}
+            </h1>
           </div>
-          <svg className="login-v2-mountain" viewBox="0 0 180 20" fill="none" aria-hidden="true">
-            <path d="M8 15 Q38 4 68 13 T128 11 T172 14" stroke="#d9a082" strokeWidth="1.6" strokeLinecap="round" />
-            <circle cx="146" cy="6" r="3" fill="#e8724e" opacity="0.65" />
-          </svg>
           <p className="login-v2-slogan">用温柔对话，记下毛孩子的每一次照护</p>
         </header>
 
-        <section className="login-v2-card" aria-label="登录表单">
+        <section className="login-v2-card login-v2-card-lift" aria-label="登录表单">
           <div className="login-v2-tape" aria-hidden="true" />
-          <div className="login-v2-card-head">
-            <h2>欢迎回到手账屋</h2>
-            <p>整理照护需求、保存宠物档案、追踪上门服务进度</p>
+          <div className="login-v2-card-head login-v2-stagger">
+            <h2>登录后继续照护</h2>
+            <p>宠物档案、日常提醒与上门服务进度，都从这里开始</p>
           </div>
 
           {error && <StatusCard type="error" title="登录没有完成" description={error} />}
@@ -115,7 +109,7 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
             }}
           >
             <input type="hidden" name="next" value={returnTo} />
-            <label className="login-v2-field">
+            <label className="login-v2-field login-v2-field-enter" style={{ ["--f" as string]: 0 }}>
               <span className="sr-only">手机号</span>
               <span className="login-v2-input-wrap">
                 <svg className="login-v2-ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -138,7 +132,7 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
               </span>
             </label>
 
-            <label className="login-v2-field">
+            <label className="login-v2-field login-v2-field-enter" style={{ ["--f" as string]: 1 }}>
               <span className="sr-only">验证码</span>
               <span className="login-v2-input-wrap">
                 <svg className="login-v2-ico" viewBox="0 0 24 24" aria-hidden="true">
@@ -163,34 +157,18 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
 
             <button
               type="submit"
-              className="login-v2-submit"
+              className="login-v2-submit login-v2-submit-enter"
               disabled={busy}
             >
-              <span>{busy ? "正在进入手账屋…" : "进入山海同栖"}</span>
+              <span>{busy ? "正在进入…" : "进入山海同栖"}</span>
               <svg className="login-v2-arrow" viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M5 12h14M13 6l6 6-6 6" />
               </svg>
             </button>
           </form>
-
-          <div className="login-v2-divider">
-            <span>{zhihuEnabled ? "或使用合作账号一键进入" : "第三方账号"}</span>
-          </div>
-
-          <button
-            type="button"
-            className="login-v2-zhihu"
-            disabled={!zhihuEnabled || busy}
-            onClick={() => {
-              window.location.href = `/api/auth/zhihu/start?mode=login&next=${encodeURIComponent(returnTo)}`;
-            }}
-          >
-            <span className="login-v2-zhihu-badge" aria-hidden="true">知</span>
-            <span>{zhihuEnabled ? "知乎账号一键登录" : "知乎资料：请先登录后在“我的”连接"}</span>
-          </button>
         </section>
 
-        <footer className="login-v2-footer">
+        <footer className="login-v2-footer login-v2-footer-enter">
           让每只宠物成为自己世界的主角 · 暖纸手账护眼模式
         </footer>
       </div>

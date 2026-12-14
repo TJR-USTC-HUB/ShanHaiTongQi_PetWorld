@@ -1,0 +1,9 @@
+{
+  "zhihuStatus": "404",
+  "zhihuPage": "404",
+  "assistantFinalUrl": "http://localhost:3000/mobile/sitter",
+  "mobileViewFinalUrl": "http://localhost:3000/mobile/sitter",
+  "publishWithConversation": "http://localhost:3000/mobile/sitter",
+  "pinnedConversationJs": "",
+  "hasZhihuLoginButton": "false"
+}

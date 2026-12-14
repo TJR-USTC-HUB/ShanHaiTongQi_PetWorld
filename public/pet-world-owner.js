@@ -396,46 +396,113 @@
     const pet = activePet();
     return pet ? `/mobile/pocket${suffix}?petId=${pathId(pet.id)}` : "/mobile/archive";
   };
-  function companionHomeEntry() {
-    const pet = activePet();
-    if (!pet) {
-      return `<section class="companion-hero companion-hero-empty" data-testid="companion-home">
-        <div class="companion-hero-head"><div>
-          <span class="companion-hero-kicker">日常口袋陪伴</span>
-          <h2 class="font-hand text-2xl companion-hero-name">先建立宠物档案</h2>
-          <p class="companion-hero-tagline">今天的相伴，也值得慢慢收藏</p>
-        </div></div>
-        <p class="companion-hero-honest">还没有保存的毛孩子资料。建立真实档案后，这里才会有专属的陪伴与记录。</p>
-        <div class="companion-hero-actions">
-          <button type="button" class="companion-hero-cta" onclick="navigateTo('archive')">建立宠物档案</button>
-        </div>
-      </section>`;
-    }
-    const total = owner.pets.length;
-    return `<section class="companion-hero" data-testid="companion-home" data-companion-pet="${h(pet.id)}">
-      <div class="companion-hero-head">
-        <div class="companion-hero-avatar" aria-hidden="true">${icon(pet, 40)}</div>
-        <div class="min-w-0">
-          <span class="companion-hero-kicker">日常口袋陪伴</span>
-          <h2 class="font-hand text-2xl companion-hero-name">${h(pet.name)}</h2>
-          <p class="companion-hero-species">${h(pet.species || "毛孩子")}</p>
+  function homeGreeting() {
+    const hour = new Date().getHours();
+    if (hour < 11) return "早上好";
+    if (hour < 14) return "中午好";
+    if (hour < 18) return "下午好";
+    return "晚上好";
+  }
+
+  const homePreviewPet = { name: "奶糖", species: "猫", birthApprox: "2022" };
+
+  function companionHomeEntry(currentPet) {
+    const pet = currentPet || homePreviewPet;
+    const greet = homeGreeting();
+    const profile = record(pet.profile);
+    const breed = profile.breed || pet.species || "毛孩子";
+    const age = profile.age || (pet.birthApprox ? String(pet.birthApprox).replace(/^(\d{4})$/, "$1年生") : "");
+    const sex = profile.sex || profile.gender || "";
+    const meta = [age, breed, sex].filter(Boolean).join(" · ");
+    const weight = profile.weightKg || profile.weight || "";
+    return `<section class="home-b-hero" data-testid="companion-home" ${currentPet ? `data-companion-pet="${h(pet.id)}"` : 'data-home-preview'}>
+      <div class="home-b-back-polaroids" aria-hidden="true"><i></i><i></i></div>
+      <div class="home-b-sheet home-b-sheet-with-id">
+        <img class="home-b-paper" src="/assets/home-b/sheet-greeting-torn.png" alt="" aria-hidden="true">
+        <div class="home-b-sheet-body">
+          <p class="home-b-sheet-kicker">${h(greet)}，铲屎官</p>
+          <h2 class="home-b-sheet-title" data-length="${Math.min(5, Array.from(pet.name).length)}">今天也要一起<br>好好照顾<em>${h(pet.name)}</em>呀</h2>
+          <svg class="home-b-sheet-heart" aria-hidden="true" viewBox="0 0 106 35"><path d="M2 31C33 27 33 -8 20 10C7 -8 -4 10 12 23C30 39 65 -2 101 14"/></svg>
+          <p class="home-b-sheet-note">记录点滴，了解它，爱它如初。</p>
+
         </div>
       </div>
-      <p class="companion-hero-tagline">今天的相伴，也值得慢慢收藏</p>
-      <p class="companion-hero-honest">把日常的小片段收进手账，也把每次照护留成共同的回忆。${total > 1 ? `已建立 ${total} 份宠物档案。` : ""}</p>
-      <div class="companion-hero-actions">
-        <a class="companion-hero-cta" href="${pocketHref()}">进入口袋陪伴</a>
-        <a class="companion-hero-secondary" href="${pocketHref("/scrapbook")}">翻翻收藏手账</a>
-      </div>
+      <button type="button" onclick="navigateTo('archive')" class="home-b-idcard" aria-label="${currentPet ? h(pet.name) + '的档案卡' : '奶糖示例，进入宠物档案'}">
+        <div class="home-b-idcard-avatar"><img src="/assets/home-b/cat-face.jpg" alt=""></div>
+        <div class="home-b-idcard-copy">
+          <strong>${h(pet.name)}${currentPet ? "" : '<small class="home-b-preview-label">示例</small>'} <span aria-hidden="true">›</span></strong>
+          <small>${h(meta || pet.species || "毛孩子")}</small>
+          ${weight ? `<span class="home-b-idcard-badge">体重 ${h(String(weight))}${/kg/i.test(String(weight)) ? "" : " kg"}</span>` : `<span class="home-b-idcard-badge">查看档案</span>`}
+        </div>
+      </button>
     </section>`;
   }
 
   renderHomePage = function () {
-    if (owner.loading) return loadingCard();
+    if (owner.loading) {
+      return `<div class="home-lift space-y-4 pt-1"><div class="home-lift-loading scrap-card p-5 text-center text-base text-[#6B4F3A]">正在加载手账…</div></div>`;
+    }
     const order = activeOrder();
-    const pet = order?.pet || activePet();
-    const current = order ? `<section onclick="navigateTo('progress')" class="scrap-card p-4 pt-5 mt-2 cursor-pointer transform -rotate-[0.6deg]"><div class="washi-tape-blue -top-2.5 left-1/2 -translate-x-1/2 -rotate-1"></div><div class="flex items-center justify-between mb-3"><span class="text-base font-bold px-2.5 py-1 rounded-full bg-[#8FB8D8]/25">${h(orderStatus[order.status] || order.status)}</span><span class="text-base text-[#9A8578]">查看订单 →</span></div><div class="flex items-center gap-3"><span class="text-3xl">${icon(pet)}</span><div><h2 class="font-hand text-lg">${h(petName(order))}的照护</h2><p class="text-base text-[#5A4638]">订单 ${h(order.id)}</p><p class="text-base text-[#9A8578]">${date(order.createdAt)}</p></div></div><hr class="stitch-divider"><p class="text-base text-[#5A4638]">${order.providerId ? "已选择服务方" : "尚未选择服务方"} · ${money(order.priceCents)}</p></section>` : emptyCard("还没有服务订单。先和小栖说说照护需求。", "发个需求", "publish");
-    return `<div class="space-y-4 pt-1"><header class="flex items-center justify-between px-1"><div><div class="flex items-center gap-1.5"><span class="font-hand text-2xl text-[#3B2B21]">山海同栖</span><span class="text-sm px-2 py-0.5 rounded-full bg-[#FDEBDA]">可信照护手账</span></div><p class="text-base text-[#9A8578] mt-0.5">今天也要安心出门呀</p></div><div class="postmark-stamp w-14 h-14 text-sm">${h(new Date().toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" }))}</div></header>${errorCard()}${companionHomeEntry()}<section class="pt-1"><h2 class="font-hand text-lg px-1 mb-2 text-[#3B2B21]">照护服务</h2>${current}</section><section class="grid grid-cols-2 gap-3 pt-1"><div data-home-archive-card onclick="navigateTo('archive')" class="scrap-card-apricot p-3.5 cursor-pointer transform -rotate-[1.2deg] relative"><div class="washi-tape-apricot -top-2 right-3 rotate-3"></div><span data-home-archive-badge class="hidden absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFE9D2] text-[#B9531A]"></span><span class="text-2xl">${window.petWorldIcon("owner", "owner-archive-fish", 28)}</span><h3 class="font-hand text-lg">毛孩子档案</h3><p data-home-archive-sub class="text-[15px] text-[#5A4638]">${owner.pets.length ? `${owner.pets.length} 份已保存档案` : "还没有档案"}</p></div><div onclick="navigateTo('publish')" class="scrap-card p-3.5 cursor-pointer transform rotate-[1.1deg]"><div class="washi-tape-blue -top-2 left-3 -rotate-3"></div><span class="text-2xl">${window.petWorldIcon("owner", "owner-service-envelope", 28)}</span><h3 class="font-hand text-lg">发个需求</h3><p class="text-[15px] text-[#5A4638]">跟小栖说一声，整理照护方案</p></div></section>${order?.contractReview?.current ? `<section onclick="navigateTo('agreement')" class="scrap-card px-3.5 py-2.5 flex items-center justify-between cursor-pointer"><span class="text-base">照护方案 v${h(order.contractReview.current.version)} · ${order.contractReview.providerConfirmed ? "双方已确认" : order.contractReview.ownerConfirmed ? "等待服务方确认" : "待你确认"}</span><span>→</span></section>` : ""}<footer class="pt-2 pb-4 text-center"><p class="font-note text-lg text-[#9A8578]">“ 每一次照顾，都贴在本子上。 ”</p></footer></div>`;
+    const pet = activePet();
+    const petLabel = pet?.name || homePreviewPet.name;
+    const now = new Date();
+    const dayPill = now.toLocaleDateString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit" }).replaceAll("/", ".") + " " + now.toLocaleDateString("zh-CN", { weekday: "short" });
+    const paw = '<svg aria-hidden="true" viewBox="0 0 32 32" fill="currentColor"><ellipse cx="5" cy="13" rx="3.1" ry="4.5"/><ellipse cx="12" cy="7" rx="3" ry="4.6"/><ellipse cx="21" cy="7" rx="3" ry="4.6"/><ellipse cx="28" cy="13" rx="3" ry="4.5"/><path d="M6 25Q5 22 12 16Q16 12 21 16Q29 23 26 27C23 32 19 26 16 27S7 31 6 25"/></svg>';
+    const current = order ? `<section onclick="navigateTo('progress')" class="scrap-card home-lift-sheet p-4 pt-5 mt-2 cursor-pointer transform -rotate-[0.6deg]"><div class="washi-tape-blue -top-2.5 left-1/2 -translate-x-1/2 -rotate-1"></div><div class="flex items-center justify-between mb-3"><span class="text-base font-bold px-2.5 py-1 rounded-full bg-[#8FB8D8]/25">${h(orderStatus[order.status] || order.status)}</span><span class="text-base text-[#9A8578]">查看订单 →</span></div><div class="flex items-center gap-3"><span class="text-3xl">${icon(order.pet || pet)}</span><div><h2 class="font-hand text-lg">${h(petName(order))}的照护</h2><p class="text-base text-[#5A4638]">订单 ${h(order.id)}</p><p class="text-base text-[#9A8578]">${date(order.createdAt)}</p></div></div><hr class="stitch-divider"><p class="text-base text-[#5A4638]">${order.providerId ? "已选择服务方" : "尚未选择服务方"} · ${money(order.priceCents)}</p></section>` : emptyCard("还没有服务订单。先和小栖说说照护需求。", "发个需求", "publish");
+    const pocket = pet ? pocketHref() : "/mobile/archive";
+    const scrapbook = pet ? pocketHref("/scrapbook") : "/mobile/archive";
+    const moments = `<aside class="home-b-moments" aria-label="今日小瞬间">
+      <img class="home-b-paper home-b-paper-moments" src="/assets/home-b/sheet-moments-torn.png" alt="" aria-hidden="true">
+      <div class="home-b-moments-body">
+        <div class="home-b-moments-head"><strong>${paw}今日小瞬间 ···</strong><span>轻滑查看 ›</span></div>
+        <div class="home-b-moments-rail">
+          <a class="home-b-polaroid" href="${pocket}"><b>摸摸头</b><div class="home-b-polaroid-art"><img src="/assets/home-b/petting.jpg" alt=""><span class="home-b-polaroid-heart" aria-hidden="true"></span></div><small>它最喜欢被顺毛啦</small></a>
+          <a class="home-b-polaroid" href="${pet ? "/mobile/service" : "/mobile/archive"}"><b>明信片</b><div class="home-b-polaroid-art"><img src="/assets/home-b/seaside.jpg" alt=""><span class="home-b-polaroid-heart" aria-hidden="true"></span></div><small>一起看过的海边</small></a>
+          <a class="home-b-polaroid" href="${scrapbook}"><b>表情包</b><div class="home-b-polaroid-art"><img src="/assets/home-b/cute.jpg" alt=""><span class="home-b-polaroid-heart" aria-hidden="true"></span></div><small>今天也很会卖萌</small></a>
+          <a class="home-b-polaroid" href="/mobile/archive"><b>小档案</b><div class="home-b-polaroid-art"><img src="/assets/home-b/cat-face.jpg" alt=""><span class="home-b-polaroid-heart" aria-hidden="true"></span></div><small>翻翻照护记录</small></a>
+        </div>
+      </div>
+    </aside>`;
+    return `<div class="home-lift space-y-4 pt-1" data-home-lift="b-concept">
+      <header class="home-b-top">
+        <div class="home-b-brand">
+          <div class="home-b-brand-mark" aria-hidden="true">${window.petWorldIcon("owner", "owner-pet-cat", 20)}</div>
+          <div class="home-b-brand-copy">
+            <strong>山海同栖${paw}</strong>
+            <span>为<em>${h(petLabel)}</em>记下今日照护<svg aria-hidden="true" viewBox="0 0 20 18"><path d="M10 17 2 9C-4 1 6 -3 10 3 14 -3 24 1 18 9Z"/></svg></span>
+          </div>
+        </div>
+        <button class="home-b-bell" type="button" aria-label="照护伙伴提醒" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(open));if(open){window.showCompanionDock?.();window.openPetBubble?.()}"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 5 3 6 2 8H3c-1-2 2-3 2-8ZM10 21q2 3 4 0M11 3V2h2v1"/></svg></button>
+        <div class="home-b-date"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18m-12 5 2 2 4-4"/></svg>${h(dayPill)}</div>
+      </header>
+      ${errorCard()}
+      ${companionHomeEntry(pet)}
+      ${moments}
+      ${pet ? `<div class="home-b-sheet-links"><a href="${pocket}">口袋陪伴</a><a href="${scrapbook}">收藏手账</a></div>` : ""}
+      <section class="home-lift-layer pt-1" style="--lift:2">
+        <h2 class="font-hand text-lg home-lift-section-title text-[#3B2B21]">照护服务</h2>
+        ${current}
+      </section>
+      <section class="home-lift-rail grid grid-cols-2 gap-3 pt-1" style="--lift:3">
+        <div data-home-archive-card onclick="navigateTo('archive')" class="scrap-card-apricot home-lift-sheet p-3.5 cursor-pointer transform -rotate-[1.2deg] relative">
+          <div class="washi-tape-apricot -top-2 right-3 rotate-3"></div>
+          <span data-home-archive-badge class="hidden absolute top-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFE9D2] text-[#B9531A]"></span>
+          <span class="text-2xl">${window.petWorldIcon("owner", "owner-archive-fish", 28)}</span>
+          <h3 class="font-hand text-lg">毛孩子档案</h3>
+          <p data-home-archive-sub class="text-[15px] text-[#5A4638]">${owner.pets.length ? `${owner.pets.length} 份已保存档案` : "还没有档案"}</p>
+        </div>
+        <div onclick="navigateTo('publish')" class="scrap-card home-lift-sheet p-3.5 cursor-pointer transform rotate-[1.1deg]">
+          <div class="washi-tape-blue -top-2 left-3 -rotate-3"></div>
+          <span class="text-2xl">${window.petWorldIcon("owner", "owner-service-envelope", 28)}</span>
+          <h3 class="font-hand text-lg">发个需求</h3>
+          <p class="text-[15px] text-[#5A4638]">跟小栖说一声，整理照护方案</p>
+        </div>
+      </section>
+      ${order?.contractReview?.current ? `<section onclick="navigateTo('agreement')" class="scrap-card home-lift-sheet home-lift-layer px-3.5 py-2.5 flex items-center justify-between cursor-pointer" style="--lift:4"><span class="text-base">照护方案 v${h(order.contractReview.current.version)} · ${order.contractReview.providerConfirmed ? "双方已确认" : order.contractReview.ownerConfirmed ? "等待服务方确认" : "待你确认"}</span><span>→</span></section>` : ""}
+      <footer class="home-lift-footer pt-2 pb-4 text-center" style="--lift:5">
+        <p class="font-note text-lg text-[#9A8578]">“ 每一次照顾，都贴在本子上。 ”</p>
+      </footer>
+    </div>`;
   };
 
   const LONGCAT_TAIL = `<svg class="longcat-tail" viewBox="0 0 28 38" fill="none" aria-hidden="true"><path d="M26 28 C14 30, 5 22, 7 10 C8 4, 14 4, 15 9" stroke="#8c6548" stroke-width="5.5" stroke-linecap="round"/><path d="M26 28 C14 30, 5 22, 7 10 C8 4, 14 4, 15 9" stroke="#fff4e0" stroke-width="2.6" stroke-linecap="round"/></svg>`;
@@ -843,8 +910,14 @@
     const country = String(form.get("country") || "中国");
     const cityRaw = String(form.get("city") || "").trim(), cityText = String(form.get("cityText") || "").trim();
     const city = cityRaw === OTHER_CITY ? cityText : cityRaw;
-    const input = { label: String(form.get("label") || "家"), country, city, district: String(form.get("district") || "").trim() || city, detail: String(form.get("detail") || "").trim(), isDefault: owner.addresses.length === 0 };
+    const detail = String(form.get("detail") || "").trim();
+    const district = String(form.get("district") || "").trim();
     const province = String(form.get("province") || "").trim();
+    if (country === "中国" && !province) { owner.error = "【空】请选择省份。"; renderCurrentPage(); return; }
+    if (!city) { owner.error = cityRaw === OTHER_CITY ? "【空】请填写城市名称。" : "【空】请选择或填写城市。"; renderCurrentPage(); return; }
+    if (!detail) { owner.error = "【空】请填写详细地址（街道、楼栋、门牌）。"; renderCurrentPage(); return; }
+    if (detail.length < 5) { owner.error = "【格式】详细地址至少 5 个字。"; renderCurrentPage(); return; }
+    const input = { label: String(form.get("label") || "家"), country, city, district: district || city, detail, isDefault: owner.addresses.length === 0 };
     if (province) input.province = province;
     if (form.get("latitude") && form.get("longitude")) { input.latitude = Number(form.get("latitude")); input.longitude = Number(form.get("longitude")); input.locationSource = "DEVICE"; }
     owner.pendingLocation = null;
@@ -1712,9 +1785,9 @@
               <p class="text-[11.5px] text-[#7F6C5D] mt-0.5">我的手账屋 · 暖纸照护记录</p>
             </div>
           </div>
-          <button type="button" onclick="toggleRole()" class="v2-sitter-pill">
+          <button type="button" onclick="toggleRole()" class="v2-sitter-pill" data-testid="become-sitter">
             <svg class="v2-ico v2-ico-sm" viewBox="0 0 24 24"><path d="M7 7h10l-2-3M17 17H7l2 3"/></svg>
-            <span>切换宠托师</span>
+            <span>${owner.user?.sitterListed ? "进入宠托师" : "成为宠托师"}</span>
           </button>
         </div>
         <div class="v3-me-stats v4-me-stats-glass relative z-10" data-wallet>
@@ -1760,10 +1833,6 @@
           <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-3 8.2-7 10-4-1.8-7-5.5-7-10V6l7-3z"/></svg><span>模拟余额说明</span></span>
           <span class="v2-me-row-r"><span>${owner.showBalanceTip ? "收起 ▴" : "查看说明 ▾"}</span></span>
         </button>
-        <a href="/integrations/zhihu" class="v3-me-row" data-testid="me-zhihu-entry">
-          <span class="v2-me-row-l"><svg class="v2-ico" viewBox="0 0 24 24"><path d="M4 12a8 8 0 0114-5.3M20 12a8 8 0 01-14 5.3"/><circle cx="12" cy="12" r="2.5"/></svg><span>连接知乎资料</span></span>
-          <span class="v2-me-row-r"><span>授权管理</span><span>›</span></span>
-        </a>
       </section>
 
       ${owner.showBalanceTip ? `<section class="v4-balance-tip" data-testid="balance-tip-card">

@@ -4,44 +4,46 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import type { ReactNode } from "react";
+import {
+  AlertTriangle,
+  BarChart3,
+  BookOpen,
+  ClipboardList,
+  Database,
+  FileText,
+  MessageSquareWarning,
+  Orbit,
+  PawPrint,
+  PieChart,
+  Sparkles,
+  Users,
+} from "lucide-react";
 import { adminRequest, type AdminIdentity } from "./client";
+import type { DemoRuntimeView } from "@/lib/contracts/demo-runtime";
+import { AdminTableHover } from "./AdminTableHover";
+import { AdminNotificationBell } from "./AdminNotificationBell";
 import "./admin-navigation.css";
 
 type NavIconName = "metrics" | "usage" | "pets" | "pocket" | "keepsake" | "orders" | "reviews" | "complaints" | "issues" | "knowledge" | "users" | "data";
 
-const NAV_ICON_PATHS: Record<NavIconName, string> = {
-  metrics: "M3 3v18h18 M7 15l3-4 3 3 4-6",
-  usage: "M12 3a9 9 0 1 0 9 9h-9V3z M12 8v4l3 2",
-  pets: "M5 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M19 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M8 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M16 7a2 2 0 1 0 0-4 2 2 0 0 0 0 4z M12 12c-3 0-5 2.5-5 5a3 3 0 0 0 5 2 3 3 0 0 0 5-2c0-2.5-2-5-5-5z",
-  pocket: "M5 8h14l-1 11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 8z M8 8V6a4 4 0 0 1 8 0v2 M9 12h6",
-  keepsake: "M4 5h16v14H4z M4 9h16 M9 5v14 M14 12l2 2 3-3.5",
-  orders: "M6 3h12a1 1 0 0 1 1 1v17l-3-2-2 2-2-2-2 2-2-2-3 2V4a1 1 0 0 1 1-1z M9 8h6 M9 12h6",
-  reviews: "M12 3l2.5 5.5L20 10l-4 4 1 6-5-2.8L7 20l1-6-4-4 5.5-1.5z",
-  complaints: "M21 12a8 8 0 1 1-3.6-6.7L21 3l-1 4.5A8 8 0 0 1 21 12z M12 9v4 M12 16h.01",
-  issues: "M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01",
-  knowledge: "M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2V5z M8 3v18 M12 8h4 M12 12h4",
-  users: "M16 20v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M22 20v-2a4 4 0 0 0-3-3.9 M16 3.1a4 4 0 0 1 0 7.8",
-  data: "M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3z M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6 M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"
+const NAV_ICONS: Record<NavIconName, typeof PawPrint> = {
+  metrics: BarChart3,
+  usage: PieChart,
+  pets: PawPrint,
+  pocket: Sparkles,
+  keepsake: Orbit,
+  orders: ClipboardList,
+  reviews: FileText,
+  complaints: MessageSquareWarning,
+  issues: AlertTriangle,
+  knowledge: BookOpen,
+  users: Users,
+  data: Database,
 };
 
 function NavIcon({ name }: { name: NavIconName }) {
-  return (
-    <svg
-      className="admin-nav-icon"
-      viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.75"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={NAV_ICON_PATHS[name]} />
-    </svg>
-  );
+  const Icon = NAV_ICONS[name];
+  return <Icon className="admin-nav-icon" size={20} strokeWidth={1.75} aria-hidden="true" focusable="false" />;
 }
 
 function AdminNavigation({ admin }: { admin: AdminIdentity }) {
@@ -96,7 +98,7 @@ function AdminNavigation({ admin }: { admin: AdminIdentity }) {
         )}
         {canReview && (
           <Link className={navClass(isActive("/admin/reviews"))} href="/admin/reviews" aria-current={isActive("/admin/reviews") ? "page" : undefined}>
-            <NavIcon name="reviews" /><span>注册审核</span>
+            <NavIcon name="reviews" /><span>宠托师审核</span>
           </Link>
         )}
         {canSupport && (
@@ -139,7 +141,63 @@ function AdminNavigation({ admin }: { admin: AdminIdentity }) {
   );
 }
 
-export function AdminShell({ admin, children }: { admin: AdminIdentity; children: ReactNode }) {
+function DemoPassToggle({
+  initial,
+  onError,
+}: {
+  initial: DemoRuntimeView;
+  onError: (message: string) => void;
+}) {
+  const router = useRouter();
+  const [view, setView] = useState(initial);
+  const [busy, setBusy] = useState(false);
+
+  if (!view.envAllowed || !view.canToggle) return null;
+
+  async function toggle() {
+    if (busy) return;
+    setBusy(true);
+    onError("");
+    try {
+      const next = !view.enabled;
+      const data = await adminRequest<{ demoRuntime: DemoRuntimeView }>("/api/admin/demo-runtime", {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ enabled: next, idempotencyKey: crypto.randomUUID() }),
+      });
+      setView(data.demoRuntime);
+      router.refresh();
+    } catch (reason) {
+      onError(reason instanceof Error ? reason.message : "演示放行开关未更新");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <label className="admin-demo-toggle" title="开启后审核/履约可用测试资料放行；关闭则严格校验。可剔除模块：demo-runtime">
+      <span className={`admin-demo-toggle-badge${view.enabled ? " on" : ""}`}>{view.enabled ? "演示放行 · 开" : "演示放行 · 关"}</span>
+      <input
+        type="checkbox"
+        role="switch"
+        aria-label="演示放行开关"
+        checked={view.enabled}
+        disabled={busy}
+        onChange={() => void toggle()}
+      />
+    </label>
+  );
+}
+
+export function AdminShell({
+  admin,
+  children,
+  demoRuntime,
+}: {
+  admin: AdminIdentity;
+  children: ReactNode;
+  demoRuntime: DemoRuntimeView;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -151,13 +209,26 @@ export function AdminShell({ admin, children }: { admin: AdminIdentity; children
   }
 
   return <div className="admin-app">
-    <header className="admin-topbar"><Link className="admin-brand" href="/admin"><span className="admin-logo">栖</span><strong>山海同栖 · 人工后台</strong></Link><div className="admin-account"><span>{admin.displayName} · {admin.role === "SUPER" ? "超级管理员" : admin.role === "REVIEWER" ? "审核员" : "客服"}</span><button type="button" className="admin-link-button" onClick={() => void logout()} disabled={busy}>{busy ? "正在退出" : "退出"}</button></div></header>
+    <header className="admin-topbar">
+      <Link className="admin-brand" href="/admin"><span className="admin-logo">栖</span><strong>山海同栖 · 人工后台</strong></Link>
+      <div className="admin-account">
+        <DemoPassToggle initial={demoRuntime} onError={setError} />
+        <AdminNotificationBell />
+        <span>{admin.displayName} · {admin.role === "SUPER" ? "超级管理员" : admin.role === "REVIEWER" ? "审核员" : "客服"}</span>
+        <button type="button" className="admin-link-button" onClick={() => void logout()} disabled={busy}>{busy ? "正在退出" : "退出"}</button>
+      </div>
+    </header>
+    {demoRuntime.enabled && (
+      <div className="admin-demo-banner" role="status">
+        当前为演示放行：缺资料可用测试占位通过，记录会标注演示/测试。关闭开关后恢复正式校验。
+      </div>
+    )}
     <aside className="admin-sidebar" aria-label="后台导航">
       <Suspense fallback={<div className="admin-nav-fallback" />}>
         <AdminNavigation admin={admin} />
       </Suspense>
       <p className="admin-side-foot">独立管理员登录<br />所有查看与决定留痕</p>
     </aside>
-    <main className="admin-main" id="admin-main">{error && <div className="admin-alert error" role="alert">{error}</div>}{children}</main>
+    <main className="admin-main" id="admin-main">{error && <div className="admin-alert error" role="alert">{error}</div>}{children}<AdminTableHover /></main>
   </div>;
 }

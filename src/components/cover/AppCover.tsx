@@ -3,13 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const SPLASH_DURATION_MS = 2200;
+const SPLASH_DURATION_MS = 2700;
 const SPLASH_SESSION_KEY = "shanhai_splash_seen_v2";
 
 export function AppCover({ signedIn }: { signedIn: boolean; displayName?: string | null }) {
   const router = useRouter();
   const [opening, setOpening] = useState(false);
-  const [secondsLeft, setSecondsLeft] = useState(2);
+  const [secondsLeft, setSecondsLeft] = useState(3);
   const jumpedRef = useRef(false);
 
   const destination = signedIn ? "/mobile/home" : "/login?next=%2Fmobile%2Fhome";
@@ -52,9 +52,11 @@ export function AppCover({ signedIn }: { signedIn: boolean; displayName?: string
       return () => window.clearTimeout(quickTimer);
     }
 
-    const tick1 = window.setTimeout(() => setSecondsLeft(1), 1100);
+    const tick2 = window.setTimeout(() => setSecondsLeft(2), 900);
+    const tick1 = window.setTimeout(() => setSecondsLeft(1), 1800);
     const autoJump = window.setTimeout(() => navigateNow(false), SPLASH_DURATION_MS);
     return () => {
+      window.clearTimeout(tick2);
       window.clearTimeout(tick1);
       window.clearTimeout(autoJump);
     };

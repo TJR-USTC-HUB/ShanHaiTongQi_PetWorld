@@ -12,8 +12,16 @@ export class ProviderReportError extends Error {
   constructor(public readonly code: "INVALID_INPUT" | "NOT_FOUND", message: string, public readonly status: number) { super(message); }
 }
 
-export async function saveProviderReport(input: { applicantId: string; file: File }) {
-  if (input.file.size < 1 || input.file.size > MAX_BYTES) throw new ProviderReportError("INVALID_INPUT", "体检报告必须是非空文件且不超过 10MB", 400);
+export type ProviderDocumentType = "HEALTH_REPORT" | "EXPERIENCE_PROOF" | "OTHER";
+
+export async function saveProviderReport(input: {
+  applicantId: string;
+  file: File;
+  type?: ProviderDocumentType;
+}) {
+  const type: ProviderDocumentType = input.type ?? "HEALTH_REPORT";
+  const label = type === "HEALTH_REPORT" ? "体检报告" : type === "EXPERIENCE_PROOF" ? "经验材料" : "申请材料";
+  if (input.file.size < 1 || input.file.size > MAX_BYTES) throw new ProviderReportError("INVALID_INPUT", `${label}必须是非空文件且不超过 10MB`, 400);
   const raw = Buffer.from(await input.file.arrayBuffer());
   let buffer: Buffer;
   let mimeType: string;
@@ -27,29 +35,29 @@ export async function saveProviderReport(input: { applicantId: string; file: Fil
       if (!["jpeg", "png"].includes(metadata.format ?? "")) throw new Error("INVALID_IMAGE_FORMAT");
       buffer = await image.rotate().webp({ quality: 88 }).toBuffer();
       mimeType = "image/webp"; extension = "webp";
-    } catch { throw new ProviderReportError("INVALID_INPUT", "体检报告仅支持 JPG、PNG 或 PDF", 400); }
+    } catch { throw new ProviderReportError("INVALID_INPUT", `${label}仅支持 JPG、PNG 或 PDF`, 400); }
   }
   const sha256 = createHash("sha256").update(buffer).digest("hex");
   const previous = await prisma.providerDocument.findUnique({
     where: { applicantId_sha256: { applicantId: input.applicantId, sha256 } },
   });
-  if (previous) return { documentId: previous.id, mimeType: previous.mimeType, sizeBytes: previous.sizeBytes };
+  if (previous) return { documentId: previous.id, mimeType: previous.mimeType, sizeBytes: previous.sizeBytes, type: previous.type };
   const key = `provider-documents/${new Date().toISOString().slice(0, 10)}/${randomBytes(24).toString("hex")}.${extension}`;
   const filePath = path.join(root(), key);
   await mkdir(path.dirname(filePath), { recursive: true });
   await writeFile(filePath, buffer, { flag: "wx" });
   try {
     const saved = await prisma.providerDocument.create({ data: {
-      applicantId: input.applicantId, applicationId: null, type: "HEALTH_REPORT",
+      applicantId: input.applicantId, applicationId: null, type,
       storageKey: key, mimeType, sizeBytes: buffer.length, sha256,
       originalName: path.basename(input.file.name).slice(0, 180),
     } });
-    return { documentId: saved.id, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes };
+    return { documentId: saved.id, mimeType: saved.mimeType, sizeBytes: saved.sizeBytes, type: saved.type };
   } catch (error) {
     await unlink(filePath).catch(() => undefined);
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const raced = await prisma.providerDocument.findUnique({ where: { applicantId_sha256: { applicantId: input.applicantId, sha256 } } });
-      if (raced) return { documentId: raced.id, mimeType: raced.mimeType, sizeBytes: raced.sizeBytes };
+      if (raced) return { documentId: raced.id, mimeType: raced.mimeType, sizeBytes: raced.sizeBytes, type: raced.type };
     }
     throw error;
   }

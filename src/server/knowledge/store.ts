@@ -19,6 +19,7 @@ import { OrderError } from "@/server/orders/state-machine";
 type Db = typeof prisma;
 type Tx = Prisma.TransactionClient;
 type Reviewer = { id: string; displayName: string };
+export type KnowledgeCardListRow = { card: KnowledgeCard; origin: CardRow["origin"]; updatedAt: Date };
 
 const STATUS = { draft: "DRAFT", reviewed: "REVIEWED", retired: "RETIRED" } as const;
 const today = () => new Date().toISOString().slice(0, 10);
@@ -65,13 +66,17 @@ export async function loadActiveCardsFromDb(db: Db = prisma): Promise<KnowledgeC
 // 单元测试默认只用种子卡片（KNOWLEDGE_DB=on 时才读数据库），避免测试之间互相影响
 registerKnowledgeLoader(process.env.NODE_ENV === "test" && process.env.KNOWLEDGE_DB !== "on" ? null : () => loadActiveCardsFromDb());
 
-export async function listKnowledgeCards(input: { library?: string; status?: string; q?: string } = {}, db: Db = prisma) {
-  await syncSeedCards(db);
+/** 管理端目录：只读本库 KnowledgeCard，不自动导入仓库 knowledge/ 种子。 */
+export async function queryKnowledgeCardsFromDb(input: { library?: string; status?: string; q?: string } = {}, db: Db = prisma) {
   const status = input.status && ["DRAFT", "REVIEWED", "RETIRED"].includes(input.status) ? input.status as CardRow["status"] : undefined;
   const rows = await db.knowledgeCard.findMany({ where: { ...(input.library ? { library: input.library } : {}), ...(status ? { status } : {}) }, orderBy: [{ status: "asc" }, { updatedAt: "desc" }], take: 500 });
   const q = input.q?.trim();
   const cards = rows.flatMap((row) => { try { return [{ card: rowToCard(row), origin: row.origin, updatedAt: row.updatedAt }]; } catch { return []; } });
   return q ? cards.filter(({ card }) => [card.id, card.item, card.reason, ...card.entities].some((text) => text.includes(q))) : cards;
+}
+
+export async function listKnowledgeCards(input: { library?: string; status?: string; q?: string } = {}, db: Db = prisma) {
+  return queryKnowledgeCardsFromDb(input, db);
 }
 
 function assertClean(card: KnowledgeCard) {

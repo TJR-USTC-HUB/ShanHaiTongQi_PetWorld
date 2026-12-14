@@ -1,8 +1,8 @@
 import data from "../../public/regions.json";
 
 /**
- * 全球服务地区：国家 → （中国）省 → 市 → （北京）区。数据来自 public/regions.json（手机端页面也读这份）。
- * 坐标是近似中心点（城市中心/首都/国家中心），只用于估算距离、匹配服务方；精确位置请用手机定位。
+ * 全球服务地区：国家 → （中国）省 → 市 → 区。数据来自 public/regions.json（手机端页面也读这份）。
+ * 坐标是近似中心点（区/城市/首都/国家中心），只用于估算距离、匹配服务方；精确位置请填门牌。
  */
 export type GeoPoint = { latitude: number; longitude: number };
 type CityRow = { n: string; c: [number, number]; districts?: Array<{ n: string; c: [number, number] }> };
@@ -39,7 +39,7 @@ export function distanceKm(a: GeoPoint, b: GeoPoint): number {
 
 export type NearestPlace = { country: string; province?: string; city?: string; district?: string; distanceKm: number; precision: "DISTRICT" | "CITY" | "COUNTRY" };
 /**
- * 按定位找最近的已收录地点：北京范围内取最近的区；其他地方取 150 公里内最近的城市；
+ * 按定位找最近的已收录地点：有区划的城市取 60 公里内最近的区；否则取 150 公里内最近的城市；
  * 再远只给最近的国家（粗略，国家边界附近可能判错），所以调用方应让用户确认或修改。
  */
 export function nearestPlace(latitude: number, longitude: number): NearestPlace | null {
@@ -68,17 +68,16 @@ export function nearestPlace(latitude: number, longitude: number): NearestPlace 
  * 只有省/市是北京时才查北京各区；否则按市、省、国家的顺序估算。
  */
 export function placeCentre(place: { country?: string | null; province?: string | null; city?: string | null; district?: string | null }): GeoPoint | undefined {
-  const inBeijing = place.city === "北京市" || place.province === "北京市";
-  if (inBeijing) {
-    const district = (provinces.find((item) => item.n === "北京市")?.cities[0]?.districts ?? []).find((item) => item.n === place.district);
-    if (district) return point(district.c);
-  }
   const province = provinces.find((item) => item.n === place.province);
   const city = (province?.cities ?? provinces.flatMap((item) => item.cities)).find((item) => item.n === place.city);
+  if (city?.districts?.length && place.district) {
+    const district = city.districts.find((item) => item.n === place.district);
+    if (district) return point(district.c);
+  }
   if (city) return point(city.c);
   if (province) return point(province.c);
   const country = countries.find(([, name]) => name === place.country);
   if (country) return { latitude: country[2], longitude: country[3] };
-  // 旧数据只有区名（都是北京）
+  // 旧数据只有区名（多为北京）
   return place.district ? areaCentre(place.district) : undefined;
 }
