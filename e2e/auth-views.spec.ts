@@ -38,7 +38,7 @@ test("重新登录后回档案，我的显示真实账号且退出使会话失�
   await expectLoginReturn(page, "/mobile/archive");
   await loginDemoViaForm(page, "A", { goto: false });
   await expect(page).toHaveURL(/\/mobile\/archive$/);
-  await expect(page.getByRole("heading", { name: "小鱼干存折", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "毛孩子档案", exact: true })).toBeVisible();
   await page.locator("#app-nav").getByRole("button", { name: "我的", exact: true }).click();
   await expect(page).toHaveURL(/\/mobile\/me$/);
   await expect(page.locator("#main-content")).toContainText("我的手账屋");
@@ -52,7 +52,7 @@ test("重新登录后回档案，我的显示真实账号且退出使会话失�
   expect((await page.request.get("/api/auth/me")).status()).toBe(401);
   await page.goto("/calendar");
   await expectLoginReturn(page, "/mobile/service");
-  await expect(page.getByRole("heading", { name: "小鱼干存折", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "毛孩子档案", exact: true })).toHaveCount(0);
 });
 
 test("历史加载失败展示重试，成功后才展示历史或真实空态", async ({ page }) => {

@@ -1,0 +1,1234 @@
+/* 发需求对话与照护约定使用同一套暖杏手账元素。 */
+#app-frame[data-page="owner:publish"] #main-content {
+  padding-bottom: 14px !important;
+  background: linear-gradient(165deg, #fce3cd, #fff2e5 48%, #fae0ca);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-page {
+  display: grid;
+  gap: 13px;
+  min-height: 0;
+  margin: 0;
+  padding: 8px 0 8px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-page > .owner-chat-cover {
+  position: relative;
+  min-height: clamp(124px, 34vw, 160px);
+  margin: 0;
+  padding: clamp(12px, 4vw, 24px);
+  display: grid;
+  justify-items: start;
+  align-content: space-between;
+  gap: 9px;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(120deg, #f6d1b4, #ffe9d4 68%, #f1b892);
+  border: 1px solid #fff1df;
+  border-radius: 19px;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] :is(.owner-chat-branches, .owner-chat-illustration) {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-branches {
+  width: clamp(110px, 35vw, 172px);
+  height: auto;
+  aspect-ratio: 402 / 214;
+  inset: -17px auto auto -17px;
+  mask-image: radial-gradient(ellipse at top left, #000 38%, transparent 83%);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-illustration {
+  width: clamp(132px, 41vw, 261px);
+  height: auto;
+  aspect-ratio: 501 / 244;
+  inset: auto -2px 0 auto;
+  mask-image: linear-gradient(100deg, transparent, #000 27%), linear-gradient(180deg, transparent, #000 23%);
+  mask-composite: intersect;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-heading {
+  max-width: 100%;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-heading p {
+  margin: 0 0 4px;
+  color: var(--journal-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-cover h1 {
+  margin: 0;
+  color: var(--journal-ink);
+  font-size: clamp(24px, 7vw, 36px);
+  line-height: 1.12;
+  text-shadow: 0 1px 0 #fff5e6;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-cover-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-cover-actions button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 40px;
+  padding-inline: 9px;
+  border: 1px solid #fff6e5;
+  border-radius: 12px;
+  background: var(--journal-paper);
+  color: var(--journal-ink);
+  box-shadow: var(--journal-raised);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-cover-actions .owner-chat-new {
+  color: #913d10;
+  background: linear-gradient(#fff1d9, #f9d4ab);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-cover-actions button:disabled {
+  opacity: .55;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-intake {
+  overflow: hidden;
+  padding: 12px;
+  border: 1px solid #fff5e6;
+  border-radius: 19px;
+  background: var(--journal-paper);
+  color: var(--journal-ink);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-intro {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-intro p {
+  margin: 0;
+  color: var(--journal-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-starters {
+  display: grid;
+  padding: 5px 9px 2px;
+  border: 1px solid #eed0b2;
+  border-radius: 12px;
+  background: linear-gradient(150deg, #f9e0c7, #fff6eb 85%);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-starters h3 {
+  margin: 3px 2px 0;
+  color: var(--journal-muted);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-starters button {
+  display: grid;
+  grid-template-columns: 29px minmax(0, 1fr) 12px;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--journal-ink);
+  text-align: left;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-starters button + button {
+  border-top: 1px solid #e1c4aa;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-starter-icon {
+  display: grid;
+  place-items: center;
+  min-height: 28px;
+  border: 1px solid #fff2df;
+  border-radius: 8px;
+  background: var(--journal-paper);
+  box-shadow: 0 1px 3px #894e2d22;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-starter-arrow {
+  color: var(--journal-accent);
+  font-size: 20px;
+  text-align: center;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 37px minmax(0, 1fr) 12px;
+  align-items: start;
+  gap: 9px;
+  padding: 11px;
+  border: 1px solid #fff4e2;
+  border-radius: 15px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-card:focus-within {
+  outline: 2px solid var(--journal-accent);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-card h3,
+#app-frame[data-page="owner:publish"] .owner-chat-order-card p {
+  margin: 0;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-card h3 button {
+  font-size: 17px;
+  line-height: 1.3;
+  text-align: left;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-card h3 button::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-card p {
+  margin-top: 4px;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-card .owner-chat-order-note {
+  color: var(--journal-muted);
+  font-size: 12px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-mark {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  border: 1px solid #edc195;
+  border-radius: 9px;
+  background: linear-gradient(#fff4dd, #f7d7b7);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-order-arrow {
+  color: var(--journal-accent);
+  font-size: 23px;
+  line-height: 1;
+}
+
+#app-frame[data-page="owner:publish"] #chat-error-slot:empty,
+#app-frame[data-page="owner:publish"] #chat-aux-region:empty {
+  display: none;
+}
+
+#app-frame[data-page="owner:publish"] :is(.longcat-row, .owner-chat-out) {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  max-width: 100%;
+  padding: 0;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-out {
+  justify-content: end;
+}
+
+#app-frame[data-page="owner:publish"] :is(.owner-chat-cat, .owner-chat-user) {
+  flex: 0 0 clamp(32px, 11vw, 45px);
+  width: clamp(32px, 11vw, 45px);
+  height: auto;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border: 2px solid #fff7ea;
+  border-radius: 50%;
+  background: var(--journal-paper);
+  color: var(--journal-muted);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-user {
+  display: grid;
+  place-items: center;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-user svg {
+  width: 55%;
+  height: 55%;
+}
+
+#app-frame[data-page="owner:publish"] :is(.longcat-tail, .longcat-body > svg) {
+  display: none;
+}
+
+#app-frame[data-page="owner:publish"] .longcat-body::after {
+  content: none;
+}
+
+#app-frame[data-page="owner:publish"] .longcat-body,
+#app-frame[data-page="owner:publish"] .v3-user-bubble {
+  min-width: 0;
+  max-width: min(85%, calc(100% - 52px));
+  padding: 10px 12px;
+  border: 1px solid #fff3de;
+  background: var(--journal-paper);
+  color: var(--journal-ink);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] .longcat-body {
+  border-radius: 5px 16px 16px 16px;
+}
+
+#app-frame[data-page="owner:publish"] .v3-user-bubble {
+  border-radius: 16px 5px 16px 16px;
+  background: linear-gradient(150deg, #ffebce, #facb9e);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-greeting {
+  margin: 0 0 4px;
+  font-size: clamp(15px, 4vw, 20px);
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-ticket {
+  position: relative;
+  margin-block-start: 16px;
+  padding: 21px 13px 14px;
+  border: 1px solid #fff6e7;
+  border-radius: 17px;
+  outline: 1px solid #e6bb95;
+  outline-offset: -5px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-clip {
+  position: absolute;
+  top: -12px;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 27px;
+  border: 1px solid #fff0cd;
+  border-radius: 99px;
+  transform: translateX(-50%);
+  background: linear-gradient(#ffe0aa, #eda456);
+  box-shadow: 0 3px 6px #914b2f55;
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-ticket > h3 {
+  margin-bottom: 10px;
+  text-align: center;
+  font-size: clamp(18px, 5vw, 24px);
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-facts {
+  margin: 0;
+  padding-inline: 9px;
+  border: 1px solid #e7bc99;
+  border-radius: 12px;
+  background: #fff8e8b0;
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-facts > div {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: 11px;
+  padding-block: 6px;
+  font-size: 13px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-facts > div + div {
+  border-top: 1px dashed #e8bb9a;
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-facts dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-facts dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-weight: 650;
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:publish"] :is(.owner-demand-note, .owner-demand-missing) {
+  margin: 9px 2px;
+  font-size: 12px;
+  text-align: center;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-missing {
+  color: #9b450c;
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 10px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-actions button {
+  flex: 1 1 auto;
+  min-height: 43px;
+}
+
+#app-frame[data-page="owner:publish"] #app-nav {
+  order: 2;
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer.v3-frosted-composer {
+  position: relative;
+  inset: auto;
+  order: 1;
+  flex-shrink: 0;
+  width: min(100%, 750px);
+  margin-inline: auto;
+  border-top: 1px solid #e4b891;
+  background: linear-gradient(180deg, #ffebd8, #f8ddc8) !important;
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer.v3-frosted-composer::before {
+  content: none;
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer.v3-frosted-composer .composer-shell {
+  min-height: 47px;
+  border: 1px solid #fff5e5;
+  border-radius: 26px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer.v3-frosted-composer .composer-shell:focus-within {
+  border-color: #a75520;
+  box-shadow: var(--journal-raised), 0 0 0 1px #a75520;
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer :is(.v2-mini-addr-pill, .h-scroll-strip button),
+#app-frame[data-page="owner:publish"] .quick-chip {
+  min-height: 26px;
+  border-color: #e9c09e;
+  background: var(--journal-paper);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer .v2-mini-addr-pill {
+  max-width: 100%;
+  min-height: 34px;
+}
+
+#app-frame[data-page="owner:publish"] #chat-input {
+  outline: none;
+  font-size: 16px;
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer .chat-send-btn {
+  width: 42px;
+  height: 42px;
+  border: 1px solid #fff0d8;
+  border-radius: 50%;
+  background: var(--journal-action);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer {
+  border-right: 1px solid #e6bf9d;
+  background: var(--journal-canvas);
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer .history-drawer-wash {
+  background: linear-gradient(150deg, #f6cfb3, #fff0dc 44%, #f5d9be);
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer .history-drawer-head {
+  align-items: start;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 9px 0;
+  padding: 11px 10px 9px;
+  border: 1px solid #fff1e1;
+  border-radius: 15px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer .history-icon-button {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer p[data-history-empty] {
+  margin: 12px 0 0;
+  padding: 14px;
+  border: 1px dashed #bb8d67;
+  border-radius: 13px;
+  color: var(--journal-muted);
+  background: #fff5e5;
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer .history-row {
+  border: 1px solid #fff4e2;
+  border-radius: 13px;
+  margin-block: 8px;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer .history-row.current {
+  outline: 1px solid var(--journal-accent);
+}
+
+/* 补齐需求、地址和档案草稿共用一张手账纸。 */
+#app-frame[data-page="owner:publish"] .owner-chat-modal {
+  padding: 14px;
+  border: 1px solid #fff6e7;
+  border-radius: 20px;
+  background: linear-gradient(150deg, #fff4e5, #f8dfc9);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal .v2-modal-head {
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #e5c4a6;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal .v2-modal-title {
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal .v2-modal-close {
+  flex-shrink: 0;
+  min-height: 40px;
+  padding-inline: 11px;
+  color: var(--journal-ink);
+  background: var(--journal-paper);
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal .owner-chat-address-pick {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal :is(select, textarea, .pw-form-control) {
+  min-width: 0;
+  min-height: 42px;
+  max-width: 100%;
+  border: 1px solid #d9b797;
+  border-radius: 10px;
+  background: #fffbf4;
+  color: var(--journal-ink);
+  font-size: 16px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal :is(select, textarea) {
+  padding: 7px;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal :is(.v2-btn-solid, .v2-btn-outline) {
+  min-height: 42px;
+  line-height: 1.2;
+}
+
+#app-frame[data-page="owner:publish"] .owner-chat-modal details {
+  padding: 9px;
+  border: 1px solid #e5c4a6;
+  border-radius: 12px;
+  background: #fff6eb;
+}
+
+/* 资料、服务方、照护清单和确认签收（约定 Agent · 图15 / 图27右）。 */
+#app-frame[data-page="owner:agreement"] .owner-agreement-page {
+  display: grid;
+  gap: 13px;
+  padding-block: 9px 28px;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-head {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  min-height: 114px;
+  gap: 8px;
+  overflow: hidden;
+  background: linear-gradient(145deg, #fff8ec, #f6d4b6 72%, #efc39a);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-head h1 {
+  margin: 0;
+  font-size: clamp(26px, 7.4vw, 38px);
+  line-height: 1.15;
+  letter-spacing: 0.02em;
+  color: var(--journal-ink);
+  text-shadow: 0 1px 0 #fff8ef;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-head p {
+  position: relative;
+  z-index: 1;
+  max-width: min(80%, 16rem);
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-art {
+  position: absolute;
+  z-index: 0;
+  inset: auto 3px -5px auto;
+  width: clamp(98px, 28vw, 134px);
+  height: auto;
+  aspect-ratio: 177 / 141;
+  pointer-events: none;
+  mask-image: radial-gradient(ellipse, black 56%, transparent 78%);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-version {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  min-width: 40px;
+  padding: 5px 10px;
+  border: 1.5px solid #d8894e;
+  border-radius: 999px;
+  background: linear-gradient(160deg, #fff1dc, #ffd7b0);
+  color: #b3541f;
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  box-shadow: inset 0 1px 0 #fffaf2, 0 2px 0 #e2a97855;
+  transform: rotate(4deg);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-steps,
+#app-frame[data-page="owner:agreement"] .owner-agreement-paper,
+#app-frame[data-page="owner:agreement"] .owner-match-list,
+#app-frame[data-page="owner:agreement"] .pw-details-card {
+  border: 1px solid #fff4e5;
+  border-radius: 17px;
+  padding: 12px 13px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+  min-width: 0;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-steps ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-steps li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 5px;
+  text-align: center;
+  font-size: clamp(11px, 2.6vw, 13px);
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-steps li > span {
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border: 1px solid #e5be9a;
+  border-radius: 50%;
+  background: #fff5e8;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-steps [data-state="current"] {
+  font-weight: 700;
+  color: var(--journal-accent);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-steps [data-state="current"] > span {
+  border-color: #ce7636;
+  background: var(--journal-action);
+  color: #fffaf0;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-steps [data-state="done"] > span {
+  border-color: #bdc9a4;
+  background: #edf1dc;
+  color: #465b27;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-next {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px dashed #ddb18e;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-next p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-next button {
+  flex-shrink: 0;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-parties {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #deac83;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-parties h2 {
+  margin: 0 0 7px;
+  font-size: clamp(20px, 5.4vw, 28px);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-agreement-parties dl, .owner-agreement-price, .owner-agreement-stamps) {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-agreement-parties dl > div, .owner-agreement-stamps > div) {
+  padding: 8px;
+  border: 1px solid #e8c09b;
+  border-radius: 11px;
+  background: linear-gradient(155deg, #fff5e7, #f8e0c9);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-stamps > div {
+  border-style: dashed;
+  line-height: 1.75;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-stamps svg,
+#app-frame[data-page="owner:agreement"] .owner-agreement-stamps img {
+  vertical-align: text-bottom;
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-agreement-parties, .owner-agreement-price) dt {
+  font-size: 12px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-agreement-parties, .owner-agreement-price) dd {
+  margin: 2px 0 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-agreement-heading, .owner-match-list header) {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-agreement-heading, .owner-match-list header) h3 {
+  font-size: clamp(18px, 5.2vw, 23px);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-heading h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 12px 5px 10px;
+  border-radius: 999px;
+  background: linear-gradient(160deg, #ff9a4a, #e8674a);
+  color: #fffaf4;
+  font-size: 14px;
+  font-weight: 750;
+  box-shadow: 0 2px 0 #c4552f88, inset 0 1px 0 #ffd2b0;
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-agreement-heading, .owner-match-list header) > span {
+  font-size: 12px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-tasks {
+  margin: 8px 0 12px;
+  padding: 4px 10px;
+  border: 1px solid #f0d4b6;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fff8ee, #f7e6d1);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-task {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding-block: 9px;
+  border-bottom: 1px solid #ebc9a8;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-task:last-child {
+  border-bottom: 0;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-task > span {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #c45d2a;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-task > div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-price {
+  align-items: stretch;
+  padding: 0;
+  border: 1px solid #e5b791;
+  border-radius: 14px;
+  background: linear-gradient(165deg, #ffe9d2, #ffd7b4);
+  overflow: hidden;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-price > div {
+  position: relative;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-price > div + div {
+  border-inline-start: 1px dashed #d79a68;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-price dd {
+  font-size: 19px;
+  color: var(--journal-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-terms {
+  margin: 12px 0;
+  padding: 8px 2px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--journal-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-terms strong {
+  color: var(--journal-accent);
+  font-weight: 700;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-confirm > label {
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #e4ba97;
+  border-radius: 12px;
+  background: linear-gradient(160deg, #fff8ee, #ffe8d2);
+}
+
+#app-frame[data-page="owner:agreement"] #owner-confirm input {
+  margin-inline-end: 5px;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-card .pw-form-control {
+  min-width: 0;
+  min-height: 40px;
+  width: 100%;
+  max-width: 100%;
+  font-size: 15px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+#app-frame[data-page="owner:agreement"] :is(.owner-match-location, .owner-match-note) {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-location {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 3px 0 8px;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-sort {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-block: 9px;
+  padding: 3px;
+  border: 1px solid #eac5a2;
+  border-radius: 999px;
+  background: #f8dcc1;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-sort button {
+  min-height: 34px;
+  padding: 4px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-sort button[aria-pressed="true"] {
+  background: var(--journal-paper);
+  color: var(--journal-accent);
+  font-weight: 700;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-cards {
+  display: grid;
+  gap: 9px;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 7px 10px;
+  padding: 11px;
+  border-radius: 14px;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-avatar {
+  display: grid;
+  place-items: center;
+  width: 45px;
+  height: 45px;
+  border: 1px solid #fff6e8;
+  border-radius: 50%;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-info h4 {
+  font-size: 17px;
+  line-height: 1.3;
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-tags span {
+  padding: 1px 7px;
+  border: 1px solid #efd4b7;
+  border-radius: 99px;
+  background: #fff2dd;
+  font-size: 11px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-tags [data-testid="sitter-recommended"] {
+  background: #ffe0b5;
+  color: var(--journal-accent);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-quote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  margin: 3px 0;
+  font-size: 13px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-quote strong {
+  color: var(--journal-accent);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-select {
+  grid-column: 2;
+  justify-self: end;
+  min-width: 64px;
+}
+
+@media (min-width: 650px) {
+  #app-frame[data-page="owner:agreement"] .owner-match-card {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  #app-frame[data-page="owner:agreement"] .owner-match-select {
+    grid-column: 3;
+    align-self: end;
+  }
+}
+
+/* ---- 窗口07 · 对话 Agent：历史行头像与输入栏压感 ---- */
+#app-frame[data-page="owner:publish"] #history-drawer .history-row-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer .history-row-avatar {
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid #fff4e4;
+  border-radius: 50%;
+  background: linear-gradient(150deg, #ffe8cb, #f5d0ad);
+  color: #8a4d28;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] #history-drawer .history-row-delete {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer .chat-send-btn:active,
+#app-frame[data-page="owner:publish"] .owner-demand-actions .v2-btn-solid:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+#app-frame[data-page="owner:publish"] .owner-demand-facts dd {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 窗口07 · 匹配 Agent：候选卡与选择热区 ---- */
+#app-frame[data-page="owner:agreement"] .owner-match-list > header h3::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--journal-action);
+  box-shadow: 0 0 0 3px #f3c9a388;
+  vertical-align: 1px;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-card {
+  border: 1px solid #fff3e0;
+  background: linear-gradient(165deg, #fffaf2, #f8e4cf);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-card.is-selected {
+  outline: 1.5px solid var(--journal-accent);
+  background: linear-gradient(165deg, #fff4e4, #f7d7b4);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-avatar {
+  background: linear-gradient(150deg, #ffe7c4, #efc094);
+  color: #7a4320;
+  box-shadow: inset 0 1px 0 #fff8ec, var(--journal-raised);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-select {
+  min-width: 72px;
+  min-height: 44px;
+  padding-inline: 14px;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--journal-accent);
+  font-size: 12px;
+  font-weight: 650;
+  min-height: 32px;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-detail:focus-visible {
+  outline: 2px solid var(--journal-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+/* ---- 窗口07 · 约定 Agent：资料手账行与确认区（图27右 / 图15） ---- */
+#app-frame[data-page="owner:agreement"] #owner-details-card {
+  padding: 14px 14px 16px;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-card > h3 {
+  margin: 0 0 4px;
+  font-size: clamp(20px, 5.6vw, 26px);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-form.pw-form-stack,
+#app-frame[data-page="owner:agreement"] #owner-details-card .pw-form-stack {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-form .pw-form-field,
+#app-frame[data-page="owner:agreement"] #owner-details-card .pw-form-field {
+  display: grid;
+  grid-template-columns: minmax(4.75rem, 6.75rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px 10px;
+  margin: 0;
+  padding: 11px 2px;
+  border: 0;
+  border-bottom: 1px dashed #e5c19a;
+  border-radius: 0;
+  background: transparent;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-form .pw-form-field > span,
+#app-frame[data-page="owner:agreement"] #owner-details-card .pw-form-field > span {
+  color: #8a6a52;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-form .pw-form-field textarea.pw-form-control,
+#app-frame[data-page="owner:agreement"] #owner-details-card .pw-form-field textarea.pw-form-control {
+  min-height: 52px;
+  resize: vertical;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-form .pw-chip-row,
+#app-frame[data-page="owner:agreement"] #owner-details-card .pw-chip-row {
+  grid-column: 1 / -1;
+  margin: -2px 0 6px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed #e5c19a88;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-form .coral-sticker-btn,
+#app-frame[data-page="owner:agreement"] #owner-details-card .coral-sticker-btn,
+#app-frame[data-page="owner:agreement"] #owner-confirm .coral-sticker-btn {
+  min-height: 52px;
+  margin-top: 14px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 750;
+  letter-spacing: 0.01em;
+  box-shadow: 0 4px 0 #c4552f99, inset 0 1px 0 #ffd8bc;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-details-form .coral-sticker-btn:disabled,
+#app-frame[data-page="owner:agreement"] #owner-confirm .coral-sticker-btn:disabled {
+  opacity: 0.5;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-confirm {
+  display: grid;
+  gap: 8px;
+  border: 1px solid #fff3e1;
+  border-radius: 16px;
+  padding: 14px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+  min-width: 0;
+}
+
+#app-frame[data-page="owner:agreement"] #owner-confirm > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-stamps > div {
+  min-height: 68px;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  font-size: 13px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-agreement-paper {
+  position: relative;
+  padding: 14px 14px 16px;
+}
+
+@media (max-width: 360px) {
+  #app-frame[data-page="owner:publish"] .owner-chat-cover h1 {
+    font-size: 26px;
+  }
+
+  #app-frame[data-page="owner:agreement"] .owner-agreement-steps ol {
+    gap: 3px;
+  }
+
+  #app-frame[data-page="owner:agreement"] .owner-match-select {
+    width: 100%;
+    justify-self: stretch;
+  }
+}

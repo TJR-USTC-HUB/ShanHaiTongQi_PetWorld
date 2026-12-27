@@ -91,6 +91,129 @@
     catch (e) { return String(value); }
   }
 
+  function fmtShort(value) {
+    if (!value) return "";
+    try {
+      var d = new Date(value);
+      if (isNaN(d.getTime())) return String(value);
+      var mm = String(d.getMonth() + 1).padStart(2, "0");
+      var dd = String(d.getDate()).padStart(2, "0");
+      var hh = String(d.getHours()).padStart(2, "0");
+      var mi = String(d.getMinutes()).padStart(2, "0");
+      return mm + "." + dd + " " + hh + ":" + mi;
+    } catch (e) { return String(value); }
+  }
+
+  var SERVICE_NAMES = {
+    PET_HOME_VISIT: "上门喂养",
+    CAT_HOME_VISIT: "上门喂养",
+    PET_GROOMING: "洗护美容",
+    DOG_WALKING: "遛宠物",
+    PET_CARE_NURSING: "日常护理",
+    VET_ESCORT: "就医陪诊",
+  };
+  var ORDER_STATUS_LABELS = {
+    DRAFT: "草稿", NEEDS_INFO: "待补充", PLAN_REVIEW: "方案待确认", PROVIDER_PENDING: "待接单",
+    CONFIRMED: "已接单", IN_PROGRESS: "进行中", SUBMITTED: "待提交",
+    ACCEPTANCE_PENDING: "待验收", COMPLETED: "已完成", ARCHIVED: "已归档", CANCELLED: "已取消",
+  };
+  var IMMEDIATE_CANCEL_STATUSES = ["DRAFT", "NEEDS_INFO", "PLAN_REVIEW", "PROVIDER_PENDING"];
+
+  function iconSvg(name) {
+    var icons = {
+      folder: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="6" y="14" width="36" height="26" rx="6" fill="#E9C39A" stroke="#C56625" stroke-width="2"/><path d="M8 18h14l3-4h15a4 4 0 0 1 4 4v4" fill="#F6E2C8" stroke="#C56625" stroke-width="2"/><circle cx="24" cy="30" r="6" fill="#FFF8EF" stroke="#C56625" stroke-width="2"/><path d="M21.5 30.5c.7-1.4 2.3-1.4 3 0 .4.8 1.4 1.1 2.2.6" fill="none" stroke="#E8742A" stroke-width="1.6" stroke-linecap="round"/><circle cx="36" cy="12" r="7" fill="#FFF8EF" stroke="#C56625" stroke-width="2"/><path d="M33 12h6M36 9v6" stroke="#E8742A" stroke-width="2" stroke-linecap="round"/></svg>',
+      paw: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><circle cx="7" cy="8" r="2.1"/><circle cx="12" cy="6.2" r="2.1"/><circle cx="17" cy="8" r="2.1"/><circle cx="8.8" cy="12.4" r="1.7"/><path d="M12 10.2c-2.6 0-4.4 2-4.4 4.2 0 1.7 1.4 2.8 3.1 2.8.7 0 1.3-.2 1.9-.6.6.4 1.2.6 1.9.6 1.7 0 3.1-1.1 3.1-2.8 0-2.2-1.8-4.2-4.4-4.2z"/></svg>',
+      list: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="5" y="4" width="14" height="16" rx="3"/><path d="M8 9h8M8 12h8M8 15h5"/></svg>',
+      gear: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M12 4.5v2.2M12 17.3v2.2M4.5 12h2.2M17.3 12h2.2M6.4 6.4l1.6 1.6M16 16l1.6 1.6M17.6 6.4 16 8M8 16l-1.6 1.6"/></svg>',
+      photo: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="6" width="16" height="13" rx="3"/><circle cx="9" cy="11" r="1.6"/><path d="m8 16 3-3 2.2 2.2L16 12l3 4"/></svg>',
+      bell: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M12 4a5 5 0 0 1 5 5v2.2c0 1.4.5 2.7 1.4 3.7l.6.7H5l.6-.7A5.8 5.8 0 0 0 7 11.2V9a5 5 0 0 1 5-5z"/><path d="M10 18.5a2 2 0 0 0 4 0"/></svg>',
+      wallet: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="7" y="14" width="34" height="24" rx="6" fill="#C8844A" stroke="#8A4E1E" stroke-width="2"/><path d="M7 20h34" stroke="#8A4E1E" stroke-width="2"/><rect x="26" y="24" width="12" height="8" rx="3" fill="#F6E2C8" stroke="#8A4E1E" stroke-width="1.6"/><circle cx="32" cy="28" r="1.6" fill="#8A4E1E"/></svg>',
+      check: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4.5 4.5L19 7"/></svg>',
+      plus: '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+      cat: '<svg viewBox="0 0 48 48" aria-hidden="true"><ellipse cx="24" cy="28" rx="14" ry="12" fill="#F4E6D4" stroke="#8A5A3A" stroke-width="2"/><path d="M12 18l4 8M36 18l-4 8" stroke="#8A5A3A" stroke-width="2" stroke-linecap="round"/><circle cx="18.5" cy="27" r="1.6" fill="#4B3629"/><circle cx="29.5" cy="27" r="1.6" fill="#4B3629"/><path d="M22 31c1.2 1.2 2.8 1.2 4 0" fill="none" stroke="#4B3629" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    };
+    return icons[name] || "";
+  }
+
+  function asMediaIds(value) {
+    if (Array.isArray(value)) return value.filter(Boolean).map(String);
+    if (typeof value === "string") {
+      try {
+        var parsed = JSON.parse(value);
+        return Array.isArray(parsed) ? parsed.filter(Boolean).map(String) : [];
+      } catch (e) { return value ? [value] : []; }
+    }
+    return [];
+  }
+
+  function orderPet(order) {
+    if (!order) return null;
+    if (order.pet && typeof order.pet === "object") return order.pet;
+    var ownerState = window.petWorldOwner;
+    if (ownerState && Array.isArray(ownerState.pets)) {
+      var found = ownerState.pets.find(function (p) { return p && (p.id === order.petId || (order.pet && p.id === order.pet.id)); });
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function orderTitle(order) {
+    var pet = orderPet(order);
+    var petLabel = (pet && pet.name) || "毛孩子";
+    var service = SERVICE_NAMES[order && order.serviceType] || (order && (order.serviceName || order.title)) || "照护服务";
+    return petLabel + " · " + service;
+  }
+
+  function orderShortId(order) {
+    var id = order && order.id ? String(order.id) : "";
+    return id ? id.slice(-8) : "—";
+  }
+
+  function orderStatusMeta(status) {
+    var label = ORDER_STATUS_LABELS[status] || status || "";
+    if (["COMPLETED", "ARCHIVED", "CANCELLED"].indexOf(status) >= 0) return { label: label, tone: status === "CANCELLED" ? "bad" : "ok" };
+    if (["CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING"].indexOf(status) >= 0) return { label: label || "已接单", tone: "warn" };
+    return { label: label || "处理中", tone: "warn" };
+  }
+
+  function isImmediateCancel(status) {
+    return IMMEDIATE_CANCEL_STATUSES.indexOf(status) >= 0;
+  }
+
+  function complaintStatusTone(status) {
+    if (status === "CLOSED" || status === "WITHDRAWN") return "ok";
+    if (status === "ANSWERED") return "ok";
+    if (status === "SUBMITTED") return "warn";
+    return "warn";
+  }
+
+  function renderTicket(order, badgeOverride) {
+    var pet = orderPet(order);
+    var avatar = pet && pet.avatarUrl
+      ? '<img src="' + escapeHtml(pet.avatarUrl) + '" alt="' + escapeHtml((pet && pet.name) || "宠物") + '" />'
+      : iconSvg("cat");
+    var meta = badgeOverride || orderStatusMeta(order && order.status);
+    return '<article class="pwoas-ticket" aria-label="订单摘要">' +
+      '<div class="pwoas-ticket-avatar">' + avatar + '</div>' +
+      '<div class="pwoas-ticket-copy"><strong>' + escapeHtml(orderTitle(order)) + '</strong>' +
+        '<span>订单 ' + escapeHtml(orderShortId(order)) + '</span></div>' +
+      '<span class="pwoas-status" data-tone="' + escapeHtml(meta.tone || "warn") + '">' + iconSvg("paw") + escapeHtml(meta.label) + '</span>' +
+    '</article>';
+  }
+
+  function renderHero(title, eyebrow) {
+    return '<div class="pwoas-head-main">' +
+      '<div class="pwoas-hero-mark" aria-hidden="true">' + iconSvg("folder") + '</div>' +
+      '<div><p class="pwoas-eyebrow">' + escapeHtml(eyebrow || "") + '</p><h2 id="pwoas-dialog-title">' + escapeHtml(title) + '</h2></div>' +
+    '</div>';
+  }
+
+  function fieldLabel(forId, text, iconName, required) {
+    return '<label class="' + (required ? "pwoas-required" : "") + '" for="' + forId + '">' +
+      '<span class="pwoas-field-ico" aria-hidden="true">' + iconSvg(iconName) + '</span>' + escapeHtml(text) +
+    '</label>';
+  }
+
   /* ---------------------------------------------------- real photo attachments */
   // Mirrors src/server/media.ts storeImage limits (types + bytes) so we fail
   // client-side with the same rules the API enforces: no fake success.
@@ -189,8 +312,24 @@
       if (!listEl) return;
       listEl.innerHTML = "";
       items.forEach(function (entry) { listEl.appendChild(renderItem(entry)); });
-      listEl.hidden = items.length === 0;
-      if (addBtn) addBtn.disabled = uploading || items.length >= ATTACH_MAX_COUNT;
+      if (items.length < ATTACH_MAX_COUNT) {
+        var addSlot = document.createElement("li");
+        addSlot.className = "pwoas-thumb";
+        var slotBtn = document.createElement("button");
+        slotBtn.type = "button";
+        slotBtn.className = "pwoas-thumb-add";
+        slotBtn.setAttribute("aria-label", "添加照片");
+        slotBtn.disabled = uploading;
+        slotBtn.innerHTML = iconSvg("plus");
+        slotBtn.addEventListener("click", function () { if (!uploading && inputEl) inputEl.click(); });
+        addSlot.appendChild(slotBtn);
+        listEl.appendChild(addSlot);
+      }
+      listEl.hidden = false;
+      if (addBtn) {
+        addBtn.disabled = uploading || items.length >= ATTACH_MAX_COUNT;
+        addBtn.hidden = items.length > 0;
+      }
       refreshCount();
     }
 
@@ -304,14 +443,11 @@
 
   function attachmentFieldHtml(prefix) {
     return '<div class="pwoas-field pwoas-attach" data-attach>' +
-      '<span class="pwoas-field-label" id="' + prefix + '-attach-label">照片（选填）</span>' +
+      '<span class="pwoas-field-label" id="' + prefix + '-attach-label"><span class="pwoas-field-ico" aria-hidden="true">' + iconSvg("photo") + '</span>相关照片（选填）</span>' +
       '<p class="pwoas-hint">原图仅当事人与客服可见。支持 JPG、PNG、WebP，单张不超过 8MB，最多 6 张。</p>' +
-      '<ul class="pwoas-thumbs" data-attach-list aria-labelledby="' + prefix + '-attach-label" hidden></ul>' +
+      '<ul class="pwoas-thumbs" data-attach-list aria-labelledby="' + prefix + '-attach-label"></ul>' +
       '<div class="pwoas-attach-bar">' +
-        '<button type="button" class="pwoas-btn" data-attach-add aria-label="添加照片">' +
-          '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>' +
-          ' 添加照片' +
-        '</button>' +
+        '<button type="button" class="pwoas-btn" data-attach-add aria-label="添加照片">' + iconSvg("plus") + ' 添加照片</button>' +
         '<span class="pwoas-muted" data-attach-count>0 / ' + ATTACH_MAX_COUNT + '</span>' +
       '</div>' +
       '<input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-attach-input aria-label="选择照片文件" />' +
@@ -333,7 +469,7 @@
   }
 
   function renderMediaGallery(mediaIds, label) {
-    var ids = Array.isArray(mediaIds) ? mediaIds.filter(Boolean) : [];
+    var ids = asMediaIds(mediaIds);
     if (ids.length === 0) return "";
     var thumbs = ids.map(function (id) {
       var safe = escapeHtml(id);
@@ -382,26 +518,29 @@
     var denials = actions && actions.denials ? actions.denials : {};
     if (!perms.CANCEL_REQUEST) { HUB.toast(denials.CANCEL_REQUEST || "当前状态不能申请取消", "error"); return; }
 
+    var immediate = isImmediateCancel(order.status);
+    var notice = immediate
+      ? '<div class="pwoas-notice" data-tone="ok" role="status">' + iconSvg("bell") + '<span>接单前可直接取消，提交后订单立即结束。</span></div>'
+      : '<div class="pwoas-notice" role="status">' + iconSvg("bell") + '<span>已接单，需对方确认后取消。未收到同意前不会显示为已取消。</span></div>';
     var dialog = document.createElement("dialog");
     dialog.className = "pwoas-dialog";
-    dialog.setAttribute("aria-labelledby", "pwoas-cancel-title");
+    dialog.setAttribute("aria-labelledby", "pwoas-dialog-title");
     dialog.innerHTML =
       '<form class="pwoas-shell" method="dialog">' +
         '<div class="pwoas-head">' +
-          '<div><p class="pwoas-eyebrow">订单取消</p><h2 id="pwoas-cancel-title">申请取消订单</h2></div>' +
+          renderHero("申请取消订单", "订单 " + orderShortId(order)) +
           '<button type="button" class="pwoas-close" data-close aria-label="关闭">×</button>' +
         '</div>' +
         '<div class="pwoas-body">' +
-          '<div class="pwoas-order"><strong>' + escapeHtml(order.title || order.serviceName || ("订单 " + orderId)) + '</strong>' +
-            '<span>状态：' + escapeHtml(order.status || "") + '</span></div>' +
-          '<div class="pwoas-field"><label class="pwoas-required" for="pwoas-cancel-reason">取消理由</label>' +
-            '<textarea id="pwoas-cancel-reason" maxlength="500" placeholder="请说明取消原因，例如计划有变、宠物身体不适"></textarea>' +
-            '<p class="pwoas-hint">接单前可直接取消；服务中或已确认的订单会通知对方确认。</p></div>' +
+          renderTicket(order) +
+          '<div class="pwoas-field">' + fieldLabel("pwoas-cancel-reason", "取消理由", "list", true) +
+            '<textarea id="pwoas-cancel-reason" maxlength="500" placeholder="行程有变，今天不用上门了。"></textarea></div>' +
+          notice +
           '<div class="pwoas-error" data-error hidden></div>' +
         '</div>' +
         '<div class="pwoas-foot">' +
           '<button type="button" class="pwoas-btn" data-close>暂不取消</button>' +
-          '<button type="button" class="pwoas-btn" data-primary data-submit>提交取消申请</button>' +
+          '<button type="button" class="pwoas-btn" data-primary data-submit>' + iconSvg("paw") + (immediate ? "确认取消" : "提交取消申请") + '</button>' +
         '</div>' +
       '</form>';
 
@@ -427,6 +566,7 @@
       if (!reason) { showError(errNode, "请填写取消理由"); return; }
       busy = true;
       submitBtn.disabled = true;
+      var submitLabel = immediate ? "确认取消" : "提交取消申请";
       submitBtn.textContent = "提交中…";
       // Reuse the same idempotency key across retries so a network blip can't double-submit.
       var result = await post("/api/orders/" + encodeURIComponent(orderId) + "/actions",
@@ -434,7 +574,7 @@
         { "Idempotency-Key": idemKey });
       busy = false;
       submitBtn.disabled = false;
-      submitBtn.textContent = "提交取消申请";
+      submitBtn.innerHTML = iconSvg("paw") + submitLabel;
       if (!result.ok) { showError(errNode, result.error || "提交失败，请重试"); return; }
       var data = result.data || {};
       if (data.kind === "CANCELLATION" && data.mode === "IMMEDIATE" && data.orderStatus === "CANCELLED") {
@@ -460,17 +600,17 @@
 
     var dialog = document.createElement("dialog");
     dialog.className = "pwoas-dialog";
-    dialog.setAttribute("aria-labelledby", "pwoas-decide-title");
+    dialog.setAttribute("aria-labelledby", "pwoas-dialog-title");
     var isDecline = decision === "DECLINE";
     dialog.innerHTML =
       '<form class="pwoas-shell" method="dialog">' +
         '<div class="pwoas-head">' +
-          '<div><p class="pwoas-eyebrow">取消申请</p><h2 id="pwoas-decide-title">' + (isDecline ? "拒绝取消申请" : "同意取消申请") + '</h2></div>' +
+          renderHero(isDecline ? "拒绝取消申请" : "同意取消申请", "订单 " + orderShortId(order)) +
           '<button type="button" class="pwoas-close" data-close aria-label="关闭">×</button>' +
         '</div>' +
         '<div class="pwoas-body">' +
-          '<div class="pwoas-order"><strong>' + escapeHtml(order.title || order.serviceName || ("订单 " + orderId)) + '</strong></div>' +
-          '<div class="pwoas-field"><label class="pwoas-required" for="pwoas-decide-reason">' + (isDecline ? "拒绝理由" : "同意理由") + '</label>' +
+          renderTicket(order) +
+          '<div class="pwoas-field">' + fieldLabel("pwoas-decide-reason", isDecline ? "拒绝理由" : "同意理由", "list", true) +
             '<textarea id="pwoas-decide-reason" maxlength="500" placeholder="向对方说明你的处理原因"></textarea>' +
             (isDecline ? "" : '<p class="pwoas-hint">服务尚未开始才能同意取消；已开始的订单请联系客服。</p>') + '</div>' +
           '<div class="pwoas-error" data-error hidden></div>' +
@@ -522,8 +662,7 @@
     var items = messages.map(function (m) {
       var self = m.senderId && m.senderId === viewerId;
       var who = m.senderType === "ADMIN" ? "客服" : m.senderType === "RESPONDENT" ? "服务方" : "我";
-      var mediaIds = Array.isArray(m.mediaIds) ? m.mediaIds : [];
-      var media = renderMediaGallery(mediaIds, "补充说明");
+      var media = renderMediaGallery(m.mediaIds, "补充说明");
       return '<li class="pwoas-msg" data-self="' + (self ? "1" : "0") + '">' +
         '<div class="pwoas-msg-head"><span>' + escapeHtml(who) + '</span><span>' + escapeHtml(fmtTime(m.createdAt)) + '</span></div>' +
         '<p class="pwoas-msg-body">' + escapeHtml(m.body) + '</p>' + media + '</li>';
@@ -531,16 +670,89 @@
     return '<ul class="pwoas-messages">' + items.join("") + '</ul>';
   }
 
+  function renderRefundCard(complaint) {
+    if (!complaint.refundCents || complaint.refundCents <= 0) return "";
+    var state =
+      complaint.refundState === "DONE" ? "已退回演示余额" :
+      complaint.refundState === "PENDING" ? "待执行（模拟返还）" :
+      complaint.refundState === "PROCESSING" ? "入账处理中" :
+      "未执行";
+    var tone = complaint.refundState === "DONE" ? "ok" : "warn";
+    return '<aside class="pwoas-refund" data-tone="' + tone + '" aria-label="模拟返还">' +
+      '<div class="pwoas-refund-mark" aria-hidden="true">' + iconSvg("wallet") + '</div>' +
+      '<div class="pwoas-refund-copy">' +
+        '<span>模拟返还</span>' +
+        '<strong>¥ ' + (complaint.refundCents / 100).toFixed(2) + '</strong>' +
+        '<span>' + escapeHtml(state) + '</span>' +
+      '</div></aside>';
+  }
+
   function renderVerdict(complaint) {
-    if (!complaint.verdict && !complaint.resolutionType) return "";
+    if (!complaint.verdict && !complaint.resolutionType && !(complaint.refundCents > 0)) return "";
     var parts = [];
-    parts.push('<p><strong>结论：</strong>' + escapeHtml(VERDICT_LABELS[complaint.verdict] || complaint.verdict || "") + '</p>');
+    if (complaint.verdict) parts.push('<p><strong>结论：</strong>' + escapeHtml(VERDICT_LABELS[complaint.verdict] || complaint.verdict || "") + '</p>');
     if (complaint.resolutionType) parts.push('<p><strong>处理方式：</strong>' + escapeHtml(RESOLUTION_LABELS[complaint.resolutionType] || complaint.resolutionType) + '</p>');
-    if (complaint.refundCents && complaint.refundCents > 0) {
-      var state = complaint.refundState === "DONE" ? "已完成" : complaint.refundState === "PENDING" ? "待处理（模拟退款）" : complaint.refundState || "";
-      parts.push('<p><strong>模拟退款：</strong>¥' + (complaint.refundCents / 100).toFixed(2) + '（' + escapeHtml(state) + '）</p>');
+    return (parts.length ? '<div class="pwoas-verdict">' + parts.join("") + '</div>' : "") + renderRefundCard(complaint);
+  }
+
+  function renderTimeline(complaint) {
+    var steps = [];
+    steps.push({
+      title: "提交问题",
+      at: complaint.createdAt,
+      text: complaint.description || "已提交售后申请",
+      mediaIds: complaint.mediaIds,
+      done: true,
+    });
+    var messages = Array.isArray(complaint.messages) ? complaint.messages : [];
+    messages.forEach(function (m) {
+      var who = m.senderType === "ADMIN" ? "平台复核" : m.senderType === "RESPONDENT" ? "服务方说明" : "补充说明";
+      steps.push({
+        title: who,
+        at: m.createdAt,
+        text: m.body || "",
+        mediaIds: m.mediaIds,
+        done: true,
+      });
+    });
+    var finished = ["ANSWERED", "CLOSED"].indexOf(complaint.status) >= 0;
+    if (finished) {
+      steps.push({
+        title: "处理完成",
+        at: complaint.answeredAt || complaint.closedAt || complaint.updatedAt,
+        text: (VERDICT_LABELS[complaint.verdict] || "") + (complaint.resolutionType ? " · " + (RESOLUTION_LABELS[complaint.resolutionType] || complaint.resolutionType) : ""),
+        mediaIds: [],
+        done: true,
+      });
+    } else if (complaint.status !== "WITHDRAWN") {
+      steps.push({
+        title: statusLabel(complaint.status) || "处理中",
+        at: complaint.updatedAt || null,
+        text: "客服仍在跟进，可按状态补充材料或撤回。",
+        mediaIds: [],
+        done: false,
+      });
+    } else {
+      steps.push({
+        title: "已撤回",
+        at: complaint.closedAt || complaint.updatedAt,
+        text: "你已撤回本次售后申请。",
+        mediaIds: [],
+        done: true,
+      });
     }
-    return '<div class="pwoas-verdict">' + parts.join("") + '</div>';
+    var items = steps.map(function (step) {
+      return '<li class="pwoas-tl-item" data-done="' + (step.done ? "1" : "0") + '">' +
+        '<div class="pwoas-tl-rail"><span class="pwoas-tl-dot" aria-hidden="true"></span></div>' +
+        '<div class="pwoas-tl-body">' +
+          '<p class="pwoas-tl-title">' + escapeHtml(step.title) +
+            (step.at ? '<time datetime="' + escapeHtml(String(step.at)) + '">' + escapeHtml(fmtShort(step.at)) + '</time>' : "") +
+          '</p>' +
+          (step.text ? '<p class="pwoas-tl-text">' + escapeHtml(step.text) + '</p>' : "") +
+          renderMediaGallery(step.mediaIds, step.title) +
+        '</div></li>';
+    }).join("");
+    return '<ol class="pwoas-timeline" aria-label="售后处理记录">' + items + '</ol>';
   }
 
   async function openAftersalesDialog(complaintId) {
@@ -570,14 +782,14 @@
 
     var dialog = document.createElement("dialog");
     dialog.className = "pwoas-dialog";
-    dialog.setAttribute("aria-labelledby", "pwoas-aftersales-title");
+    dialog.setAttribute("aria-labelledby", "pwoas-dialog-title");
 
-    var bodyHtml = isCreateMode ? renderCreateForm(order) : renderDetail(complaint, viewerId);
-    var title = isCreateMode ? "申请售后" : "售后详情";
+    var bodyHtml = isCreateMode ? renderCreateForm(order) : renderDetail(complaint, viewerId, order);
+    var title = isCreateMode ? "申请售后" : "售后处理记录";
     dialog.innerHTML =
       '<div class="pwoas-shell">' +
         '<div class="pwoas-head">' +
-          '<div><p class="pwoas-eyebrow">订单 ' + escapeHtml(order.id.slice(0, 8)) + '</p><h2 id="pwoas-aftersales-title">' + title + '</h2></div>' +
+          renderHero(title, "订单 " + orderShortId(order)) +
           '<button type="button" class="pwoas-close" data-close aria-label="关闭">×</button>' +
         '</div>' +
         '<div class="pwoas-body" data-body>' + bodyHtml + '</div>' +
@@ -592,41 +804,46 @@
     dialog.querySelector("[data-close]").addEventListener("click", ctx.closer);
 
     if (isCreateMode) bindCreateForm(dialog, order, ctx);
-    else bindDetail(dialog, complaint, viewerId, ctx);
+    else bindDetail(dialog, complaint, viewerId, ctx, order);
   }
 
   function renderCreateForm(order) {
     var options = Object.keys(CATEGORY_LABELS).map(function (k) {
-      return '<option value="' + k + '">' + escapeHtml(CATEGORY_LABELS[k]) + '</option>';
+      var selected = k === "EVIDENCE_MISMATCH" ? " selected" : "";
+      return '<option value="' + k + '"' + selected + '>' + escapeHtml(CATEGORY_LABELS[k]) + '</option>';
     }).join("");
-    return '<div class="pwoas-order"><strong>' + escapeHtml(order.title || order.serviceName || ("订单 " + order.id)) + '</strong></div>' +
-      '<div class="pwoas-field"><label class="pwoas-required" for="pwoas-cat">问题分类</label>' +
+    return renderTicket(order) +
+      '<div class="pwoas-field">' + fieldLabel("pwoas-cat", "问题分类", "paw", true) +
         '<select id="pwoas-cat">' + options + '</select></div>' +
-      '<div class="pwoas-field"><label class="pwoas-required" for="pwoas-desc">问题描述</label>' +
-        '<textarea id="pwoas-desc" maxlength="4000" placeholder="请描述发生了什么，方便客服核实"></textarea></div>' +
-      '<div class="pwoas-field"><label class="pwoas-required" for="pwoas-res">期望处理方式</label>' +
-        '<textarea id="pwoas-res" maxlength="500" placeholder="例如：希望部分退款、重新服务一次"></textarea></div>' +
+      '<div class="pwoas-field">' + fieldLabel("pwoas-desc", "问题描述", "list", true) +
+        '<textarea id="pwoas-desc" maxlength="4000" placeholder="想核对这次上门的换水照片。"></textarea></div>' +
+      '<div class="pwoas-field">' + fieldLabel("pwoas-res", "期望处理方式", "gear", true) +
+        '<textarea id="pwoas-res" maxlength="500" placeholder="请协助核实原图。"></textarea></div>' +
       attachmentFieldHtml("pwoas-create") +
       '<div class="pwoas-error" data-error hidden></div>';
   }
 
-  function renderDetail(complaint, viewerId) {
+  function renderDetail(complaint, viewerId, order) {
     var status = complaint.status;
     var canMessage = isMessageAllowed(status);
     var isComplainant = complaint.complainantUserId === viewerId;
     var canConfirm = isComplainant && status === "ANSWERED";
     var canWithdraw = isComplainant && status === "SUBMITTED";
     var canReopen = isComplainant && status === "ANSWERED" && ((complaint.reopenCount || 0) < 1) && complaint.refundState !== "DONE";
-    return '<div class="pwoas-order">' +
-        '<strong>' + escapeHtml(complaint.complaintNo || complaint.id) + '</strong>' +
-        '<span>' + escapeHtml(categoryLabel(complaint.category)) + ' · <span class="pwoas-badge">' + escapeHtml(statusLabel(status)) + '</span></span></div>' +
+    var finished = ["ANSWERED", "CLOSED"].indexOf(status) >= 0;
+    var badge = {
+      label: finished ? "已处理" : (status === "WITHDRAWN" ? "已撤回" : "处理中"),
+      tone: finished || status === "WITHDRAWN" ? "ok" : "warn",
+    };
+    var ticketOrder = order || activeOrder() || { id: complaint.orderId, status: finished ? "COMPLETED" : "IN_PROGRESS" };
+    return renderTicket(ticketOrder, badge) +
+      '<p class="pwoas-muted">' + escapeHtml(complaint.complaintNo || complaint.id) + ' · ' + escapeHtml(categoryLabel(complaint.category)) +
+        ' · <span class="pwoas-badge" data-tone="' + badge.tone + '">' + escapeHtml(statusLabel(status)) + '</span></p>' +
+      '<h3 class="pwoas-section-title">处理进度</h3>' +
+      renderTimeline(complaint) +
       renderVerdict(complaint) +
-      (Array.isArray(complaint.mediaIds) && complaint.mediaIds.length
-        ? '<div class="pwoas-field"><span class="pwoas-field-label">申请时提交的照片</span>' + renderMediaGallery(complaint.mediaIds, "申请") + '</div>'
-        : '') +
-      '<h3 class="pwoas-section-title">沟通记录</h3>' + renderMessages(complaint, viewerId) +
       '<div class="pwoas-error" data-error hidden></div>' +
-      (canMessage ? '<div class="pwoas-field"><label for="pwoas-msg">补充说明</label>' +
+      (canMessage ? '<div class="pwoas-field">' + fieldLabel("pwoas-msg", "补充说明", "list", false) +
         '<textarea id="pwoas-msg" maxlength="4000" placeholder="补充你的说明"></textarea></div>' +
         attachmentFieldHtml("pwoas-msg") +
         '<button type="button" class="pwoas-btn" data-send-msg>发送说明</button>' : '') +
@@ -644,7 +861,7 @@
     var errNode = dialog.querySelector("[data-error]");
     var foot = dialog.querySelector("[data-foot]");
     foot.innerHTML = '<button type="button" class="pwoas-btn" data-cancel>取消</button>' +
-      '<button type="button" class="pwoas-btn" data-primary data-submit>提交售后</button>';
+      '<button type="button" class="pwoas-btn" data-primary data-submit>' + iconSvg("paw") + ' 提交售后</button>';
     foot.querySelector("[data-cancel]").addEventListener("click", ctx.closer);
     var submitBtn = foot.querySelector("[data-submit]");
     var busy = false;
@@ -676,7 +893,7 @@
         if (!upload.ok) {
           busy = false;
           submitBtn.disabled = false;
-          submitBtn.textContent = "提交售后";
+          submitBtn.innerHTML = iconSvg("paw") + " 提交售后";
           showError(errNode, upload.error || "图片上传失败，请重试");
           return;
         }
@@ -691,7 +908,7 @@
       }, { "Idempotency-Key": idemKey });
       busy = false;
       submitBtn.disabled = false;
-      submitBtn.textContent = "提交售后";
+      submitBtn.innerHTML = iconSvg("paw") + " 提交售后";
       if (!result.ok) { showError(errNode, result.error || "提交失败，请重试"); return; }
       ctx.closer();
       HUB.toast("售后申请已提交", "success");
@@ -699,11 +916,14 @@
     });
   }
 
-  function bindDetail(dialog, complaint, viewerId, ctx) {
+  function bindDetail(dialog, complaint, viewerId, ctx, order) {
     var errNode = dialog.querySelector("[data-error]");
     var body = dialog.querySelector("[data-body]");
     var foot = dialog.querySelector("[data-foot]");
-    foot.innerHTML = '<button type="button" class="pwoas-btn" data-cancel>关闭</button>';
+    var finished = ["ANSWERED", "CLOSED"].indexOf(complaint.status) >= 0;
+    foot.innerHTML = finished
+      ? '<button type="button" class="pwoas-btn" data-primary data-cancel>' + iconSvg("paw") + ' 返回订单详情</button>'
+      : '<button type="button" class="pwoas-btn" data-cancel>关闭</button>';
     foot.querySelector("[data-cancel]").addEventListener("click", ctx.closer);
 
     async function refresh() {
@@ -711,8 +931,8 @@
       if (!r.ok) { showError(errNode, r.error || "刷新失败"); return; }
       var fresh = r.data && r.data.complaint;
       if (fresh) {
-        body.innerHTML = renderDetail(fresh, viewerId);
-        bindDetail(dialog, fresh, viewerId, ctx);
+        body.innerHTML = renderDetail(fresh, viewerId, order);
+        bindDetail(dialog, fresh, viewerId, ctx, order);
       }
     }
 
@@ -868,6 +1088,7 @@
 
   /* --------------------------------------------------------------- exports */
 
+  window.ownerComplaintStatus = function (status) { return statusLabel(status); };
   window.ownerOpenAftersales = function (complaintId) { return openAftersalesDialog(complaintId); };
   window.ownerCancelOrder = function (id) { return ownerCancelOrder(id); };
   window.ownerDecideCancellation = function (orderId, requestId, decision) { return ownerDecideCancellation(orderId, requestId, decision); };
@@ -875,6 +1096,7 @@
 
   // Re-expose via the shared hub so navigation helpers can stay in one place.
   if (HUB && typeof HUB === "object") {
+    HUB.ownerComplaintStatus = window.ownerComplaintStatus;
     HUB.ownerOpenAftersales = window.ownerOpenAftersales;
     HUB.ownerCancelOrder = window.ownerCancelOrder;
     HUB.ownerDecideCancellation = window.ownerDecideCancellation;

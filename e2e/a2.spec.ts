@@ -143,7 +143,8 @@ test("新用户在对话中确认两张宠物卡后只写入两只宠物", async
   await page.goto("/pets");
   await expect(page).toHaveURL(/\/mobile\/archive$/);
   await expect(main(page)).toContainText("还没有毛孩子档案");
-  await main(page).getByRole("button", { name: "去对话建档", exact: true }).click();
+  await main(page).getByRole("button", { name: "新建档案", exact: true }).click();
+  await page.getByRole("dialog", { name: "新建档案" }).getByRole("button", { name: "去对话创建" }).click();
   await expect(page).toHaveURL(/\/mobile\/publish$/);
   await sendChat(page, "我有两只猫：小雪是白色猫，怕生；小墨是黑色猫，亲人。");
 

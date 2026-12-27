@@ -602,14 +602,14 @@
     if (page === 'home' && view === 'home') {
       const owner = window.petWorldOwner;
       if (owner && owner.loading) return null;
-      const seedBtn = firstVisible(['[data-seed-sample]']);
+      const seedBtn = firstVisible(['.home-seed-sample[data-seed-sample]', '[data-seed-sample]']);
       if (seedBtn) {
         return {
           step: 1,
           title: '一键导入示例猫咪「奶牛」',
-          desc: '点击高亮按钮，系统会自动为「奶牛」创建宠物档案、照护明信片、名场面表情包与真实原声，让你 60 秒体验全部亮点。',
-          hint: '点击按钮自动导入并进入下一步',
-          tagLabel: '点这里一键导入奶牛',
+          desc: '体验宠物档案、明信片和原声。点高亮按钮导入「奶牛」，自动生成档案与陪伴素材。',
+          hint: '点击高亮按钮导入并进入下一步',
+          tagLabel: '点这里导入示例猫咪',
           preferPos: 'bottom',
           target: seedBtn,
         };
@@ -723,7 +723,7 @@
         return {
           step: 5,
           title: '切到「档案与记录」查看存折',
-          desc: '点击顶部的「档案与记录」，浏览完整的「小鱼干存折」、已完成照护历史，并在档案详情底部解锁星海时光馆入口。',
+          desc: '点击顶部的「档案与记录」，查看宠物档案和已完成的照护记录。档案详情里还可以找到星海时光馆入口。',
           hint: '点击高亮的「档案与记录」入口',
           tagLabel: '点这里切到档案与记录',
           preferPos: 'bottom-tight',
@@ -760,6 +760,7 @@
       // 刚从首页点「毛孩子档案」进入且尚未体验 P1-P3：引导切去「口袋陪伴」
       if (!passedScrapbook && currentStep < 5) {
         const pocketTab = firstVisible([
+          '.archive-journal [data-archive-pocket]',
           '.archive-seg-tabs a[href^="/mobile/pocket"]',
           '.archive-seg-tabs a[role="tab"]',
         ]);
@@ -767,8 +768,8 @@
           return {
             step: 2,
             title: '进入「口袋陪伴」沉浸空间',
-            desc: '点击顶部分段 Tab 中的「口袋陪伴」，立即打开奶牛的随身口袋空间，体验互动并拆看第一封照护明信片。',
-            hint: '点击高亮的「口袋陪伴」Tab',
+            desc: '点击宠物档案上的「口袋陪伴」，打开它的随身空间，体验互动并查看照护明信片。',
+            hint: '点击高亮的「口袋陪伴」',
             tagLabel: '点这里进入口袋陪伴',
             preferPos: 'bottom',
             target: pocketTab,
@@ -821,13 +822,13 @@
       }
 
       // V5 档案主卡：引导轻触打开「档案详情」弹窗以找到星海时光馆入口
-      const v5Card = firstVisible(['article.v3-id-card']);
+      const v5Card = firstVisible(['.archive-journal [data-archive-details]', 'article.v2-pet-card', 'article.v3-id-card']);
       if (v5Card) {
         return {
           step: 5,
           title: '打开「奶牛」档案详情',
-          desc: '这里保留了「小鱼干存折」完整档案与照护历史。导出档案与「星海时光馆」入口平时温和收纳在详情底部，轻触这张档案卡即可看到。',
-          hint: '点击高亮档案卡打开详情弹窗',
+          desc: '打开完整档案，可以修改资料、导出档案或进入星海时光馆。',
+          hint: '点击高亮入口查看档案详情',
           tagLabel: '点这里打开奶牛详情',
           preferPos: 'bottom',
           target: v5Card,
@@ -1195,7 +1196,7 @@
     const st = getOrInitState();
     const existing = document.getElementById('sh-tour-reopen');
     const isSitter = document.body.getAttribute('data-role') === 'sitter' || location.pathname.startsWith('/mobile/sitter');
-    const allowPill = !st.active && !isSitter && ['home', 'pocket', 'archive', 'keepsake', 'me'].includes(currentPageKind());
+    const allowPill = !st.active && !st.completed && !isSitter && ['home', 'pocket', 'archive', 'keepsake', 'me'].includes(currentPageKind());
     if (!allowPill) {
       existing?.remove();
       return;

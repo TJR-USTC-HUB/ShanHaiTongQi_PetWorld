@@ -85,24 +85,22 @@
       font-family: 'Ma Shan Zheng', 'ZCOOL KuaiLe', cursive, sans-serif;
     }
 
-    /* 375x812 移动端视口容器 —— 更像一本被灯光打亮的手账本 */
+    /* 电脑：固定手机界面尺寸，无外壳边框（网页样式） */
     .phone-frame {
       width: 375px;
       height: min(812px, calc(100dvh - 24px));
       max-width: 100vw;
-      max-height: 100vh;
+      max-height: 100dvh;
       background-color: var(--bg-paper);
       background-image:
         radial-gradient(120% 60% at 50% -10%, #FFFFFF 0%, rgba(255, 249, 243, 0) 60%);
       position: relative;
       overflow: hidden;
-      border-radius: 42px;
-      border: 6px solid #4A382C;
+      border-radius: 0;
+      border: none;
       box-shadow:
-        0 32px 70px -18px rgba(59, 43, 33, 0.34),
-        0 10px 26px -10px rgba(59, 43, 33, 0.18),
-        inset 0 0 0 2px #FFFDFB,
-        inset 0 0 26px rgba(190, 160, 132, 0.16);
+        0 18px 40px -16px rgba(59, 43, 33, 0.22),
+        0 4px 14px -8px rgba(59, 43, 33, 0.12);
       display: flex;
       flex-direction: column;
       isolation: isolate;
@@ -136,13 +134,20 @@
     }
 
     @media (max-width: 600px) {
-      body { min-height: 100dvh; }
+      /* 真机 / 窄视口：铺满当前设备宽高 */
+      body {
+        min-height: 100dvh;
+        justify-content: flex-start;
+        background: var(--bg-paper);
+        background-image: none;
+      }
       .phone-frame {
         width: 100vw;
         height: 100dvh;
         max-height: 100dvh;
         border-radius: 0;
         border: none;
+        box-shadow: none;
       }
       .desktop-hint {
         display: none !important;
@@ -158,8 +163,12 @@
         height: calc(72px + env(safe-area-inset-bottom, 0px));
         padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
       }
-      #chat-composer { bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
-      #pet-companion-dock { bottom: calc(82px + env(safe-area-inset-bottom, 0px)); }
+      #chat-composer {
+        bottom: calc(72px + env(safe-area-inset-bottom, 0px));
+      }
+      #pet-companion-dock {
+        bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+      }
     }
 
     /* 奶油纸肌理滤镜叠层 */
@@ -394,12 +403,33 @@
       animation: bubbleIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
     }
 
-    /* 底部对话输入条 */
+    /* 底部对话输入条
+       关键式定位：/mobile 走 shell.css，不含 bottom-[72px] 等任意值；
+       宽视口（Cursor 内置浏览器、桌面）不会命中 max-width:600 媒体查询，
+       缺 bottom 时 absolute 回退静态位置，输入条会跑到主内容区顶部。 */
     .v2-publish-wrap {
       padding-bottom: 220px;
     }
+    #app-nav {
+      height: 72px;
+      flex-shrink: 0;
+    }
+    #pet-companion-dock {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 82px;
+      z-index: 30;
+    }
     #chat-composer {
-      backdrop-filter: blur(2px);
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 72px;
+      z-index: 30;
+      padding: 8px 12px 10px;
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
     }
     #chat-composer .composer-shell {
       background-image: linear-gradient(180deg, #FFFFFF 0%, #FFF8F2 100%);
@@ -458,7 +488,7 @@
     .v3-modal-card { width: 100%; max-width: 368px; max-height: 82%; overflow-y: auto; background: #fffdf9; border: 1.5px solid #e6d4c0; border-radius: 24px; padding: 18px 16px; box-shadow: 0 22px 46px rgba(54, 40, 30, .28); }
     .v2-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
     .v2-modal-title { font-weight: 700; font-size: 16px; color: #3b2b21; margin: 0; }
-    .v2-modal-close { border: 0; background: #f3e8da; color: #5a4638; border-radius: 999px; padding: 4px 10px; font-size: 12px; cursor: pointer; }
+    .v2-modal-close { border: 0; background: transparent; color: #7a6556; border-radius: 8px; padding: 4px 6px; font-size: 12px; cursor: pointer; }
 
     /* 内容切换的柔和淡入 */
     @keyframes fadeSlideIn {
@@ -532,11 +562,15 @@
     .history-drawer-frosted{position:absolute;top:0;left:0;right:0;height:60%;pointer-events:none;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);-webkit-mask-image:linear-gradient(180deg,#000 62%,transparent 100%);mask-image:linear-gradient(180deg,#000 62%,transparent 100%);z-index:0}
     .history-drawer-head,.history-drawer-body{position:relative;z-index:2}
     .history-header-actions{display:flex;align-items:center;gap:8px}
-    .history-icon-button{width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:1px solid #e6d5c3;border-radius:50%;color:#6b4f3a;background:#fffdf9;flex-shrink:0;cursor:pointer}
+    .history-icon-button{width:40px;height:40px;display:inline-flex;align-items:center;justify-content:center;padding:0;border:0;border-radius:10px;color:#6b4f3a;background:transparent;flex-shrink:0;cursor:pointer}
+    .history-icon-button[data-history-create]{width:auto;min-width:0;padding:0 8px;font-size:13px;font-weight:700;color:#c94f35}
     .history-icon-button svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
-    .history-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%;text-align:left;padding:11px 12px;margin-bottom:9px;border:1px solid rgba(235,218,200,.95);border-radius:15px;background:rgba(255,253,249,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 4px 12px rgba(90,62,38,.06)}
+    .history-row{display:flex;align-items:stretch;justify-content:space-between;gap:6px;width:100%;padding:8px 8px 8px 12px;margin-bottom:9px;border:1px solid rgba(235,218,200,.95);border-radius:15px;background:rgba(255,253,249,.84);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);box-shadow:0 4px 12px rgba(90,62,38,.06)}
     .history-row.current{border-color:rgba(232,103,74,.55);background:rgba(255,248,242,.92)}
     .history-row.current .history-title{color:#E8674A}
+    .history-row-main{flex:1;min-width:0;display:flex;align-items:flex-start;justify-content:space-between;gap:8px;border:0;background:transparent;padding:3px 0;text-align:left;cursor:pointer;font:inherit;color:inherit}
+    .history-row-delete{flex:0 0 auto;align-self:center;border:0;background:transparent;color:#b5442e;font:inherit;font-size:12px;font-weight:600;padding:6px 8px;border-radius:8px;cursor:pointer}
+    .history-row-delete:active{background:rgba(255,236,230,.7)}
     .role-pill{
       font-size:9px; font-weight:700; padding:1px 6px; border-radius:99px;
       border:1px solid rgba(154,133,120,.4); background:#FDEBDA; color:#6B4F3A;
@@ -553,6 +587,8 @@
         radial-gradient(150px 150px at 3% 32%, rgba(159,216,198,.26), transparent 74%),
         radial-gradient(150px 150px at 95% 82%, rgba(201,186,236,.26), transparent 74%);
     }
+    body[data-role="sitter"] .sitter-page-title{margin:0;font-family:inherit;font-size:18px;font-weight:700;color:#2b3a48;line-height:1.3}
+    body[data-role="sitter"] .sitter-section-title{margin:10px 2px 0;font-family:inherit;font-size:14px;font-weight:700;color:#3e5568}
     body[data-role="sitter"] #app-nav{background-image:linear-gradient(180deg,#FFFDFA,#EFF7FC)}
     body[data-role="sitter"] .tab-btn.text-\[\#E8674A\]{color:#5C87A8}
     body[data-role="sitter"] .tab-btn.text-\[\#E8674A\]::before{
@@ -632,19 +668,28 @@
   </style>
   <link rel="stylesheet" href="/mobile-v2/onboarding-tour.css?v=20261213k">
   <link rel="stylesheet" href="/mobile-v2/progress-disclosure.css?v=20261213j">
+  <link rel="stylesheet" href="/mobile-v2/archive-bridge.css?v=20261225mebridge">
+  <link rel="stylesheet" href="/mobile-v2/approved-adjustments.css?v=20261224wp">
+  <link rel="stylesheet" href="/mobile-v2/order-aftersales.css?v=20261213j">
+  <link rel="stylesheet" href="/mobile-v2/service-cards.css?v=20261225mehub">
   <link rel="stylesheet" href="/mobile-v2/companion-home.css?v=20261213-home-restored">
-  <link rel="stylesheet" href="/mobile-v2/approved-adjustments.css?v=20261213j">
+  <link rel="stylesheet" href="/mobile-v2/me-skeuo.css?v=20261226me">
+  <link rel="stylesheet" href="/mobile-v2/owner-skeuo.css?v=owner-tabs-3">
+  <link rel="stylesheet" href="/mobile-v2/owner-tab-home.css?v=20261227body">
+  <link rel="stylesheet" href="/mobile-v2/owner-tab-service.css?v=20261228w08">
+  <link rel="stylesheet" href="/mobile-v2/owner-tab-publish.css?v=20261227body">
+  <link rel="stylesheet" href="/mobile-v2/owner-tab-archive.css?v=20261228archive">
 </head>
 <body>
 
-  <!-- 桌面端外围提示栏 -->
+  <!-- 桌面端外围提示栏（窄屏 / 真机隐藏） -->
   <div class="desktop-hint mb-3 flex items-center gap-3 text-xs text-[#6B4F3A] bg-[#FFF8F1]/85 px-4 py-1.5 rounded-full border border-[#D8C7B4] shadow-sm">
     <span class="font-hand text-sm text-[#E8674A]"><img src="/icons/owner/owner-home-paw.active.svg" width="16" height="16" alt="" class="inline-block align-middle"> 山海同栖</span>
     <span>·</span>
     <span>主人／宠托师手机端 · 服务记录来自当前账号</span>
   </div>
 
-  <!-- 375×812 移动端主视口 -->
+  <!-- 电脑固定 375×812；真机铺满视口 -->
   <div class="phone-frame" id="app-frame">
     <!-- 纸张肌理叠层 -->
     <div class="paper-grain"></div>
@@ -674,9 +719,15 @@
       <div class="history-drawer-head flex items-center justify-between px-4 pt-4 pb-3">
         <div><h2 class="font-hand text-xl text-[#3B2B21]">历史会话</h2><p id="history-sub" class="text-[11px] text-[#7F6C5D]">每次任务的内容和时间</p></div>
         <div class="history-header-actions">
-          <button type="button" onclick="PetWorldHistory.startNew()" data-history-create data-testid="history-new-chat" aria-label="新建照护对话" title="新建照护对话" class="history-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" onclick="PetWorldHistory.toggleSearch()" data-history-search-toggle data-testid="history-search-toggle" aria-label="搜索历史会话" title="搜索历史会话" class="history-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></button>
+          <button type="button" onclick="PetWorldHistory.startNew()" data-history-create data-testid="history-new-chat" aria-label="新建会话" title="新建会话" class="history-icon-button">新建会话</button>
           <button type="button" onclick="closeHistory()" aria-label="关闭历史会话" title="关闭历史会话" class="history-icon-button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
         </div>
+      </div>
+      <div id="history-search-bar" class="v5-history-search-bar hidden">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#9A8578" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="history-search-input" type="search" placeholder="搜索会话标题、状态或时间…" oninput="PetWorldHistory.setQuery(this.value)">
+        <button type="button" onclick="PetWorldHistory.clearQuery()" class="text-xs text-[#9A8578] px-1">清空</button>
       </div>
       <div id="history-list" class="history-drawer-body flex-1 overflow-y-auto px-4 pb-8"></div>
     </aside>
@@ -717,7 +768,7 @@
     <nav id="app-nav" class="h-[72px] bg-[#FFFDF9] px-2 pb-2 pt-1 flex items-center justify-around relative z-20 shrink-0 shadow-[0_-4px_12px_rgba(59,43,33,0.04)]"></nav>
 
     <!-- 底部对话输入条（磨砂玻璃渐变过渡，仅「发布需求」页显示） -->
-    <div id="chat-composer" class="hidden absolute left-0 right-0 bottom-[72px] z-30 px-3 pt-6 pb-2.5 v3-frosted-composer">
+    <div id="chat-composer" class="hidden absolute left-0 right-0 bottom-[72px] z-30 px-3 pt-2 pb-2.5 v3-frosted-composer">
       <div id="chat-floating-addr-slot" class="v3-chat-br-slot"></div>
       <div class="relative">
         <!-- 快捷短语 -->
@@ -729,7 +780,6 @@
         </div>
         <!-- 输入框 -->
         <div class="composer-shell flex items-center gap-2 px-2.5 py-1.5">
-          <img src="/icons/owner/owner-home-paw.default.svg" width="18" height="18" alt="" class="shrink-0 select-none">
           <input id="chat-input" type="text" autocomplete="off" placeholder="再跟小栖补一句细节…"
                  class="flex-1 min-w-0 bg-transparent text-xs text-[#3B2B21] outline-none py-1.5"
                  onkeydown="if(event.key==='Enter'){event.preventDefault();sendChatMessage();}">
@@ -1362,12 +1412,11 @@
       const sitterHtml = renderSitterRecommend();
       return `
         <div class="space-y-3.5 pt-1">
-          <header class="flex items-center justify-between px-1">
+          <header class="px-1">
             <div>
               <h1 class="font-hand text-xl text-[#3B2B21]">跟小栖说一声</h1>
               <p class="text-xs text-[#9A8578]">像给老朋友留张便签一样自然</p>
             </div>
-            <button onclick="navigateTo('home')" class="text-xs text-[#5A4638] bg-[#FDEBDA] px-2.5 py-1 rounded-full border border-[#9A8578]/30">先返回</button>
           </header>
 
           <!-- 与小栖的对话流 -->
@@ -2028,8 +2077,8 @@
 
     function applyNavIcons(nav) {
       const icons = {
-        home: ['owner', 'owner-home-paw'], progress: ['owner', 'owner-service-envelope'],
-        archive: ['owner', 'owner-archive-fish'], profile: ['owner', 'owner-profile-house'],
+        home: ['owner', 'owner-home-paw'], progress: ['owner', 'owner-order-receipt'],
+        profile: ['owner', 'owner-profile-house'],
         tasks: ['sitter', 'sitter-recommend-task'], line: ['sitter', 'sitter-task-checklist'],
         sitterProfile: ['owner', 'owner-profile-house']
       };
@@ -2132,9 +2181,8 @@
 
         <button onclick="navigateTo('archive')" data-tab="archive" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90">
           <svg class="w-6 h-6 mb-0.5" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 14c-3.5-4.5-9.5-4.5-13 0 3.5 4.5 9.5 4.5 13 0z"/>
-            <path d="M20 14l4-3.5v7L20 14z"/>
-            <circle cx="10.5" cy="13.5" r="1" fill="currentColor"/>
+            <path d="M3.5 22V7a2 2 0 0 1 2-2h6l3 3h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2z"/>
+            <path d="M4 12h19"/>
           </svg>
           <span class="text-[11px] font-medium">档案</span>
         </button>
@@ -2150,19 +2198,24 @@
     }
 
     function updateTabHighlight() {
-      const map = { report: 'progress', agreement: 'publish' };
+      const map = { report: 'progress', orders: 'progress', agreement: 'publish' };
       const activeTab = map[appState.currentPage] || appState.currentPage;
       const serviceDot = document.getElementById('service-dot');
       if (serviceDot) serviceDot.hidden = !window.ownerHasPendingService?.();
+      const publishTab = document.querySelector('#app-nav [aria-label="发需求"]');
+      if (activeTab === 'publish') publishTab?.setAttribute('aria-current', 'page');
+      else publishTab?.removeAttribute('aria-current');
       document.querySelectorAll('.tab-btn').forEach(btn => {
         const tabName = btn.getAttribute('data-tab');
         const active = tabName === activeTab;
         const icon = btn.querySelector('img[data-icon-name]');
         if (icon) icon.src = `/icons/${icon.dataset.iconGroup}/${icon.dataset.iconName}.${active ? 'active' : 'default'}.svg`;
         if (active) {
+          if (appState.role === 'owner') btn.setAttribute('aria-current', 'page');
           btn.classList.remove('text-[#9A8578]');
           btn.classList.add('text-[#E8674A]');
         } else {
+          btn.removeAttribute('aria-current');
           btn.classList.remove('text-[#E8674A]');
           btn.classList.add('text-[#9A8578]');
         }
@@ -2236,6 +2289,7 @@
     /* ================= 路由与导航高亮 ================= */
     function navigateTo(page) {
       appState.currentPage = page;
+      document.getElementById('app-frame')?.setAttribute('data-page', `${appState.role}:${page}`);
 
       // 身份外观：主人发布页显示对话条并收起小栖；宠托师身份整体隐藏小栖
       applyRoleChrome();
@@ -2301,6 +2355,7 @@
     }
     function pwRenderCurrentPageRaw() {
       const container = document.getElementById('main-content');
+      document.getElementById('app-frame')?.setAttribute('data-page', `${appState.role}:${appState.currentPage}`);
       container.scrollTop = 0;
       // 主人发布页为对话输入条预留底部空间
       container.style.paddingBottom = (appState.role === 'owner' && appState.currentPage === 'publish') ? '186px' : '';
@@ -2372,12 +2427,75 @@
   <script src="/pet-world-verification.js" defer></script>
   <script src="/pet-world-history.js" defer></script>
   <script src="/mobile-v2/progress-disclosure.js" defer></script>
-  <script src="/pet-world-owner.js?v=20261213-home-restored" defer></script>
-  <script src="/pet-world-archive.js" defer></script>
-  <script src="/pet-world-sitter.js?v=20261214-origin" defer></script>
+  <script src="/pet-world-owner.js?v=20261228archive" defer></script>
+  <script src="/pet-world-archive.js?v=20261228archive" defer></script>
+  <script src="/pet-world-sitter.js?v=20261224wp" defer></script>
+  <style id="pw-warm-paper-polish">
+    /* Composer: smooth warm-oat fade without a hard blur seam. */
+    #chat-composer.v3-frosted-composer{
+      overflow:visible !important;
+      padding:8px 12px 10px !important;
+      background:linear-gradient(180deg,rgba(255,249,243,.92) 0%,rgba(255,249,243,.98) 46%,#FFF9F3 100%) !important;
+      backdrop-filter:none !important;
+      -webkit-backdrop-filter:none !important;
+    }
+    #chat-composer.v3-frosted-composer::before{
+      content:"";
+      position:absolute;
+      left:0;right:0;
+      top:-48px;
+      height:48px;
+      pointer-events:none;
+      z-index:0;
+      background:linear-gradient(180deg,rgba(255,249,243,0) 0%,rgba(255,249,243,.22) 34%,rgba(255,249,243,.62) 70%,rgba(255,249,243,.92) 100%);
+    }
+    #chat-composer.v3-frosted-composer .composer-shell{
+      backdrop-filter:blur(8px);
+      -webkit-backdrop-filter:blur(8px);
+      background:rgba(255,253,249,.92);
+    }
+    #chat-composer.v3-frosted-composer > *{position:relative;z-index:1}
+    .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+    .pw-progress{display:grid;gap:12px;padding:2px 0 20px}
+    .pw-progress-head strong{font-family:"ZCOOL KuaiLe","Ma Shan Zheng",cursive,sans-serif;font-weight:400;font-size:18px;color:#3b2b21}
+    .pw-order-tabs{display:flex;gap:0;overflow-x:auto;padding:0;margin:0 -2px;border-bottom:1px solid #eadfce;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+    .pw-order-tabs::-webkit-scrollbar{display:none}
+    .pw-order-tabs button{min-height:40px;padding:8px 12px;white-space:nowrap;border:0 !important;border-bottom:2px solid transparent !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;color:#846d5b;font:inherit;font-size:13px}
+    .pw-order-tabs button[aria-selected=true]{color:#c94f35 !important;border-bottom-color:#e8674a !important;font-weight:700}
+    .pw-order-picker{
+      width:100%;min-height:36px;appearance:none;-webkit-appearance:none;
+      border:0 !important;border-bottom:1px dashed #dfc7b1 !important;border-radius:0 !important;
+      background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%239a8578' d='M1 1l5 5 5-5'/%3E%3C/svg%3E") no-repeat right 4px center / 12px !important;
+      padding:6px 22px 6px 2px !important;font:inherit;font-size:13px;color:#5a4638;
+    }
+    button.pw-reload-link,.pw-reenter-details{display:inline-flex;align-items:center;width:auto !important;min-height:40px;margin:0;padding:4px 2px;border:0 !important;border-radius:0 !important;background:transparent !important;box-shadow:none !important;font:inherit;font-size:13px;font-weight:700;cursor:pointer;text-align:left}
+    button.pw-reload-link{color:#795d49}
+    .pw-reenter-details{color:#ac5535}
+    .pw-progress-links{gap:4px 16px}
+    .pw-progress-links button{border:0 !important;background:transparent !important;border-radius:0 !important;padding:8px 2px;min-height:40px;color:#a65a36;font-size:13px;font-weight:650;box-shadow:none !important}
+    .pw-progress-summary{position:relative;border:1px solid #ead8c4;border-radius:18px;background:linear-gradient(155deg,#fffdf9 0%,#fff4ea 100%);padding:15px 14px 13px;box-shadow:0 5px 0 rgba(219,199,178,.22)}
+    .pw-progress-summary::before{content:"";position:absolute;top:-6px;left:20px;width:44px;height:12px;border-radius:2px;background:repeating-linear-gradient(45deg,rgba(232,114,42,.26),rgba(232,114,42,.26) 4px,rgba(255,244,236,.72) 4px,rgba(255,244,236,.72) 8px);transform:rotate(-2.5deg)}
+    .pw-progress-summary-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+    .pw-progress-status-pill{flex-shrink:0;font-size:11px;font-weight:700;padding:3px 9px;border-radius:999px;background:#fff0e4;color:#b9531a;border:1px solid #f0ceb4;white-space:nowrap}
+    .pw-progress-summary[data-status="CONFIRMED"] .pw-progress-status-pill,.pw-progress-summary[data-status="IN_PROGRESS"] .pw-progress-status-pill{background:#ebf3fa;color:#4b7494;border-color:#c8dced}
+    .pw-progress-summary[data-status="COMPLETED"] .pw-progress-status-pill,.pw-progress-summary[data-status="ARCHIVED"] .pw-progress-status-pill{background:#ecf5ea;color:#3f6b37;border-color:#c9dfc5}
+    .pw-progress-pet{font-family:"ZCOOL KuaiLe","Ma Shan Zheng",cursive,sans-serif;font-size:17px;color:#3b2b21}
+    .pw-progress-summary h1{margin:6px 0 4px;font-family:inherit;font-weight:700;font-size:19px;line-height:1.28;color:#3b2b21}
+    .pw-progress-orderno{font-size:12px;color:#9a8578;font-variant-numeric:tabular-nums}
+    .pw-progress-list{margin-top:2px;padding-left:10px}
+    .pw-progress-node{padding:0 0 14px 22px}
+    .pw-progress-card{border-radius:16px;padding:12px 13px;background:rgba(255,253,249,.9)}
+    .pw-timeline-card{width:100%;text-align:left;font:inherit;color:inherit;cursor:pointer}
+    .pw-timeline-more{display:inline-block;margin-top:6px;font-size:12px;color:#a65a36;font-weight:600}
+    .pw-order-field-row{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px;padding:8px 0;border-bottom:1px dashed #eadfce}
+    .pw-order-field-row:last-child{border-bottom:0}
+    .pw-order-field-row dd{margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+    body[data-role="sitter"] .sitter-page-title{margin:0;font-family:inherit;font-size:18px;font-weight:700;color:#2b3a48}
+    body[data-role="sitter"] .sitter-section-title{margin:10px 2px 0;font-family:inherit;font-size:14px;font-weight:700;color:#3e5568}
+  </style>
   <script src="/pet-world-companion-state.js" defer></script>
   <script src="/pet-world-companion.js" defer></script>
   <script src="/pet-world-navigation.js" defer></script>
-<script src="/mobile-v2/onboarding-tour.js?v=20261213k" defer></script>
+<script src="/mobile-v2/onboarding-tour.js?v=20261228archive" defer></script>
 </body>
 </html>

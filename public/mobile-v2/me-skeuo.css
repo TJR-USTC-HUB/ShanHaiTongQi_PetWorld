@@ -1,0 +1,519 @@
+/* 03「我的手账屋」轻拟物作用域样式 — 仅作用于主人端 /mobile/me (.pw-me-skeuo)
+ * 绝不污染全局 body / h1 / button / .font-hand / 宠托师 / 商家 / 管理后台。
+ */
+.pw-me-skeuo {
+  --me-ink: #371c0d;
+  --me-accent: #d85408;
+  --me-type: "ZCOOL KuaiLe", "KaiTi", "STKaiti", "Kaiti SC", cursive, serif;
+  --me-plain: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  --me-shadow:
+    inset 0 1.4px 1px #fff9f0,
+    inset 0 -2px 1px rgba(236, 192, 152, 0.67),
+    0 1px 1px rgba(171, 103, 57, 0.26),
+    0 4px 7px -1px rgba(152, 70, 9, 0.27),
+    0 7px 12px -4px rgba(150, 67, 7, 0.22);
+
+  position: relative;
+  container: meprofile / inline-size;
+  margin: -4px -16px 0;
+  padding: 0 0 18px;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(8px, 1.3dvh, 14px);
+  background: radial-gradient(ellipse at 45% 42%, #fbd4bc 4%, #fad1b9 54%, #f6cbb3 84%, #f4c9b1);
+  color: var(--me-ink);
+  font-family: var(--me-type);
+  text-shadow: 0 1px 0 rgba(255, 245, 228, 0.64);
+  isolation: isolate;
+}
+.pw-me-skeuo *,
+.pw-me-skeuo *::before,
+.pw-me-skeuo *::after {
+  box-sizing: border-box;
+}
+.pw-me-skeuo button,
+.pw-me-skeuo a {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  text-decoration: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.16s ease, filter 0.16s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+.pw-me-skeuo button:active,
+.pw-me-skeuo a:active {
+  transform: scale(0.976);
+  filter: brightness(0.96);
+}
+.pw-me-skeuo button:focus-visible,
+.pw-me-skeuo a:focus-visible {
+  outline: 2.5px solid #994204;
+  outline-offset: -2px;
+}
+.pw-me-skeuo svg {
+  display: block;
+  pointer-events: none;
+  flex: none;
+  overflow: hidden;
+}
+.pw-me-skeuo .me-paw {
+  width: 1.2em;
+  height: 1.1em;
+  display: inline-block;
+  color: #ed690e;
+  vertical-align: middle;
+  filter: drop-shadow(0 1px 0 rgba(255, 244, 217, 0.6));
+}
+.pw-me-skeuo .me-arrow {
+  display: inline-block;
+  width: 0.52em;
+  height: 0.85em;
+  margin-left: 0.35em;
+  vertical-align: middle;
+}
+.pw-me-skeuo .me-painting {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.pw-me-skeuo .me-hero,
+.pw-me-skeuo .me-ticket,
+.pw-me-skeuo .me-order-grid button,
+.pw-me-skeuo .me-night {
+  position: relative;
+  isolation: isolate;
+}
+
+/* ---------- 顶部 Hero ---------- */
+.pw-me-skeuo .me-hero {
+  height: 43.7cqw;
+  container-type: inline-size;
+  width: 100%;
+}
+.pw-me-skeuo .me-hero .me-painting {
+  mask-image: linear-gradient(#000 95%, transparent);
+  -webkit-mask-image: linear-gradient(#000 95%, transparent);
+}
+.pw-me-skeuo .me-hero h1 {
+  position: absolute;
+  bottom: 25.8cqw;
+  left: 21.2%;
+  margin: 0;
+  font-size: 8.95cqw;
+  font-weight: 400;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  white-space: nowrap;
+  color: var(--me-ink);
+}
+.pw-me-skeuo .me-hero h1 .me-paw {
+  width: 0.72em;
+  height: 0.68em;
+  margin-left: 0.14em;
+  transform: rotate(12deg) translateY(-0.04em);
+}
+.pw-me-skeuo .me-flourish {
+  position: absolute;
+  left: 25.3%;
+  bottom: 22.1cqw;
+  width: 25.7%;
+  stroke: #df702b;
+  stroke-linecap: round;
+  fill: none;
+  opacity: 0.83;
+}
+.pw-me-skeuo .me-actor {
+  position: absolute;
+  bottom: 0;
+  left: 3.5%;
+  width: 46%;
+  height: 24cqw;
+  justify-content: flex-start;
+  padding: 0 0 7.7% 24.6%;
+  font-size: 6.2cqw;
+  text-align: left;
+}
+.pw-me-skeuo .me-actor b {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.pw-me-skeuo .me-actor b.is-long {
+  font-size: 0.68em;
+}
+.pw-me-skeuo .me-role,
+.pw-me-skeuo .me-switch {
+  position: absolute;
+  border-radius: 99px;
+  box-shadow: var(--me-shadow);
+  background: linear-gradient(155deg, #fff7ed, #f9d7b9);
+  line-height: 1;
+}
+.pw-me-skeuo .me-role {
+  display: flex;
+  align-items: center;
+  gap: 0.35em;
+  bottom: 5cqw;
+  left: 27.5%;
+  height: 6.25cqw;
+  padding: 0 2.3cqw;
+  background: linear-gradient(110deg, #ffe7c8, #ffd39d);
+  font-size: 3.8cqw;
+  letter-spacing: 0.03em;
+  pointer-events: none;
+}
+.pw-me-skeuo .me-role .me-paw {
+  width: 0.95em;
+  height: 0.9em;
+}
+.pw-me-skeuo .me-switch {
+  right: 4.15%;
+  bottom: 2.5cqw;
+  font-size: clamp(12.5px, 3.8cqw, 16px);
+  padding: 0 2.8cqw;
+  height: max(32px, 7.9cqw);
+  white-space: nowrap;
+}
+.pw-me-skeuo .me-bell {
+  position: absolute;
+  bottom: 25.6cqw;
+  right: 3%;
+  width: 11.5%;
+  height: 11.5cqw;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 50%;
+}
+
+/* ---------- 票根 3 格 ---------- */
+.pw-me-skeuo .me-ticket {
+  display: grid;
+  grid-template-columns: 31.9% 32.4% 35.7%;
+  height: 19cqw;
+  padding: 0 3.6% 1.9cqw;
+  width: 100%;
+}
+.pw-me-skeuo .me-ticket .me-painting {
+  mask-image: linear-gradient(transparent 0%, #000 3%, #000 93%, transparent);
+  -webkit-mask-image: linear-gradient(transparent 0%, #000 3%, #000 93%, transparent);
+}
+.pw-me-skeuo .me-ticket button {
+  flex-direction: column;
+  gap: 0.45cqw;
+  line-height: 1;
+  min-width: 0;
+  font-size: clamp(12px, 3.6cqw, 16px);
+}
+.pw-me-skeuo .me-ticket strong {
+  font: 700 clamp(20px, 6.8cqw, 30px) / 0.98 "Times New Roman", Georgia, serif;
+  color: #452306;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.pw-me-skeuo .me-ticket button:last-child strong {
+  font-size: clamp(15px, 5.4cqw, 25px);
+  color: #d95908;
+  white-space: nowrap;
+  line-height: 1.14;
+}
+.pw-me-skeuo .me-ticket button:last-child strong.is-long {
+  font-size: clamp(13px, 4.4cqw, 20px);
+}
+
+/* ---------- 我的照护订单 ---------- */
+.pw-me-skeuo .me-orders {
+  container-type: inline-size;
+  width: 100%;
+}
+.pw-me-skeuo .me-orders header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 5%;
+  height: clamp(38px, 8.8cqw, 46px);
+}
+.pw-me-skeuo .me-orders h2,
+.pw-me-skeuo .me-partners h2 {
+  display: flex;
+  gap: 0.35em;
+  align-items: center;
+  margin: 0;
+  font-weight: 400;
+  font-size: clamp(15px, 4.4cqw, 19px);
+}
+.pw-me-skeuo .me-orders header button {
+  position: relative;
+  font-size: clamp(13px, 3.6cqw, 15px);
+  height: 100%;
+  min-height: 40px;
+}
+.pw-me-skeuo .me-order-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 0 3.8%;
+}
+.pw-me-skeuo .me-order-grid button {
+  padding-bottom: 3.9cqw;
+  align-items: end;
+  font-size: clamp(12px, 3.6cqw, 15px);
+  line-height: 1.1;
+  min-height: 22cqw;
+}
+.pw-me-skeuo .me-sticker {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  width: 100%;
+  z-index: -1;
+  mask-image: linear-gradient(transparent, #000 6%, #000 89%, transparent 100%),
+    linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent);
+  mask-composite: intersect;
+  -webkit-mask-image: linear-gradient(transparent, #000 6%, #000 89%, transparent 100%);
+}
+.pw-me-skeuo .me-badge {
+  font: 700 clamp(11px, 3.2cqw, 14px) / 1 Georgia, serif;
+  position: absolute;
+  top: -1%;
+  right: 13%;
+  background: linear-gradient(130deg, #ff8129, #d83c00);
+  border: 2px solid #fffaf0;
+  color: #fff;
+  text-shadow: 0 1px #ae4204;
+  border-radius: 100px;
+  min-width: 1.55em;
+  height: 1.55em;
+  padding: 0 0.2em;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 4px rgba(129, 50, 0, 0.3);
+}
+
+/* ---------- 轻拟物卡片 & 伙伴 ---------- */
+.pw-me-skeuo .me-clay {
+  background: linear-gradient(135deg, #ffedde, #fde4d1 78%, #fbddc4);
+  border-radius: clamp(15px, 4.1cqw, 22px);
+  box-shadow: var(--me-shadow);
+}
+.pw-me-skeuo .me-partners,
+.pw-me-skeuo .me-links {
+  position: relative;
+  z-index: 1;
+  margin-inline: 3.1cqw;
+}
+.pw-me-skeuo .me-partners {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: 37% 31.5% 31.5%;
+  padding: 0 1.35%;
+  align-items: center;
+}
+.pw-me-skeuo .me-partners h2 {
+  justify-content: center;
+  border-right: 1px solid #d7a77e;
+  white-space: nowrap;
+  font-size: clamp(13.5px, 4.1cqw, 17px);
+  line-height: 1.25;
+}
+.pw-me-skeuo .me-partners button {
+  gap: 0.25em;
+  min-height: clamp(47px, 14.4cqw, 64px);
+  font-size: clamp(13px, 3.9cqw, 16px);
+  white-space: nowrap;
+}
+.pw-me-skeuo .me-sprite {
+  display: block;
+}
+.pw-me-skeuo .me-partners .me-sprite {
+  width: clamp(31px, 11.4cqw, 48px);
+  border-radius: 50%;
+  box-shadow: 0 2px 3px rgba(150, 62, 12, 0.24);
+}
+.pw-me-skeuo .me-radio {
+  width: 0.84em;
+  height: 0.84em;
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 0.09em #b9855d;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.pw-me-skeuo [aria-pressed="true"] .me-radio {
+  box-shadow: 0 0 0 1px #fff, inset 0 0 0 0.09em #ed6204;
+}
+.pw-me-skeuo [aria-pressed="true"] .me-radio::before {
+  content: "";
+  border-radius: 50%;
+  background: #ed6204;
+  width: 55%;
+  height: 55%;
+}
+
+/* ---------- 双入口 ---------- */
+.pw-me-skeuo .me-links.v3-me-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.2%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.pw-me-skeuo .me-links button,
+.pw-me-skeuo .me-links a {
+  min-height: clamp(48px, 14cqw, 64px);
+  font-size: clamp(12.5px, 3.85cqw, 16px);
+  white-space: nowrap;
+  letter-spacing: -0.01em;
+}
+.pw-me-skeuo .me-links .me-sprite {
+  width: clamp(36px, 13.2cqw, 54px);
+  margin-right: 0.14em;
+}
+.pw-me-skeuo .me-links .me-arrow {
+  margin-left: 0.16em;
+}
+.pw-me-skeuo .me-house {
+  clip-path: polygon(50% 4%, 84% 33%, 84% 54%, 95% 70%, 96% 85%, 86% 89%, 19% 89%, 4% 80%, 4% 66%, 17% 56%, 17% 37%);
+}
+.pw-me-skeuo .me-bag {
+  clip-path: polygon(15% 35%, 25% 26%, 19% 5%, 60% 0, 68% 12%, 90% 15%, 95% 33%, 98% 65%, 80% 70%, 65% 89%, 27% 92%, 4% 84%, 3% 60%);
+}
+
+/* ---------- 星海时光馆 ---------- */
+.pw-me-skeuo .me-night {
+  container-type: inline-size;
+  aspect-ratio: 941 / 264;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 0.6cqw;
+  color: #ffefbb;
+  margin-top: 2px;
+}
+.pw-me-skeuo .me-night .me-painting {
+  mask-image: linear-gradient(transparent, #000 6%, #000 96%, transparent);
+  -webkit-mask-image: linear-gradient(transparent, #000 6%, #000 96%, transparent);
+}
+.pw-me-skeuo .me-night span {
+  display: block;
+  font-size: 6.9cqw;
+  text-shadow: 0 1px 3px #160b29;
+  margin-left: 9.6cqw;
+}
+.pw-me-skeuo .me-night span:nth-of-type(2) {
+  color: #fff7e5;
+  font-size: 3.85cqw;
+  letter-spacing: 0.04em;
+  margin-left: 11.2cqw;
+}
+.pw-me-skeuo .me-night > svg:last-child {
+  position: absolute;
+  top: 70%;
+  left: 10.5%;
+  width: 25%;
+}
+
+/* ---------- 底部双说明链接 ---------- */
+.pw-me-skeuo .me-minor {
+  display: flex;
+  align-items: center;
+  position: relative;
+  margin-top: 2px;
+}
+.pw-me-skeuo .me-minor::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  height: 46%;
+  border-right: 1px solid rgba(192, 144, 94, 0.6);
+}
+.pw-me-skeuo .me-minor button {
+  gap: 0.4em;
+  width: 50%;
+  min-height: 44px;
+  font-size: clamp(12.5px, 3.6cqw, 15px);
+}
+.pw-me-skeuo .me-info {
+  width: 1.36em;
+  clip-path: circle(46%);
+}
+.pw-me-skeuo .me-book {
+  width: 1.84em;
+  clip-path: polygon(8% 9%, 30% 4%, 50% 13%, 73% 3%, 93% 9%, 94% 93%, 70% 85%, 50% 96%, 28% 87%, 8% 93%);
+}
+
+/* ---------- 演示余额说明展开卡 & 错误提示 ---------- */
+.pw-me-skeuo .me-tip-wrap {
+  margin: 0 3.1cqw;
+  font-family: var(--me-plain);
+  text-shadow: none;
+}
+.pw-me-skeuo .me-tip-card {
+  background: rgba(255, 250, 242, 0.96);
+  border: 1px solid #e7cbb0;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 4px 12px rgba(132, 66, 20, 0.12);
+}
+
+/* ---------- 窄屏兜底 ---------- */
+@container meprofile (max-width: 320px) {
+  .pw-me-skeuo .me-links.v3-me-group {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .pw-me-skeuo .me-partners {
+    grid-template-columns: 1fr 1fr;
+  }
+  .pw-me-skeuo .me-partners h2 {
+    grid-column: 1 / -1;
+    border-right: 0;
+    padding-top: 8px;
+  }
+}
+
+/* ---------- 轻拟物账户小弹层 ---------- */
+.pw-me-account-sheet .pw-me-acc-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #fff6ea;
+  border: 1px solid #ead4bd;
+  color: #3b2b21;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.pw-me-account-sheet .pw-me-acc-btn.is-danger {
+  color: #c45136;
+  background: #fff1eb;
+  border-color: #f0cbc0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pw-me-skeuo *,
+  .pw-me-skeuo *::before,
+  .pw-me-skeuo *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

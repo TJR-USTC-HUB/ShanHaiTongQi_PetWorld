@@ -1,0 +1,736 @@
+/* 主人端使用当前窗口尺寸。角色切换时旧壳仍按原样渲染宠托师端。 */
+body[data-role="owner"] {
+  --journal-ink: #44250f;
+  --journal-muted: #775238;
+  --journal-accent: #ab450e;
+  --journal-line: #e4b891;
+  --journal-paper: linear-gradient(155deg, #fff8ed, #fbe2cb);
+  --journal-canvas: radial-gradient(ellipse at 45% 22%, #ffe0c9, #f7ceb5 80%);
+  --journal-raised: inset 0 1px 0 #fffdf6, inset 0 -2px 0 #b96f3724, 0 3px 0 #9c60231c, 0 7px 12px -7px #77401863;
+  --journal-action: linear-gradient(155deg, #ec8c3e, #ca530f);
+  --journal-hand: "ZCOOL KuaiLe", "KaiTi", "Ma Shan Zheng", cursive;
+  --journal-nav: clamp(66px, 16vw, 76px);
+  background: #f7ceb5;
+  background: var(--journal-canvas);
+  color: var(--journal-ink);
+  justify-content: flex-start;
+}
+
+body[data-role="owner"] .desktop-hint,
+#app-frame[data-page^="owner:"] .status-simulated {
+  display: none !important;
+}
+
+body[data-role="owner"] #app-frame[data-page^="owner:"] {
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  border: 0;
+  box-shadow: none;
+  background: var(--journal-canvas);
+  padding-inline: env(safe-area-inset-left, 0px) env(safe-area-inset-right, 0px);
+  container: owner-shell / inline-size;
+}
+
+#app-frame[data-page^="owner:"]::after,
+#app-frame[data-page^="owner:"]::before {
+  display: none;
+}
+
+#app-frame[data-page^="owner:"] > .status-shell {
+  min-height: calc(44px + env(safe-area-inset-top, 0px));
+  height: auto;
+  padding: env(safe-area-inset-top, 0px) max(16px, calc((100% - 1160px) / 2)) 0;
+  background: #fff0e2b0;
+  border-bottom: 1px solid #b2734624;
+}
+
+#app-frame[data-page^="owner:"] :is(.role-pill, .history-icon-button, .home-b-bell) {
+  color: var(--journal-ink);
+  background: var(--journal-paper);
+  border: 1px solid #fff9ed;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .menu-icon {
+  width: 44px;
+  min-height: 44px;
+}
+
+#app-frame[data-page^="owner:"] #main-content {
+  --owner-gutter: max(16px, calc((100% - 1160px) / 2));
+  min-width: 0;
+  padding-inline: var(--owner-gutter);
+  scroll-padding-bottom: 18px;
+  overflow-wrap: anywhere;
+  background-image: none;
+}
+
+#app-frame[data-page^="owner:"] #app-nav {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: calc(var(--journal-nav) + env(safe-area-inset-bottom, 0px));
+  padding: 2px max(4px, calc((100% - 1160px) / 2)) calc(2px + env(safe-area-inset-bottom, 0px));
+  border: 1px solid #fff4e7;
+  border-bottom: 0;
+  border-radius: 25px 25px 0 0;
+  background: linear-gradient(145deg, #fff0e2, #f9ddc5);
+  box-shadow: 0 -3px 14px #86441224;
+}
+
+#app-frame[data-page^="owner:"] #app-nav > .tab-btn {
+  width: auto;
+  min-height: 44px;
+  color: #775238;
+}
+
+#app-frame[data-page^="owner:"] #app-nav :is(.tab-btn > span, [aria-label="发需求"] + span) {
+  font: 400 13px/1.35 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] #app-nav .tab-btn:is(.text-\[\#E8674A\], [aria-current="page"]) {
+  color: var(--journal-accent);
+}
+
+#app-frame[data-page^="owner:"] #app-nav > div:has([aria-label="发需求"]) {
+  top: -3px;
+  align-self: center;
+}
+
+#app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] {
+  width: clamp(44px, 12vw, 53px);
+  height: clamp(44px, 12vw, 53px);
+  border: 3px solid #fff7e8;
+  color: #fffdf6;
+  background: var(--journal-action);
+  box-shadow: inset 0 0 0 1px #fff4db7f, 0 3px 0 #ad450e, 0 6px 10px #743a254a;
+}
+
+#app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] + span {
+  display: block;
+  margin-top: 1px;
+  line-height: 1.1;
+}
+
+#app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"][aria-current="page"] {
+  box-shadow: inset 0 0 0 1px #fff4db7f, 0 0 0 2px #d87639, 0 4px 9px #743a254a;
+}
+
+#app-frame[data-page^="owner:"] #chat-composer {
+  inset-inline: max(0px, calc((100% - 750px) / 2));
+  bottom: calc(var(--journal-nav) + env(safe-area-inset-bottom, 0px));
+}
+
+#app-frame[data-page^="owner:"] #pet-companion-dock:not([data-float-dragged]) {
+  bottom: calc(var(--journal-nav) + 10px + env(safe-area-inset-bottom, 0px));
+}
+
+#app-frame[data-page^="owner:"] :where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid #9a4d1a;
+  outline-offset: -2px;
+}
+
+#app-frame[data-page^="owner:"] :is(.scrap-card, .scrap-card-apricot, .v4-empty-box, .v3-id-card, .pw-order-card, .pw-progress-card, .pw-progress-summary, .v3-modal-card) {
+  border-color: var(--journal-line);
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] :is(.coral-sticker-btn, .pw-btn-primary, .v4-btn-primary, .v2-btn-solid, .pw-oc-btn-primary, .pwoas-btn[data-primary]) {
+  background: var(--journal-action);
+  color: #fffdf6;
+  border: 1px solid #f4b67d;
+  box-shadow: inset 0 1px 0 #ffe9cdab, inset 0 -2px 0 #a445153d, 0 3px 6px #9c4b202f;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-form-control, .v5-archive-search, .pw-order-search, .v5-history-search-bar) {
+  border-color: var(--journal-line);
+  background-color: #fffbf4;
+  box-shadow: inset 0 1px 3px #9555241b;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-form-control, .v5-archive-search, .pw-order-search) {
+  min-height: 44px;
+}
+
+#app-frame[data-page^="owner:"] .v3-modal-card {
+  max-width: 560px;
+  max-height: 92%;
+  overscroll-behavior: contain;
+}
+
+#app-frame[data-page^="owner:"] :is(.v2-modal-title, .pw-orders-title, .pw-progress-title) {
+  font-family: var(--journal-hand);
+  color: var(--journal-ink);
+}
+
+/* 02 首页：同一组功能入口组成问候、宠物票卡、今日小瞬间和照护服务。 */
+#app-frame[data-page="owner:home"] #main-content:has(.home-b-top) {
+  container-type: normal;
+}
+
+#app-frame[data-page="owner:home"] .home-lift[data-home-lift] {
+  container-type: inline-size;
+  --page: 136cqw;
+  --hand: var(--journal-hand);
+  background: none;
+  padding: 8px 0 20px;
+}
+
+#app-frame[data-page="owner:home"] .home-b-top {
+  height: auto;
+  min-height: 86px;
+  padding: 3px 0 14px;
+}
+
+#app-frame[data-page="owner:home"] .home-b-brand-mark {
+  width: clamp(38px, 12cqw, 60px);
+  height: clamp(38px, 12cqw, 60px);
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:home"] .home-b-brand-copy strong {
+  font-size: clamp(26px, 7.6cqw, 42px);
+}
+
+#app-frame[data-page="owner:home"] .home-b-bell {
+  right: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+
+#app-frame[data-page="owner:home"] .home-b-date {
+  inset: 50px 0 auto auto;
+  padding: 2px 7px;
+  background: var(--journal-paper);
+}
+
+#app-frame[data-page="owner:home"] .home-b-hero {
+  display: grid;
+  height: auto;
+  min-height: 0;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+#app-frame[data-page="owner:home"] :is(.home-b-back-polaroids, .home-b-paper) {
+  display: none;
+}
+
+#app-frame[data-page="owner:home"] .home-b-sheet {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  height: auto;
+  min-height: clamp(155px, 42cqw, 222px);
+  border: 1px solid #fff6e9;
+  border-radius: 20px;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+.home-b-hero-art {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 47%;
+  height: 100%;
+  z-index: -1;
+  pointer-events: none;
+  mask-image: linear-gradient(90deg, transparent, #000 22%), linear-gradient(0deg, #000 76%, transparent);
+  mask-composite: intersect;
+}
+
+#app-frame[data-page="owner:home"] .home-b-sheet-body {
+  padding: clamp(16px, 5cqw, 30px) 15px;
+  width: 69%;
+}
+
+#app-frame[data-page="owner:home"] .home-b-sheet-title {
+  font-size: clamp(19px, 5.7cqw, 32px);
+}
+
+#app-frame[data-page="owner:home"] :is(.home-b-sheet-kicker, .home-b-sheet-note) {
+  font-size: clamp(12px, 3.4cqw, 16px);
+}
+
+#app-frame[data-page="owner:home"] .home-b-idcard {
+  position: relative;
+  inset: auto;
+  width: 100%;
+  min-height: 74px;
+  height: auto;
+  transform: none;
+  padding: 8px 14px 8px 17px;
+  border-radius: 14px;
+  border: 1px solid #fff9ed;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:home"] .home-b-idcard-avatar {
+  width: clamp(44px, 13cqw, 58px);
+  height: clamp(44px, 13cqw, 58px);
+}
+
+.home-b-avatar-fallback:not([hidden]) {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #fff9ed;
+  border-radius: 50%;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:home"] .home-b-idcard strong {
+  font-size: clamp(17px, 4.4cqw, 23px);
+}
+
+#app-frame[data-page="owner:home"] .home-b-idcard strong span {
+  right: 13px;
+  font-size: 24px;
+}
+
+#app-frame[data-page="owner:home"] .home-b-idcard small,
+#app-frame[data-page="owner:home"] .home-b-idcard-badge {
+  font-size: clamp(11px, 3cqw, 14px);
+}
+
+#app-frame[data-page="owner:home"] .home-b-moments {
+  height: auto;
+}
+
+#app-frame[data-page="owner:home"] .home-b-moments-body {
+  padding-top: 2px;
+}
+
+#app-frame[data-page="owner:home"] .home-b-moments-head {
+  width: 100%;
+  padding-inline: 2px;
+}
+
+#app-frame[data-page="owner:home"] .home-b-moments-head strong {
+  font-size: clamp(18px, 5cqw, 24px);
+}
+
+#app-frame[data-page="owner:home"] .home-b-moments-rail {
+  gap: 9px;
+  padding: 8px 2px 10px;
+}
+
+#app-frame[data-page="owner:home"] .home-b-polaroid {
+  flex: 0 0 calc((100% - 23px) / 3);
+  margin: 0;
+  transform: none;
+  border-radius: 10px;
+  border: 1px solid #fff9ef;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+  padding: 5px;
+  font-size: clamp(13px, 3.5cqw, 18px);
+}
+
+#app-frame[data-page="owner:home"] .home-b-polaroid-art img {
+  height: auto;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  filter: none;
+}
+
+#app-frame[data-page="owner:home"] .home-b-polaroid small {
+  white-space: normal;
+  font-size: clamp(10px, 2.8cqw, 13px);
+}
+
+#app-frame[data-page="owner:home"] .home-b-sheet-links {
+  padding: 4px 0 10px;
+}
+
+#app-frame[data-page="owner:home"] .home-b-sheet-links a {
+  flex: 1;
+  min-height: 44px;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  color: var(--journal-ink);
+  border: 1px solid #fff8ef;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:home"] :is(.home-lift-layer, .home-lift-rail, .home-lift-footer) {
+  margin-inline: 0;
+}
+
+/* 05、06、23 档案、档案详情和建档。 */
+#app-frame[data-page="owner:archive"] [data-testid="archive-multi-view"] {
+  max-width: 920px;
+  margin-inline: auto;
+}
+
+#app-frame[data-page="owner:archive"] :is(.v2-pet-card, .v3-id-card) {
+  border: 1px solid #fff6e9;
+  border-radius: 20px;
+  padding: clamp(12px, 3vw, 20px);
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:archive"] .v2-fish-title-row {
+  gap: 8px;
+  padding: 10px 13px;
+  border: 1px solid #fff6e9;
+  border-radius: 17px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:archive"] .v2-fish-title-row > span {
+  text-align: end;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:archive"] .v2-fish-title {
+  min-width: max-content;
+}
+
+#app-frame[data-page="owner:archive"] .v2-pet-tape {
+  background: repeating-linear-gradient(45deg, #e6a55ab5 0 5px, #ffedc8bf 5px 10px);
+}
+
+#app-frame[data-page="owner:archive"] .v2-pet-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 8px;
+}
+
+#app-frame[data-page="owner:archive"] .v2-pet-top {
+  grid-area: 1 / 1;
+  padding-right: 0;
+}
+
+#app-frame[data-page="owner:archive"] .v2-pet-card > :is(.v2-pet-divider, .v2-info-grid, .v2-pet-footer) {
+  grid-column: 1 / -1;
+}
+
+#app-frame[data-page="owner:archive"] .v2-pet-avatar {
+  width: clamp(60px, 17vw, 72px);
+  height: clamp(60px, 17vw, 72px);
+  border: 3px solid #fff9ee;
+}
+
+#app-frame[data-page="owner:archive"] .v2-history-corner {
+  grid-area: 1 / 2;
+  position: relative;
+  inset: auto;
+  display: flex;
+  min-height: 31px;
+  margin: 0;
+  color: var(--journal-accent);
+  background: #fff4e6;
+  border: 1px solid #f1d4b8;
+}
+
+#app-frame[data-page="owner:archive"] .v2-info-tile {
+  min-width: 0;
+  background: #fff8ecad;
+  border-color: #edd1b8;
+}
+
+#app-frame[data-page="owner:archive"] .v2-info-k {
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page="owner:archive"] :is(.v2-pocket-corner-wrap, .v2-btn-chip, .archive-seg-tabs) {
+  border: 1px solid #e9c5a7;
+  border-radius: 13px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:archive"] .v2-pocket-corner-wrap {
+  min-height: 36px;
+  padding: 3px 10px;
+}
+
+#app-frame[data-page="owner:archive"] .v2-pocket-corner-wrap .v2-pocket-corner-tip {
+  color: var(--journal-accent);
+}
+
+#app-frame[data-page="owner:archive"] .v5-archive-subbar {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+#app-frame[data-page="owner:archive"] :is(.v5-status-pill, .v2-btn-outline, .v2-pet-avatar) {
+  border-color: var(--journal-line);
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:archive"] .v5-status-pill.active {
+  color: var(--journal-accent);
+  background: #fff5e6;
+}
+
+#app-frame[data-page="owner:archive"] .v3-modal-card :is(input:not([type="checkbox"]):not([type="file"]), textarea, select) {
+  min-height: 41px;
+  font-size: 16px;
+  border-color: var(--journal-line);
+  background-color: #fffbf4;
+}
+
+#app-frame[data-page^="owner:"] .v3-modal-card :is(.v2-modal-close, .pw-node-close:not(.pw-node-proof .pw-node-close), .v2-btn-outline, .v3-detail-row, .v5-custom-box, .v5-memorial-choice, .pw-me-acc-btn:not(.is-danger)) {
+  border-color: #e9c8aa;
+  background: #fff6e8;
+}
+
+#app-frame[data-page^="owner:"] .v3-modal-card :is(.v2-modal-close, .pw-node-close:not(.pw-node-proof .pw-node-close), .v2-btn-outline) {
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .v3-modal-card :is(.v2-modal-head, .pw-node-head) {
+  padding-bottom: 10px;
+  border-bottom: 1px dashed #dcb594;
+}
+
+#app-frame[data-page^="owner:"] .v3-modal-card .v5-memorial-choice:has(input:checked) {
+  border-color: var(--journal-accent);
+  background: #ffe8cb;
+}
+
+#app-frame[data-page^="owner:"] .v3-modal-card :is(.pw-node-title, .v2-modal-title) {
+  font: 400 clamp(18px, 5.3vw, 24px)/1.25 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] #photo-modal .polaroid-frame {
+  border-radius: 16px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised), 0 12px 32px #36201066;
+}
+
+body[data-role="owner"] :is([data-owner-avatar-preview] > section, .pwoas-dialog) {
+  color: var(--journal-ink);
+  border-color: var(--journal-line);
+  background: var(--journal-paper);
+}
+
+body[data-role="owner"] [data-owner-avatar-preview] > section {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+
+body[data-role="owner"] [data-owner-avatar-preview] [data-avatar-confirm] {
+  color: #fffdf6;
+  background: var(--journal-action);
+}
+
+body[data-role="owner"]:has(#v3-modal-root [role="dialog"], [data-owner-avatar-preview], .pwoas-dialog[open]) #sh-tour-reopen {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 13–22、27–28 对话、确认、履约、订单与售后。 */
+#app-frame:is([data-page="owner:publish"], [data-page="owner:agreement"], [data-page="owner:report"], [data-page="owner:progress"]) #main-content {
+  --owner-gutter: max(16px, calc((100% - 740px) / 2));
+}
+
+#app-frame[data-page="owner:publish"] .v2-publish-wrap > header {
+  margin-top: 8px;
+}
+
+#app-frame[data-page="owner:publish"] .v2-publish-wrap > header,
+#app-frame[data-page="owner:agreement"] .owner-agreement-head,
+#app-frame[data-page="owner:orders"] .pw-orders-head {
+  position: relative;
+  isolation: isolate;
+  padding: 12px 15px;
+  border: 1px solid #fff6e5;
+  border-radius: 17px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .owner-page-ornament {
+  flex: 0 0 auto;
+  width: clamp(56px, 21vw, 100px);
+  height: 50px;
+  mask-image: linear-gradient(90deg, transparent, #000 18%, #000 86%, transparent);
+}
+
+#app-frame[data-page="owner:agreement"] #owner-sitters .sitter-card.is-selected {
+  border-color: var(--journal-accent);
+  background: linear-gradient(150deg, #fff9ee, #ffd7b0);
+}
+
+#app-frame[data-page="owner:agreement"] .owner-match-avatar {
+  flex: 0 0 42px;
+  width: 42px;
+  height: 42px;
+  color: #753d18;
+  border-radius: 14px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:agreement"] #owner-confirm input[type="checkbox"] {
+  accent-color: var(--journal-accent);
+}
+
+#app-frame[data-page="owner:report"] :is(.scrap-card-kraft, .receipt-box, .polaroid-frame) {
+  background: var(--journal-paper);
+  border-color: var(--journal-line);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:report"] .polaroid-frame img {
+  height: auto;
+  aspect-ratio: 1.2;
+}
+
+#app-frame[data-page="owner:publish"] .v3-user-bubble {
+  background: linear-gradient(150deg, #ffedce, #ffcfaa);
+  border-color: #e9b285;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:publish"] #chat-composer {
+  background: linear-gradient(180deg, #ffe8d600 0%, #ffe8d6 34%);
+}
+
+#app-frame[data-page^="owner:"] #history-drawer {
+  background: var(--journal-canvas);
+  max-width: min(400px, 94vw);
+}
+
+#app-frame[data-page^="owner:"] .history-drawer-head {
+  background: #fff5e7d9;
+}
+
+#app-frame[data-page^="owner:"] #history-list [data-history-item] {
+  border-color: var(--journal-line);
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-order-card, .pw-progress-summary) {
+  border-radius: 19px;
+}
+
+#app-frame[data-page^="owner:"] .pw-order-card .pw-oc-top {
+  padding-bottom: 5px;
+  border-bottom: 1px dashed #d6af8f;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-oc-money, .pw-progress-eyebrow) {
+  color: var(--journal-accent);
+}
+
+#app-frame[data-page^="owner:"] .pw-order-tabs button[aria-selected="true"] {
+  color: var(--journal-accent);
+  border-bottom-color: #c56625;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-order-filters, .pw-order-tabs) {
+  scrollbar-width: none;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-order-filters, .pw-order-tabs)::-webkit-scrollbar {
+  display: none;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-oc-btn-ghost, .pw-order-load-more, .pw-progress-ref-chip) {
+  background: #fff4e5;
+  border-color: var(--journal-line);
+}
+
+body[data-role="owner"] .pwoas-shell {
+  color: var(--journal-ink);
+  background: var(--journal-paper);
+  border-color: var(--journal-line);
+}
+
+body[data-role="owner"] .pwoas-btn[data-primary] {
+  color: #fffdf6;
+  background: var(--journal-action);
+}
+
+body[data-role="owner"] .pwoas-dialog :is(.pwoas-head, .pwoas-foot, .pwoas-order) {
+  border-color: #e9c8aa;
+  background: #fff2e2;
+}
+
+body[data-role="owner"] .pwoas-dialog .pwoas-head h2 {
+  font-family: var(--journal-hand);
+}
+
+body[data-role="owner"] .pwoas-dialog .pwoas-field :is(select, input:not([type="file"]), textarea) {
+  border-color: #dfbb9d;
+  box-shadow: inset 0 1px 3px #95552416;
+}
+
+/* 03 个人页在更宽窗口中把账户卡与操作并排。 */
+@container owner-shell (min-width: 650px) {
+  #app-frame[data-page="owner:profile"] .pw-me-skeuo {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas: "hero orders" "ticket links" "partners night" "minor night";
+    align-items: center;
+    align-content: start;
+    margin: 0;
+    padding: 8px 0 18px;
+  }
+
+  #app-frame[data-page="owner:profile"] .me-hero { grid-area: hero; height: auto; aspect-ratio: 941 / 440; }
+  #app-frame[data-page="owner:profile"] .me-ticket { grid-area: ticket; height: auto; aspect-ratio: 941 / 179; container-type: inline-size; }
+  #app-frame[data-page="owner:profile"] .me-orders { grid-area: orders; }
+  #app-frame[data-page="owner:profile"] .me-links { grid-area: links; margin: 0 3%; }
+  #app-frame[data-page="owner:profile"] .me-partners { grid-area: partners; margin: 0 3%; }
+  #app-frame[data-page="owner:profile"] .me-night { grid-area: night; }
+  #app-frame[data-page="owner:profile"] .me-minor { grid-area: minor; }
+  #app-frame[data-page="owner:profile"] .me-tip-wrap { grid-column: 1 / -1; }
+
+  #app-frame[data-page="owner:home"] .home-lift[data-home-lift] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 24px;
+    align-content: start;
+  }
+
+  #app-frame[data-page="owner:home"] :is(.home-b-hero, .home-b-moments) {
+    container-type: inline-size;
+  }
+
+  #app-frame[data-page="owner:home"] :is(.home-b-top, .home-b-sheet-links, .home-lift-footer) {
+    grid-column: 1 / -1;
+  }
+
+  #app-frame[data-page="owner:archive"] #archive-cards-stream,
+  #app-frame[data-page="owner:orders"] .pw-order-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  #app-frame[data-page="owner:archive"] #archive-cards-stream > * { margin: 0; }
+  #app-frame[data-page="owner:orders"] :is(.pw-order-load-more, .v4-empty-box) { grid-column: 1 / -1; }
+}
+
+@media (orientation: landscape) and (max-height: 500px) {
+  body[data-role="owner"] { --journal-nav: 52px; }
+  #app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] { width: 44px; height: 44px; }
+  #app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] + span { display: none; }
+}
+
+@media (max-width: 350px) {
+  #app-frame[data-page^="owner:"] #main-content { --owner-gutter: 12px; }
+  #app-frame[data-page="owner:profile"] .pw-me-skeuo { margin-inline: -12px; }
+  #app-frame[data-page="owner:home"] .home-b-date { font-size: 10px; }
+}

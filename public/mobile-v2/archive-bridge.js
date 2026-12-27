@@ -108,10 +108,6 @@
       .catch(() => cache.set(current.id, {}));
   }
 
-  function segTabs(current) {
-    return `<div class="archive-seg-tabs" role="tablist" aria-label="档案视图切换"><a href="${href()}" role="tab" aria-selected="false" class="archive-seg-tab"><svg class="v2-ico v2-ico-sm" viewBox="0 0 24 24"><path d="M4.5 9.5h15v4a7.5 7.5 0 01-15 0v-4z"/><path d="M8 9.5L9.2 6l2 2.2h1.6L14.8 6 16 9.5"/></svg><span>口袋陪伴</span></a><button type="button" role="tab" aria-selected="true" class="archive-seg-tab active"><svg class="v2-ico v2-ico-sm" viewBox="0 0 24 24"><path d="M6 4h11a2 2 0 012 2v14H6a2 2 0 01-2-2V6a2 2 0 012-2z"/><path d="M8 9h7M8 13h5"/></svg><span>档案与记录</span></button></div>`;
-  }
-
   function renderMemorialPicker() {
     if (!memorialOpen) return;
     const choices = owner.pets.map((item) => {
@@ -204,13 +200,12 @@
     load(current);
     const info = cache.get(current.id);
     window.__petPocketCache = info || null;
-    const html = `${segTabs(current)}${rawHtml}`;
     const cards = (info?.orders || []).map((order) => {
       const card = info.postcards.find((p) => p.orderId === order.id);
       const url = card ? href(`/postcards/${encodeURIComponent(card.id)}`) : href('', `&orderId=${encodeURIComponent(order.id)}`);
       return `<a href="${url}"><span>${new Date(order.updatedAt).toLocaleDateString('zh-CN')} · 已完成照护</span><span>${card ? '看明信片 ›' : '制作明信片 ›'}</span></a>`;
     }).join('');
-    return `${html}${cards ? `<section class="pocket-history-links"><h3>照护明信片</h3>${cards}</section>` : ''}`;
+    return `${rawHtml}${cards ? `<section class="pocket-history-links"><h3>照护明信片</h3>${cards}</section>` : ''}`;
   };
 
   const origNavigate = navigateTo;

@@ -26,7 +26,7 @@ test("旧手机页面统一进入手账手机端，登录与刷新保留对应�
   for (const [legacy, section, title] of [
     ["/assistant", "publish", "跟小栖说一声"],
     ["/me", "me", "我的手账屋"],
-    ["/pets", "archive", "小鱼干存折"],
+    ["/pets", "archive", "毛孩子档案"],
     ["/calendar", "service", "我的订单"],
   ]) {
     await page.goto(legacy);

@@ -60,7 +60,7 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
   }
 
   return (
-    <main className="login-v2-page login-v2-page-scene login-v2-page-enter">
+    <main className="login-v2-page login-v2-page-scene login-v2-page-enter owner-journal-login">
       <div className="login-v2-scene" aria-hidden="true">
         <div className="login-v2-scene-bg" />
         <div className="login-v2-scene-veil" />
@@ -75,14 +75,30 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
                 <span key={ch} className="login-v2-char" style={{ ["--i" as string]: index }}>{ch}</span>
               ))}
             </h1>
+            <span className="login-v2-seal owner-login-seal" aria-hidden="true">栖</span>
           </div>
           <p className="login-v2-slogan">用温柔对话，记下毛孩子的每一次照护</p>
+          <svg className="owner-login-art" viewBox="416 190 524 248" aria-hidden="true">
+            <image href="/mobile-v2/me-art/art.png" width="941" height="1672" />
+          </svg>
         </header>
 
         <section className="login-v2-card login-v2-card-lift" aria-label="登录表单">
-          <div className="login-v2-tape" aria-hidden="true" />
+          <div className="login-v2-tape owner-login-paw" aria-hidden="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <ellipse cx="12" cy="15.2" rx="4.2" ry="3.4" />
+              <circle cx="7.2" cy="9.2" r="1.85" />
+              <circle cx="10.4" cy="7.1" r="1.85" />
+              <circle cx="13.6" cy="7.1" r="1.85" />
+              <circle cx="16.8" cy="9.2" r="1.85" />
+            </svg>
+          </div>
           <div className="login-v2-card-head login-v2-stagger">
-            <h2>登录后继续照护</h2>
+            <h2 className="owner-login-welcome">
+              <span className="owner-login-dots" aria-hidden="true" />
+              欢迎回到手账屋
+              <span className="owner-login-dots" aria-hidden="true" />
+            </h2>
             <p>宠物档案、日常提醒与上门服务进度，都从这里开始</p>
           </div>
 
@@ -168,8 +184,8 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
           </form>
         </section>
 
-        <footer className="login-v2-footer login-v2-footer-enter">
-          让每只宠物成为自己世界的主角 · 暖纸手账护眼模式
+        <footer className="login-v2-footer login-v2-footer-enter owner-login-footer">
+          —— 让每只宠物成为自己世界的主角 ——
         </footer>
       </div>
     </main>

@@ -1,0 +1,1038 @@
+/* 主人端的照护记录使用有插画的页头、订单票根和按状态区分的时间线。 */
+#app-frame[data-page^="owner:"] :is(.pw-progress-head, .pw-orders-head) {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "back action" "title title";
+  min-height: 134px;
+  padding: 9px 13px 16px;
+  margin-bottom: 2px;
+  border: 1px solid #fff4e6;
+  border-radius: 22px;
+  background: linear-gradient(150deg, #fff6e6 5%, #fbdcbe);
+  box-shadow: var(--journal-raised);
+  overflow: hidden;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-illustration {
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-progress-head, .pw-orders-head) > .pw-care-illustration {
+  position: absolute;
+  inset: auto 0 0 auto;
+  width: clamp(125px, 51%, 240px);
+  height: 76%;
+  z-index: -1;
+  mask-image: linear-gradient(90deg, transparent 1%, #000 30%), linear-gradient(#0000 1%, #000 34%);
+  mask-composite: intersect;
+}
+
+#app-frame[data-page^="owner:"] :is(.pw-care-back, .pw-orders-back) { grid-area: back; justify-self: start; }
+#app-frame[data-page^="owner:"] :is(.pw-care-panel-link, .pw-orders-head-actions) { grid-area: action; justify-self: end; }
+
+#app-frame[data-page^="owner:"] :is(.pw-progress-head > button, .pw-orders-head > .pw-orders-back, .pw-orders-head .pw-refresh-icon) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid #fffcf2;
+  border-radius: 999px;
+  background: #fff2de;
+  color: var(--journal-ink);
+  box-shadow: var(--journal-raised);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+#app-frame[data-page^="owner:"] .pw-orders-head .pw-refresh-icon { width: 36px; padding-inline: 0; }
+
+#app-frame[data-page^="owner:"] .pw-care-heading {
+  grid-area: title;
+  justify-self: start;
+  align-self: end;
+  padding: 3px 0 1px;
+  max-width: 68%;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-heading h1 {
+  color: var(--journal-ink);
+  font: 400 clamp(27px, 7.3vw, 40px)/1.15 var(--journal-hand);
+  margin: 0;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-heading h1::after {
+  content: "";
+  display: block;
+  width: 64%;
+  height: 7px;
+  margin-top: 1px;
+  border-top: 2px solid #c56935;
+  border-radius: 50%;
+  transform: rotate(-5deg);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-heading p {
+  color: var(--journal-muted);
+  font-size: 11.5px;
+  margin: 1px 0 0;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-head-compact {
+  min-height: 107px;
+  padding-block-end: 11px;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-head-compact > .pw-care-illustration {
+  width: 42%;
+  height: 72%;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty {
+  display: grid;
+  justify-items: center;
+  gap: 11px;
+  border: 1px solid #fff7ea;
+  border-radius: 22px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+  text-align: center;
+  padding: 16px 10px 18px;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty-art {
+  display: grid;
+  place-items: center;
+  width: 66px;
+  aspect-ratio: 1;
+  padding: 2px;
+  border-radius: 50%;
+  background: #ffe8ce;
+  box-shadow: inset 0 0 0 2px #fff7e9, 0 3px 4px #a6653d20;
+  overflow: hidden;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty-art svg {
+  mask-image: radial-gradient(ellipse at center, #000 51%, transparent 75%);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty h2 {
+  margin: 2px 0 0;
+  font: 400 23px/1.3 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty-steps {
+  width: 100%;
+  max-width: 385px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  counter-reset: care-step;
+  margin: 0;
+  padding: 10px 0;
+  list-style: none;
+  border-block: 1px dashed #d8ad89;
+  color: #704f39;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty-steps li {
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: 5px;
+  padding-inline: 4px;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty-steps li + li { border-inline-start: 1px solid #e9ccb0; }
+#app-frame[data-page^="owner:"] .pw-care-empty-steps li::before {
+  counter-increment: care-step;
+  content: counter(care-step);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: #954621;
+  border: 1px solid #fff9ea;
+  border-radius: 50%;
+  background: #f6d6b5;
+  box-shadow: 0 1px 2px #9f603339;
+  font-weight: 700;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-empty .coral-sticker-btn {
+  min-height: 44px;
+  min-width: 125px;
+  margin-block-start: 1px;
+  border-radius: 999px;
+  padding: 8px 18px;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-switch-order {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-switch-order > span {
+  flex: 0 0 auto;
+  font: 400 14px/1.3 var(--journal-hand);
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-switch-order .pw-order-picker {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  min-height: 40px;
+  background-color: #fff8eb;
+  background-position: right 9px center;
+  border: 1px solid #edc3a4;
+  border-radius: 999px;
+  box-shadow: var(--journal-raised);
+  padding-inline: 11px 26px;
+  text-overflow: ellipsis;
+}
+
+#app-frame[data-page^="owner:"] .pw-progress-summary {
+  padding: 12px;
+  border: 1px solid #fff8ec;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #fff8eb, #ffe3c8);
+  box-shadow: inset 0 0 0 3px #efc5a248, var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-progress-summary::before { content: none; }
+
+#app-frame[data-page^="owner:"] .pw-progress-summary .pw-care-switch-order {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed #ddb491;
+}
+
+#app-frame[data-page^="owner:"] .pw-progress-summary .pw-progress-action {
+  margin-top: 7px !important;
+  padding: 6px 8px;
+  border: 0;
+  border-inline-start: 2px solid #ce7a40;
+  border-radius: 3px 9px 9px 3px;
+  background: #fff2de;
+  color: #84441f;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-summary-grid {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+#app-frame[data-page^="owner:"] .pw-progress .pw-progress-pet {
+  margin: 0;
+  color: var(--journal-ink);
+  font: 400 clamp(16px, 4.8vw, 22px)/1.25 var(--journal-hand);
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-portrait {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 49px;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  border: 2px solid #fff8e9;
+  background: radial-gradient(ellipse at 45% 35%, #fff4d9, #efb584);
+  box-shadow: 0 2px 4px #8d4c2534;
+  overflow: hidden;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-portrait img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+#app-frame[data-page^="owner:"] .pw-progress-status-pill {
+  text-align: center;
+  white-space: normal;
+  max-width: min(27vw, 118px);
+  padding: 5px 8px;
+  box-shadow: inset 0 1px 0 #ffffffb0, 0 2px 2px #833f1422;
+}
+
+#app-frame[data-page^="owner:"] .pw-progress-summary .pw-progress-orderno {
+  margin-top: 2px;
+  color: var(--journal-muted);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-timeline > h2 {
+  margin: 0 0 8px;
+  padding-inline-start: 5px;
+  color: var(--journal-ink);
+  font: 400 22px/1.25 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] .pw-progress .pw-progress-list { padding-left: 10px; margin-top: 0; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-progress-node { padding-inline-start: 15px; padding-bottom: 9px; border-left-color: #d3a37c; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-progress-node:last-child { border-left-color: transparent; }
+
+#app-frame[data-page^="owner:"] .pw-progress .pw-progress-dot {
+  width: 13px;
+  height: 13px;
+  left: -7px;
+  border: 2px solid #fff3dc;
+  box-shadow: 0 0 0 1px #b77743;
+}
+
+#app-frame[data-page^="owner:"] .pw-progress-node[data-state="done"] > .pw-progress-dot { background: #bf652b; }
+#app-frame[data-page^="owner:"] .pw-progress-node[data-state="done"] > .pw-progress-dot::after {
+  content: "";
+  position: absolute;
+  inset: 1px auto auto 1px;
+  width: 6px;
+  height: 4px;
+  border-left: 1.5px solid #fff9e8;
+  border-bottom: 1.5px solid #fff9e8;
+  transform: rotate(-45deg);
+}
+
+#app-frame[data-page^="owner:"] .pw-progress-node[data-state="active"] > .pw-progress-dot { background: #d47634; box-shadow: 0 0 0 3px #edba89; }
+
+#app-frame[data-page^="owner:"] .pw-progress .pw-timeline-card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border: 1px solid #fff6e6;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-timeline-card:not(:has(.pw-timeline-thumb)) .pw-timeline-arrow { grid-column: 3; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-timeline-arrow { color: #a36238; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-timeline-copy { min-width: 0; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-progress-title { justify-content: start; flex-wrap: wrap; align-items: baseline; gap: 2px 7px; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-progress-meta { gap: 0 7px; color: #795d47; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-timeline-copy .pw-progress-text { margin-block-start: 3px; }
+#app-frame[data-page^="owner:"] .pw-progress .pw-timeline-copy .pw-progress-action { display: block; margin-top: 5px !important; padding-top: 5px; font-size: 12px; }
+#app-frame[data-page^="owner:"] .pw-progress-node[data-state="done"] .pw-progress-label { color: #465c3b; background: #e6edda; }
+#app-frame[data-page^="owner:"] .pw-progress-node[data-state="active"] .pw-progress-label { color: #8d451f; background: #f7dab9; }
+#app-frame[data-page^="owner:"] .pw-progress-node[data-state="attention"] .pw-progress-label { color: #7e4d24; background: #f5e0b6; }
+#app-frame[data-page^="owner:"] .pw-progress-node:is([data-state="active"], [data-state="attention"]) .pw-timeline-card {
+  border-color: #df9e65;
+  background: linear-gradient(145deg, #fff6e4, #f9dbc0);
+}
+
+#app-frame[data-page^="owner:"] .pw-progress span.pw-progress-title strong {
+  color: var(--journal-ink);
+  font: 400 16px/1.3 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] .pw-progress .pw-timeline-thumb {
+  width: clamp(42px, 13vw, 57px);
+  height: auto;
+  aspect-ratio: 1;
+  padding: 2px;
+  border-color: #fff7eb;
+  background: #fff7eb;
+  box-shadow: 0 2px 4px #9a5e374a;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-detail-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  margin: 0;
+  padding: 4px;
+  border: 1px solid #e2b898;
+  border-radius: 16px;
+  background: #efcbae;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-detail-tabs button {
+  min-height: 39px;
+  padding: 5px 2px;
+  border: 0;
+  border-radius: 11px;
+  color: #604331;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-detail-tabs button[aria-selected="true"] {
+  color: #883a18;
+  background: #fff5e3;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-detail-panel {
+  border: 1px solid #fff6e6;
+  border-radius: 19px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-order-field-row {
+  display: grid;
+  grid-template-columns: minmax(64px, 26%) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  padding-block: 9px;
+  border-bottom-color: #e7bea0;
+}
+
+#app-frame[data-page^="owner:"] .pw-order-field-row dt { color: #765843; }
+#app-frame[data-page^="owner:"] .pw-order-field-row dd { display: block; overflow-wrap: anywhere; }
+
+#app-frame[data-page^="owner:"] .pw-care-receipt {
+  display: grid;
+  gap: 8px;
+  padding: 12px 13px;
+  border: 1px solid #fff7e9;
+  border-radius: 18px;
+  background: linear-gradient(140deg, #fff8ea, #ffe5c7);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-receipt > h3 {
+  margin: 0;
+  color: var(--journal-ink);
+  font: 400 20px/1.3 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-receipt > dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding-block: 8px;
+  border-block: 1px dashed #d9a882;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-receipt dl > div + div { border-inline-start: 1px solid #e7be9b; padding-inline-start: 10px; }
+#app-frame[data-page^="owner:"] .pw-care-receipt dt { color: #765843; font-size: 12px; }
+#app-frame[data-page^="owner:"] .pw-care-receipt dd {
+  margin: 0;
+  font: 700 clamp(18px, 6vw, 27px)/1.25 Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--journal-accent);
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-receipt p { margin: 0; color: #765843; font-size: 12px; }
+#app-frame[data-page^="owner:"] .pw-care-receipt .pw-care-balance-error { color: #a33428; }
+#app-frame[data-page^="owner:"] .pw-care-receipt button { min-height: 44px; border-radius: 999px; padding-inline: 12px; }
+#app-frame[data-page^="owner:"] .pw-care-receipt button:disabled { opacity: .52; cursor: default; }
+
+#app-frame[data-page^="owner:"] .pw-node-modal {
+  background: #fff5e6;
+  border-color: #fff9ee;
+  box-shadow: 0 12px 34px #633d30a6;
+  max-height: min(82dvh, 650px);
+}
+
+#app-frame[data-page^="owner:"] .pw-node-head {
+  border-bottom-color: #d6a57d;
+  background: linear-gradient(135deg, #fff5e5, #f6d3b6);
+}
+
+#app-frame[data-page^="owner:"] .pw-node-title {
+  font: 400 clamp(18px, 5.8vw, 25px)/1.3 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] .pw-node-sub,
+#app-frame[data-page^="owner:"] .pw-node-sec { color: #755640; }
+
+#app-frame[data-page^="owner:"] .pw-node-head > .pw-node-close {
+  width: 44px;
+  height: 44px;
+  background: #fff7e8;
+  border-color: #fff9eb;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-node-body .pw-node-child-btn,
+#app-frame[data-page^="owner:"] .pw-node-body .pw-node-ref-btn {
+  border-color: #ebc4a4;
+  background: #fffaf0;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-body .pw-node-ev-thumb {
+  padding: 3px;
+  border-color: #fffdf6;
+  background: #fffdf6;
+  box-shadow: 0 2px 4px #915b394a;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-body .pw-node-ev-thumb img { border-radius: 8px; }
+
+#app-frame[data-page="owner:report"] #main-content > div > header {
+  min-height: 80px;
+  padding: 10px 14px;
+  border: 1px solid #fff6e7;
+  border-radius: 18px;
+  background: linear-gradient(140deg, #fff6e4, #f5cfaf);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:report"] #main-content :is(header, div.space-y-3) > h1,
+#app-frame[data-page="owner:report"] #main-content header h1 {
+  font: 400 clamp(21px, 6vw, 32px)/1.17 var(--journal-hand);
+}
+
+#app-frame[data-page="owner:report"] #main-content header p { margin-top: 4px; color: #765843; font-size: 12px; }
+
+#app-frame[data-page="owner:report"] #main-content > div > header > button {
+  flex-shrink: 0;
+  min-height: 35px;
+  border: 1px solid #fff7e7;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:report"] .scrap-card-kraft {
+  margin-block-start: 18px;
+  border: 1px solid #fff5e8;
+  border-radius: 20px;
+  background: linear-gradient(150deg, #fff4e3, #f8ddc1);
+  box-shadow: inset 0 0 0 3px #ecc39865, var(--journal-raised);
+}
+
+#app-frame[data-page="owner:report"] .scrap-card-kraft .polaroid-frame { min-width: 0; background: #fff8eb; }
+#app-frame[data-page="owner:report"] .scrap-card-kraft .polaroid-frame img { aspect-ratio: 1; height: auto; }
+#app-frame[data-page="owner:report"] .scrap-card-kraft .polaroid-frame p { font-size: 12px; overflow-wrap: anywhere; }
+#app-frame[data-page="owner:report"] #main-content button.score-star { min-width: 38px; min-height: 43px; }
+
+#app-frame[data-page^="owner:"] .pw-order-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  background: #fff4e5;
+  border: 1px solid #fff7e9;
+  box-shadow: inset 0 1px 2px #ad6d3026, var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-order-search svg {
+  width: 19px;
+  flex: 0 0 auto;
+  stroke: var(--journal-muted);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+#app-frame[data-page^="owner:"] .pw-order-filters {
+  margin-inline: 0;
+  padding: 2px 0 6px;
+  border-bottom: 1px solid #d59d7180;
+}
+
+#app-frame[data-page^="owner:"] .pw-order-filters .v4-filter-pill {
+  position: relative;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--journal-ink);
+  font: 400 14px/1.3 var(--journal-hand);
+  min-height: 37px;
+}
+
+#app-frame[data-page^="owner:"] .pw-order-filters .v4-filter-pill.active {
+  background: #fff0d7;
+  border-color: #fff9ec;
+  color: #a04315;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-order-card {
+  gap: 5px;
+  padding: 10px 12px;
+  border: 1px solid #fff7e9;
+  border-radius: 16px;
+  background: linear-gradient(151deg, #fff8eb, #f8d7b9);
+  box-shadow: inset 0 0 0 2px #edc2a153, var(--journal-raised);
+}
+
+#app-frame[data-page^="owner:"] .pw-order-card .pw-oc-top {
+  min-height: 31px;
+  border-bottom: 1px solid #e8bc9b;
+}
+
+#app-frame[data-page^="owner:"] .pw-oc-top .pw-oc-provider {
+  max-width: none;
+  color: var(--journal-ink);
+  font: 400 15px/1.25 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] .pw-oc-status-wrap { min-width: 0; width: max-content; max-width: 60%; }
+#app-frame[data-page^="owner:"] .pw-oc-overdue { max-width: 100%; white-space: normal; text-align: end; }
+
+#app-frame[data-page^="owner:"] .pw-oc-care {
+  min-width: 0;
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+#app-frame[data-page^="owner:"] .pw-oc-care-text { min-width: 0; }
+#app-frame[data-page^="owner:"] .pw-oc-care .pw-oc-pet { display: block; }
+
+#app-frame[data-page^="owner:"] .pw-oc-care .pw-oc-pet strong {
+  display: block;
+  max-width: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font: 400 15px/1.25 var(--journal-hand);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page^="owner:"] .pw-oc-care .pw-oc-time,
+#app-frame[data-page^="owner:"] .pw-oc-care .pw-oc-progress-text { margin: 2px 0 0; font-size: 11.5px; color: var(--journal-muted); }
+
+#app-frame[data-page^="owner:"] .pw-oc-care .pw-oc-money {
+  font: 600 clamp(17px, 5.1vw, 23px)/1.15 Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+  max-width: 24vw;
+  text-align: end;
+}
+
+#app-frame[data-page^="owner:"] .pw-oc-actions { margin-inline-start: auto; justify-content: flex-end; width: 100%; }
+#app-frame[data-page^="owner:"] .pw-oc-actions :is(.pw-oc-btn-ghost, .pw-oc-btn-primary) { border-radius: 999px; box-shadow: var(--journal-raised); min-height: 36px; }
+
+@media (max-width: 350px) {
+  #app-frame[data-page^="owner:"] :is(.pw-progress-head, .pw-orders-head) { min-height: 123px; padding-inline: 10px; }
+  #app-frame[data-page^="owner:"] .pw-care-head-compact { min-height: 100px; }
+  #app-frame[data-page^="owner:"] .pw-care-portrait { width: 40px; }
+  #app-frame[data-page^="owner:"] .pw-oc-care .pw-oc-pet strong { font-size: 14px; }
+  #app-frame[data-page^="owner:"] .pw-oc-care .pw-oc-money { font-size: 16px; }
+  #app-frame[data-page^="owner:"] .pw-oc-actions { gap: 5px; }
+  #app-frame[data-page^="owner:"] .pw-oc-actions :is(.pw-oc-btn-ghost, .pw-oc-btn-primary) { padding-inline: 8px; }
+}
+
+/* 08 报告 Agent：报告页与模拟付款（图 20 / 21） */
+#app-frame[data-page="owner:report"] .pw-report-page {
+  display: grid;
+  gap: 12px;
+  padding: 2px 0 22px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid #fff6e7;
+  border-radius: 18px;
+  background: linear-gradient(140deg, #fff6e4, #f5cfaf);
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:report"] .pw-report-head .pw-care-back {
+  justify-self: start;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-head .pw-care-heading {
+  grid-area: auto;
+  max-width: none;
+  justify-self: center;
+  align-self: center;
+  text-align: center;
+  padding: 0;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-head .pw-report-status-pill {
+  justify-self: end;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-head .pw-care-heading h1 {
+  font: 400 clamp(22px, 6.2vw, 34px)/1.15 var(--journal-hand);
+}
+
+#app-frame[data-page="owner:report"] .pw-report-status-pill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #f0ceb4;
+  background: #fff0e4;
+  color: #b9531a;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-status-pill[data-state="ACCEPTED"] {
+  background: #ecf5ea;
+  color: #3f6b37;
+  border-color: #c9dfc5;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-dossier {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  padding: 18px 14px 14px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-dossier-clip {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 54px;
+  height: 16px;
+  margin-left: -27px;
+  border-radius: 4px;
+  background: linear-gradient(180deg, #d8b06a, #b8883d);
+  box-shadow: 0 2px 0 #8f6a2f66;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-dossier-top {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-dossier-top h2 {
+  margin: 0;
+  font: 400 20px/1.25 var(--journal-hand);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:report"] .pw-report-dossier-top p,
+#app-frame[data-page="owner:report"] .pw-report-summary {
+  margin: 2px 0 0;
+  color: #765843;
+  font-size: 12.5px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-block {
+  border-radius: 16px;
+  background: #fffdf8;
+  border: 1px solid #f0d7bc;
+  padding: 10px 12px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-block > h3 {
+  margin: 0 0 8px;
+  font: 400 16px/1.3 var(--journal-hand);
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:report"] .pw-report-task-list { display: grid; gap: 8px; }
+
+#app-frame[data-page="owner:report"] .pw-report-task {
+  border-bottom: 1px dashed #e2c3a4;
+  padding-bottom: 8px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-task:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-task-head {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: #f4d0ad;
+  color: #a04315;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-task-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--journal-ink);
+}
+
+#app-frame[data-page="owner:report"] .pw-report-task-meta,
+#app-frame[data-page="owner:report"] .pw-report-issue {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #765843;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-issue { color: #a33428; }
+
+#app-frame[data-page="owner:report"] .pw-report-evidence-wall {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-polaroid {
+  min-width: 0;
+  background: #fff8eb;
+  border-radius: 12px;
+  padding: 6px 6px 8px;
+  box-shadow: var(--journal-raised);
+}
+
+#app-frame[data-page="owner:report"] .pw-report-polaroid img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+  height: auto;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-polaroid p {
+  margin: 6px 0 0;
+  text-align: center;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-accept {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-accept > h3 {
+  margin: 0;
+  font: 400 18px/1.3 var(--journal-hand);
+}
+
+#app-frame[data-page="owner:report"] .pw-report-accept-btn {
+  width: 100%;
+  min-height: 48px;
+  border-radius: 999px;
+}
+
+#app-frame[data-page="owner:report"] .pw-report-accepted { color: #3f6b37; font-size: 14px; }
+#app-frame[data-page="owner:report"] .pw-report-stars { display: flex; gap: 4px; }
+
+#app-frame[data-page^="owner:"] .pw-pay-panel {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  text-align: center;
+  padding: 16px 14px 14px;
+}
+
+#app-frame[data-page^="owner:"] .pw-pay-art {
+  width: min(148px, 46%);
+  margin-inline: auto;
+}
+
+#app-frame[data-page^="owner:"] .pw-pay-art .pw-care-illustration {
+  width: 100%;
+  height: auto;
+  max-height: 92px;
+}
+
+#app-frame[data-page^="owner:"] .pw-pay-amount {
+  margin: 0;
+  font: 700 clamp(28px, 9vw, 40px)/1.1 Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--journal-accent);
+}
+
+#app-frame[data-page^="owner:"] .pw-pay-panel > dl {
+  width: 100%;
+}
+
+#app-frame[data-page^="owner:"] .pw-pay-panel > button {
+  width: 100%;
+  max-width: 100%;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-need-box {
+  margin-top: 10px;
+  padding: 12px 12px 11px;
+  border-radius: 16px;
+  border: 1px solid #f0ceb4;
+  background: linear-gradient(160deg, #fff8ee, #ffe8cf);
+  box-shadow: inset 0 0 0 2px #edc2a140;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-need-box strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #a04315;
+  font: 400 15px/1.3 var(--journal-hand);
+}
+
+#app-frame[data-page^="owner:"] .pw-care-need-box p {
+  margin: 0;
+  color: var(--journal-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-detail-jumps {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#app-frame[data-page^="owner:"] .pw-care-detail-jumps button {
+  min-height: 40px;
+  border-radius: 999px;
+  border: 1px solid #fff7e9;
+  background: #fff2de;
+  color: var(--journal-ink);
+  box-shadow: var(--journal-raised);
+  font-size: 13px;
+}
+
+/* 08 订单 Agent：列表头与主 CTA（图 16） */
+#app-frame[data-page="owner:orders"] .pw-orders-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#app-frame[data-page="owner:orders"] .pw-orders-publish {
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid #fff7e9;
+  border-radius: 999px;
+  background: #f28a45;
+  color: #fffdf8;
+  box-shadow: var(--journal-raised);
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#app-frame[data-page="owner:orders"] .pw-orders-count {
+  margin: -2px 2px 0;
+  color: #765843;
+  font-size: 12px;
+}
+
+#app-frame[data-page="owner:orders"] .pw-oc-foot {
+  display: grid;
+  gap: 6px;
+}
+
+#app-frame[data-page="owner:orders"] .pw-oc-actions-main {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+  margin: 0;
+}
+
+#app-frame[data-page="owner:orders"] .pw-oc-actions-main :is(.pw-oc-btn-ghost, .pw-oc-btn-primary) {
+  width: 100%;
+  justify-content: center;
+}
+
+#app-frame[data-page="owner:orders"] .pw-oc-actions-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  margin: 0;
+}
+
+#app-frame[data-page="owner:orders"] .pw-order-filters {
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+#app-frame[data-page="owner:orders"] .pw-order-filters::-webkit-scrollbar { display: none; }
+
+/* 08 进度 Agent：节点弹窗补正时间线（图 18） */
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-item {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  padding: 8px;
+  border-radius: 14px;
+  background: #fffaf0;
+  border: 1px solid #ebc4a4;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-time {
+  font-size: 12px;
+  color: #765843;
+  font-variant-numeric: tabular-nums;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-badge[data-state="attention"],
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-badge[data-state="fail"] {
+  background: #f8d9c8;
+  color: #a33428;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-badge[data-state="done"],
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-correct-badge[data-state="pass"] {
+  background: #e6edda;
+  color: #465c3b;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-ai-tip {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid #f0b48a;
+  background: #fff4e8;
+  color: #8d451f;
+  font-size: 12.5px;
+}
+
+#app-frame[data-page^="owner:"] .pw-node-modal .pw-node-back {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 12px;
+  border-radius: 999px;
+  border: 1px solid #fff7e9;
+  background: #f28a45;
+  color: #fffdf8;
+  box-shadow: var(--journal-raised);
+  font-size: 14px;
+  font-weight: 700;
+}

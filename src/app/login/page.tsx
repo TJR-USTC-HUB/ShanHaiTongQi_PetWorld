@@ -1,5 +1,6 @@
 import { LoginForm } from "@/components/LoginForm";
 import { safeLoginReturn } from "@/lib/auth-navigation";
+import "@/styles/owner-entry.css";
 
 const LOGIN_ERRORS: Record<string, string> = {
   invalid: "请输入有效的手机号和 6 位数字验证码",

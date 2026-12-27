@@ -123,7 +123,13 @@
 .v2-me-row-r{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:#9a8578}
 
 /* ================= 对话页水彩背景 + 抽象长条猫气泡 + 向右密集猫爪进度条 ================= */
-.v2-publish-wrap{min-height:calc(100% - 8px);margin:-4px -16px 0;padding:8px 14px 220px;background:url('/mobile-v2/assets/chat-watercolor-bg.jpg') center bottom / cover no-repeat;border-radius:16px;position:relative}
+.v2-publish-wrap{min-height:calc(100% - 8px);margin:-4px -16px 0;padding:8px 14px 220px;background:transparent;border-radius:16px;position:relative}
+/* Watercolor stays on the scroll container so it does not move with chat messages. */
+#app-frame[data-page$=":publish"] #main-content{
+  background:url('/mobile-v2/assets/chat-watercolor-bg.jpg') center bottom / cover no-repeat;
+  background-color:#fff8ef;
+}
+#app-frame:not([data-page$=":publish"]) #main-content{background-image:none}
 .longcat-row{display:flex;align-items:flex-end;align-self:flex-start;max-width:96%;position:relative;padding-bottom:14px;padding-top:18px}
 .longcat-tail{width:24px;height:34px;margin-right:-4px;margin-bottom:10px;flex-shrink:0;z-index:1}
 .longcat-body{position:relative;z-index:2;background:rgba(255,249,239,.97);border:2px solid #8c6548;border-radius:18px 16px 16px 18px;padding:10px 14px;font-size:13px;line-height:1.52;color:#4a3a2e;box-shadow:0 5px 14px rgba(105,75,50,.08);min-width:128px;word-break:break-word}
@@ -153,7 +159,8 @@
 .v2-modal-sheet{width:min(100%,410px);max-height:82vh;overflow-y:auto;background:#fffdf9;border:1.5px solid #e6d4c0;border-radius:24px;padding:18px 16px 20px;box-shadow:0 18px 42px rgba(54,40,30,.24)}
 .v2-modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
 .v2-modal-title{font-family:'ZCOOL KuaiLe','Noto Sans SC',cursive;font-size:19px;color:#3b2b21;margin:0}
-.v2-modal-close{border:1px solid #e6d5c3;background:#fdf6ee;color:#5a4638;font-size:12px;padding:4px 11px;border-radius:999px;cursor:pointer}
+.v2-modal-close{border:0;background:transparent;color:#7a6556;font-size:12px;padding:4px 6px;border-radius:8px;cursor:pointer}
+.v2-modal-close:active{background:rgba(243,232,218,.55)}
 .v2-field-stack{display:flex;flex-direction:column;gap:9px}
 .v2-field-stack label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#7f6c5d}
 .v2-field-stack input,.v2-field-stack textarea,.v2-field-stack select{width:100%;border:1.5px solid #eadfce;border-radius:11px;background:#fcf8f2;padding:8px 10px;font-size:13px;color:#3b2b21;outline:none}
@@ -202,17 +209,20 @@
 .longcat-paws-r{position:absolute;right:12px;bottom:-14px;width:44px;height:18px;z-index:3;pointer-events:none}
 .v3-standalone-paws{display:inline-flex;align-items:center;gap:6px;padding:6px 6px 2px 6px;align-self:flex-start}
 .v3-chat-br-slot{display:flex;justify-content:flex-end;margin-bottom:8px;position:relative;z-index:4}
-.v3-frosted-composer{background:linear-gradient(180deg,rgba(253,250,245,0) 0%,rgba(255,252,247,.78) 36%,rgba(255,252,247,.95) 100%);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.v3-frosted-composer{overflow:visible;padding:8px 12px 10px;background:linear-gradient(180deg,rgba(255,249,243,.92) 0%,rgba(255,249,243,.98) 46%,#FFF9F3 100%);backdrop-filter:none;-webkit-backdrop-filter:none}
+.v3-frosted-composer::before{content:"";position:absolute;left:0;right:0;top:-48px;height:48px;pointer-events:none;z-index:0;background:linear-gradient(180deg,rgba(255,249,243,0) 0%,rgba(255,249,243,.22) 34%,rgba(255,249,243,.62) 70%,rgba(255,249,243,.92) 100%)}
+.v3-frosted-composer .composer-shell{backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);background:rgba(255,253,249,.92)}
+.v3-frosted-composer>*{position:relative;z-index:1}
 
 /* ==================== V4 视觉与完整订单闭环样式 ==================== */
 .v4-me-banner {
   position: relative;
-  overflow: hidden;
+  overflow: visible;
   background:
     radial-gradient(ellipse at 88% 12%, rgba(255, 214, 178, 0.85) 0%, transparent 56%),
     radial-gradient(ellipse at 10% 88%, rgba(212, 232, 208, 0.72) 0%, transparent 52%),
     linear-gradient(155deg, #FCE4D0 0%, #FDF3E7 52%, #F7EFE6 100%) !important;
-  border-bottom: 1px solid #EFE2D4;
+  border-bottom: 0;
 }
 .v4-me-deco {
   position: absolute;
@@ -522,9 +532,34 @@
 .v3-id-foot{gap:12px;align-items:flex-start}
 .v3-id-hint{font-size:11px;line-height:1.6;max-width:70%}
 .v3-id-pocket{font-size:13px;white-space:nowrap}
-.v4-me-banner{background:linear-gradient(90deg,rgba(255,250,243,.92),rgba(255,250,243,.28)),url('/mobile-v2/assets/me-background.webp') right center/cover no-repeat!important}
+.v4-me-banner{
+  background:
+    linear-gradient(180deg,rgba(253,248,242,0) 58%,rgba(253,248,242,.55) 82%,#fdf8f2 100%),
+    linear-gradient(90deg,rgba(255,250,243,.92),rgba(255,250,243,.28)),
+    url('/mobile-v2/assets/me-background.webp') right center/cover no-repeat!important;
+  border-bottom:0;
+  padding-bottom:28px;
+  margin-bottom:-14px;
+  overflow:visible;
+}
+.v4-me-banner::after{
+  content:"";
+  position:absolute;
+  left:0;right:0;bottom:-2px;
+  height:42px;
+  pointer-events:none;
+  z-index:1;
+  background:linear-gradient(180deg,rgba(253,248,242,0) 0%,rgba(253,248,242,.42) 45%,#fdf8f2 100%);
+}
 .v4-me-deco{display:none}
-.v4-me-stats-glass{background:rgba(255,253,249,.84)}
+.v4-me-stats-glass{background:rgba(255,253,249,.84);position:relative;z-index:2}
+.space-y-3 > .v4-me-banner + .v2-comp-card{
+  position:relative;
+  z-index:3;
+  margin-top:-6px;
+  border-color:#eadfce;
+  box-shadow:0 8px 18px -14px rgba(105,75,50,.18),0 1px 0 rgba(255,255,255,.7) inset;
+}
 .v5-memorial-dialog{max-height:calc(100dvh - 72px);overflow-y:auto}
 .v5-memorial-help{font-size:14px;line-height:1.8;color:#7f6c5d;margin:8px 0 18px}
 .v5-memorial-options{border:0;padding:0;margin:0;display:grid;gap:10px}
@@ -536,3 +571,228 @@
 .v5-memorial-continue{width:100%;margin-top:18px}
 .v5-memorial-continue:disabled{opacity:.45;cursor:not-allowed}
 @media(max-width:360px){.v3-id-card{padding:14px}.v5-profile-facts{gap:10px}.v3-id-main{gap:9px}.v3-id-tags{gap:4px}.v3-id-tag{font-size:11px}}
+
+/* ==================== V5 档案多卡搜索、自定义字段、归档 & AI 管家样式 ==================== */
+.v5-archive-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #FFFDF9;
+  border: 1px solid #E7D8C8;
+  box-shadow: 0 2px 8px rgba(59, 43, 33, 0.04);
+}
+.v5-archive-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: 13px;
+  color: #3B2B21;
+}
+.v5-archive-search input::placeholder { color: #A69285; }
+.v5-archive-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+.v5-status-pill {
+  padding: 4px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  border: 1px solid #E6D7C7;
+  background: #FFFDF9;
+  color: #7E6A5D;
+}
+.v5-status-pill.active {
+  background: #FFF0E8;
+  border-color: #E8674A;
+  color: #C94F35;
+}
+.v5-pet-card.is-archived {
+  opacity: 0.86;
+  background: #FAF4EC;
+}
+.v5-chip-warn {
+  font-size: 11px;
+  font-weight: 600;
+  color: #B5442E;
+  background: #FFF0EC;
+  border: 1px solid #F3CBC0;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.v5-chip-custom {
+  font-size: 11px;
+  font-weight: 600;
+  color: #6E594C;
+  background: #FAF1E6;
+  border: 1px solid #EDE0D0;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.v5-mini-restore {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #9A5B2A;
+  background: #FFF8EE;
+  border: 1px solid #E3C2A3;
+}
+.v5-load-more-btn {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 14px;
+  border: 1px dashed #DFCEBD;
+  background: rgba(255, 253, 249, 0.8);
+  font-size: 12px;
+  font-weight: 600;
+  color: #8B7668;
+}
+.v5-modal-scroll {
+  max-height: 86vh;
+  overflow-y: auto;
+}
+.v5-lbl-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 3px;
+}
+.v5-badge-req {
+  font-size: 10px;
+  font-weight: 700;
+  color: #D84E32;
+  background: #FFEBE5;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+.v5-badge-opt {
+  font-size: 10px;
+  font-weight: 600;
+  color: #8F7C6F;
+  background: #F3EBE1;
+  padding: 0 5px;
+  border-radius: 999px;
+}
+.v5-custom-box {
+  background: #FFF7EE;
+  border: 1px dashed #E5BFA6;
+  border-radius: 14px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.v5-custom-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.v5-custom-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: #8F492C;
+  margin-right: 4px;
+}
+.v5-custom-add {
+  font-size: 11px;
+  font-weight: 700;
+  color: #C94F35;
+  background: #FFE7DC;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.v5-custom-row {
+  display: grid;
+  grid-template-columns: 104px 1fr 24px;
+  gap: 6px;
+  align-items: center;
+}
+.v5-custom-row input {
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid #E6D5C4;
+  background: #FFFDF9;
+  padding: 0 8px;
+  font-size: 12px;
+  color: #3B2B21;
+}
+.v5-custom-del {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: #B5442E;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+}
+.v5-archive-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #FFF8EE;
+  border: 1px solid #EED6BA;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.v5-archive-btn {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 6px 11px;
+  border-radius: 10px;
+  border: 1px solid #DFB796;
+  background: #FFFDF9;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9A5B2A;
+}
+
+.v5-history-search-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 16px 10px;
+  padding: 0 10px;
+  height: 36px;
+  border-radius: 999px;
+  border: 1.5px solid #E8674A;
+  background: rgba(255, 253, 249, 0.96);
+  position: relative;
+  z-index: 2;
+}
+.v5-history-search-bar.hidden { display: none; }
+.v5-history-search-bar input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: #3B2B21;
+}
+.v5-provider-suggest-card {
+  background: #FFFDF9;
+  border: 1px solid #EBD5C4;
+  border-radius: 16px;
+  padding: 11px 12px;
+  box-shadow: 0 4px 12px rgba(74, 47, 29, 0.06);
+}
+.v5-provider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 0;
+  border-bottom: 1px dashed #EFE2D3;
+}
+.v5-provider-row:last-child { border-bottom: none; padding-bottom: 0; }

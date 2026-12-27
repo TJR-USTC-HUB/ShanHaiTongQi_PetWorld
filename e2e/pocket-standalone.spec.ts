@@ -21,13 +21,12 @@ async function loginPet(page: Page): Promise<Pet> {
   return pets.find((p: Pet) => p.name === name);
 }
 
-test("独立P1与档案记录分段Tab互切，聊天SSE、焦点循环、番茄钟与370宽适配", async ({ page }) => {
+test("从宠物档案进入独立口袋陪伴，聊天SSE、焦点循环、番茄钟与370宽适配", async ({ page }) => {
   const pet = await loginPet(page);
   await page.setViewportSize({ width: 370, height: 718 });
   await page.goto(`/mobile/archive?petId=${pet.id}`);
-  await expect(page.getByRole("heading", { name: "小鱼干存折" })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "档案与记录" })).toBeVisible();
-  await page.getByRole("tab", { name: "口袋陪伴" }).click();
+  await expect(page.getByRole("heading", { name: "毛孩子档案" })).toBeVisible();
+  await page.getByTestId(`pet-card-${pet.id}`).getByRole("link", { name: "口袋陪伴" }).click();
   await expect(page).toHaveURL(/\/mobile\/pocket\?/);
   await expect(page.getByLabel("选择口袋空间的宠物")).toHaveValue(pet.id);
   const stage = page.getByRole("region", { name: `${pet.name}的口袋陪伴舞台` });

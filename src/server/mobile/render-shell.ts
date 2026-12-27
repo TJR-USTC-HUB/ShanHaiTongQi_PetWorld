@@ -67,9 +67,9 @@ export async function renderMobileShell(request: NextRequest, section: MobileSec
     .replace('<script src="https://cdn.tailwindcss.com"></script>', '<link rel="stylesheet" href="/mobile-v2/shell.css">')
     .replace(
       "</head>",
-      `<link rel="stylesheet" href="/mobile-v2/archive-bridge.css?v=20261213j"><link rel="stylesheet" href="/mobile-v2/approved-adjustments.css?v=20261213j"><link rel="stylesheet" href="/mobile-v2/order-aftersales.css?v=20261213j"><link rel="stylesheet" href="/mobile-v2/service-cards.css?v=20261213j"><link rel="stylesheet" href="/mobile-v2/companion-home.css?v=20261213-home-restored"><script>window.PetWorldEntry="/mobile";window.__MOBILE_ROUTE_CONFIG__=${boot};</script></head>`,
+      `<script>window.PetWorldEntry="/mobile";window.__MOBILE_ROUTE_CONFIG__=${boot};</script></head>`,
     )
-    .replace("</body>", '<script src="/mobile-v2/archive-bridge.js?v=20261213-home-restored" defer></script><script src="/mobile-v2/floating-controls.js?v=20261213-home-restored" defer></script><script src="/mobile-v2/order-aftersales.js?v=20261213j" defer></script></body>');
+    .replace("</body>", '<script src="/mobile-v2/archive-bridge.js?v=20261228archive" defer></script><script src="/mobile-v2/floating-controls.js?v=20261228archive" defer></script><script src="/mobile-v2/order-aftersales.js?v=20261213j" defer></script></body>');
 
   return new Response(html, {
     headers: {

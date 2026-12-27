@@ -1,0 +1,417 @@
+/* W06 星海时光馆 · 图11/12/26 局部轻拟物。挂载：pocket.html 增加本文件 link（见九窗口线稿/06 接入说明）。 */
+
+/* ================= W06 时光馆 · 图11/12 ================= */
+body[data-pocket-standalone][data-night] .keepsake-immersive.ks-stage {
+  background: #0d1424;
+}
+
+body[data-pocket-standalone] .ks-top-grad {
+  height: 148px;
+  background: linear-gradient(
+    180deg,
+    rgba(8, 12, 24, 0.62) 0%,
+    rgba(8, 12, 24, 0.18) 55%,
+    rgba(8, 12, 24, 0) 100%
+  );
+}
+
+body[data-pocket-standalone] .ks-title-plaque {
+  max-width: min(58vw, 220px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "ZCOOL KuaiLe", "KaiTi", "Ma Shan Zheng", cursive;
+  font-weight: 400;
+  letter-spacing: 0.04em;
+  background:
+    linear-gradient(160deg, rgba(255, 236, 204, 0.28), rgba(120, 84, 40, 0.22)),
+    rgba(28, 22, 16, 0.42);
+  border: 1px solid rgba(232, 196, 140, 0.55);
+  box-shadow: inset 0 1px 0 rgba(255, 236, 200, 0.35), 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+body[data-pocket-standalone] .ks-sources {
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+}
+
+body[data-pocket-standalone] .ks-speech {
+  color: #f6e2b8;
+  font-family: "ZCOOL KuaiLe", "KaiTi", "Ma Shan Zheng", cursive;
+  font-size: 14px;
+  background: rgba(12, 16, 28, 0.42);
+  border-color: rgba(246, 210, 150, 0.34);
+  text-shadow: 0 1px 8px rgba(0, 0, 0, 0.35);
+}
+
+body[data-pocket-standalone] .ks-talk-btn {
+  gap: 10px;
+  font-family: "ZCOOL KuaiLe", "KaiTi", "Ma Shan Zheng", cursive;
+  background: linear-gradient(155deg, #fff0d4, #efc08a 55%, #e0a868);
+  border: 1px solid rgba(255, 236, 210, 0.85);
+  box-shadow: inset 0 1px 0 #fffdf6, 0 8px 22px rgba(210, 140, 70, 0.35);
+}
+
+body[data-pocket-standalone] .ks-mic-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+  background: linear-gradient(145deg, #f08a45, #d45a18);
+  color: #fff8ef;
+  box-shadow: 0 2px 6px rgba(160, 70, 20, 0.35);
+  flex-shrink: 0;
+}
+
+body[data-pocket-standalone] .ks-mic-badge svg {
+  width: 15px;
+  height: 15px;
+  stroke: currentColor;
+}
+
+body[data-pocket-standalone] .ks-dock-3 {
+  gap: 10px;
+}
+
+body[data-pocket-standalone] .ks-tool {
+  min-height: 64px;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 18px 18px 22px 22px;
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(255, 236, 200, 0.18), transparent 55%),
+    linear-gradient(160deg, rgba(40, 52, 78, 0.78), rgba(14, 18, 34, 0.88));
+  border: 1px solid rgba(228, 184, 107, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 222, 160, 0.22), 0 4px 12px rgba(3, 8, 24, 0.45);
+}
+
+body[data-pocket-standalone] .ks-cloud-ico {
+  width: 34px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 40% 40% 45% 45%;
+  background: linear-gradient(160deg, rgba(255, 236, 200, 0.28), rgba(180, 140, 80, 0.18));
+  border: 1px solid rgba(240, 210, 150, 0.4);
+}
+
+body[data-pocket-standalone] .ks-cloud-ico svg {
+  width: 16px;
+  height: 16px;
+}
+
+body[data-pocket-standalone] .ks-caption {
+  letter-spacing: 0.06em;
+  color: rgba(255, 236, 210, 0.72);
+}
+
+/* 图12 来信 */
+body[data-pocket-standalone] .sheet:has(.ks-letter-panel) {
+  background: linear-gradient(165deg, #fff8ee, #f6e2c8);
+}
+
+body[data-pocket-standalone] .ks-letter-panel {
+  position: relative;
+}
+
+body[data-pocket-standalone] .ks-letter-panel::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 6px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 40% 35%, #ffb078, #d85a20 62%, #9a3a12 100%);
+  box-shadow: 0 4px 10px rgba(140, 50, 10, 0.28);
+  pointer-events: none;
+}
+
+body[data-pocket-standalone] .ks-letter-intro {
+  padding-left: 42px;
+}
+
+body[data-pocket-standalone] .ks-letter-paper {
+  border-radius: 14px;
+  border: 1px solid #e6c4a0;
+  background:
+    repeating-linear-gradient(
+      transparent,
+      transparent 27px,
+      rgba(210, 170, 130, 0.28) 28px
+    ),
+    #fffaf2;
+  box-shadow: inset 0 1px 0 #fff, inset 0 -2px 0 rgba(160, 100, 50, 0.06);
+  overflow: hidden;
+}
+
+body[data-pocket-standalone] .ks-letter-field {
+  border: 0 !important;
+  background: transparent !important;
+  min-height: 128px;
+  line-height: 28px;
+  padding: 10px 14px 28px;
+  resize: vertical;
+}
+
+body[data-pocket-standalone] .ks-letter-submit {
+  margin-top: 4px;
+}
+
+body[data-pocket-standalone] .ks-letter-history {
+  margin-top: 18px;
+  gap: 12px;
+}
+
+body[data-pocket-standalone] .ks-letter-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 8px 12px;
+  align-items: start;
+  padding: 12px 14px;
+}
+
+body[data-pocket-standalone] .ks-letter-date {
+  grid-row: 1 / span 2;
+  min-width: 46px;
+  padding: 8px 6px;
+  text-align: center;
+  border-radius: 4px;
+  border: 1px dashed #e08a45;
+  color: #c45a18;
+  background: #fff4e8;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+body[data-pocket-standalone] .ks-letter-owner {
+  margin: 0;
+  grid-column: 2;
+}
+
+body[data-pocket-standalone] .ks-letter-reply-row {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+body[data-pocket-standalone] .ks-letter-mode {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  color: #8a4a18;
+  background: #ffe8d2;
+  border: 1px solid #f0c49a;
+}
+
+body[data-pocket-standalone] .ks-letter-reply {
+  margin: 0;
+  background: #fffdf8;
+}
+
+/* ================= W06 纪念 · 图26 ================= */
+body[data-pocket-standalone] .ks-confirm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+body[data-pocket-standalone] .ks-confirm-hero {
+  display: grid;
+  place-items: center;
+  min-height: 96px;
+  border-radius: 18px;
+  border: 1px solid #e8c6a0;
+  background:
+    radial-gradient(circle at 70% 30%, rgba(255, 210, 140, 0.55), transparent 45%),
+    linear-gradient(160deg, #2a3558, #141c32 70%);
+  color: #ffe9c4;
+  overflow: hidden;
+  position: relative;
+}
+
+body[data-pocket-standalone] .ks-confirm-hero::after {
+  content: "";
+  position: absolute;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  right: 18%;
+  top: 22%;
+  background: radial-gradient(circle at 35% 35%, #ffe7b0, #f0b060 55%, transparent 72%);
+  box-shadow: 0 0 24px rgba(240, 180, 90, 0.45);
+  opacity: 0.9;
+}
+
+body[data-pocket-standalone] .ks-confirm-moon {
+  position: relative;
+  z-index: 1;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 236, 200, 0.16);
+  border: 1px solid rgba(255, 220, 160, 0.4);
+}
+
+body[data-pocket-standalone] .ks-confirm-moon svg {
+  width: 22px;
+  height: 22px;
+}
+
+body[data-pocket-standalone] .ks-confirm-badge {
+  align-self: flex-start;
+  display: inline-flex;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #8a4210;
+  background: #ffe7cf;
+  border: 1px solid #f0c49a;
+}
+
+body[data-pocket-standalone] .ks-confirm-panel .intro {
+  margin-bottom: 0;
+}
+
+body[data-pocket-standalone] .ks-confirm-panel .note {
+  background: #fff6ea;
+  border: 1px solid #ebc8a4;
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  color: #6a4a32;
+}
+
+body[data-pocket-standalone] .ks-confirm-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+body[data-pocket-standalone] .ks-sources-panel .intro {
+  margin-bottom: 8px;
+}
+
+body[data-pocket-standalone] .ks-source-row {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: 10px 12px;
+  align-items: start;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid #e8c6a0;
+  background: linear-gradient(150deg, #fffaf2, #f8e6d0);
+  box-shadow: inset 0 1px 0 #fffdf8, 0 4px 10px rgba(120, 70, 30, 0.08);
+}
+
+body[data-pocket-standalone] .ks-source-ico {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, #ffe4c8, #f0c49a);
+  color: #8a4210;
+  border: 1px solid #efc39a;
+}
+
+body[data-pocket-standalone] .ks-source-ico svg {
+  width: 18px;
+  height: 18px;
+}
+
+body[data-pocket-standalone] .ks-source-body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+body[data-pocket-standalone] .ks-source-body h3 {
+  font-size: 14.5px;
+  color: #3b2412;
+}
+
+body[data-pocket-standalone] .ks-source-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+body[data-pocket-standalone] .ks-source-thumbs button {
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid #e6c4a0;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(100, 60, 20, 0.12);
+}
+
+body[data-pocket-standalone] .ks-source-thumbs img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+body[data-pocket-standalone] .ks-source-motion {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+body[data-pocket-standalone] .ks-source-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+body[data-pocket-standalone] .sheet:has(.ks-sources-panel) .preview-media,
+body[data-pocket-standalone] .sheet .preview-media {
+  width: 100%;
+  max-height: min(52dvh, 420px);
+  object-fit: contain;
+  border-radius: 14px;
+  background: #1a2030;
+  border: 1px solid #e6c4a0;
+}
+
+@media (max-width: 360px) {
+  body[data-pocket-standalone] .ks-title-plaque {
+    max-width: 42vw;
+    font-size: 11px;
+    padding-inline: 8px;
+  }
+
+  body[data-pocket-standalone] .ks-tool {
+    font-size: 10.5px;
+    min-height: 58px;
+  }
+
+  body[data-pocket-standalone] .ks-letter-card {
+    grid-template-columns: 1fr;
+  }
+
+  body[data-pocket-standalone] .ks-letter-date {
+    grid-row: auto;
+    width: fit-content;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body[data-pocket-standalone] .ks-confirm-hero::after {
+    box-shadow: none;
+  }
+}

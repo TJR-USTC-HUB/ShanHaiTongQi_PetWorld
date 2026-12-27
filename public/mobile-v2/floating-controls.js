@@ -18,6 +18,7 @@
     if (bindings.has(el)) return;
     let drag = null, moved = false, suppressUntil = 0, scope = '';
     let position = { side: 'right', fraction: .48 };
+    let customPosition = false;
     const key = () => `pw-floating:${currentScope()}:${el.dataset.floatKey || el.id}`;
     function place() {
       if (!el.isConnected) { bindings.delete(el); return; }
@@ -26,12 +27,25 @@
         scope = currentScope();
         const homeTour = el.id === 'sh-tour-reopen' && location.pathname === '/mobile/home';
         position = { side: 'right', fraction: homeTour ? .59 : .48 };
-        try { const saved = JSON.parse(localStorage.getItem(key()) || 'null'); if (saved && ['left','right'].includes(saved.side) && Number.isFinite(saved.fraction)) position = saved; } catch {}
+        customPosition = false;
+        try {
+          const saved = JSON.parse(localStorage.getItem(key()) || 'null');
+          if (saved && ['left', 'right'].includes(saved.side) && Number.isFinite(saved.fraction)) {
+            position = saved;
+            customPosition = true;
+          }
+        } catch {}
       }
       const b = limits(el);
+      const archiveHeader = !customPosition && el.id === 'sh-tour-reopen'
+        ? document.querySelector('#app-frame[data-page="owner:archive"] > .status-shell')?.getBoundingClientRect()
+        : null;
+      const top = archiveHeader
+        ? Math.max(archiveHeader.top, archiveHeader.bottom - el.offsetHeight)
+        : b.top + clamp(position.fraction, 0, 1) * (b.bottom - b.top);
       el.style.position = 'fixed'; el.style.right = 'auto'; el.style.bottom = 'auto'; el.style.transform = 'none';
       el.style.left = `${position.side === 'left' ? b.left : b.right}px`;
-      el.style.top = `${b.top + clamp(position.fraction,0,1) * (b.bottom-b.top)}px`;
+      el.style.top = `${top}px`;
     }
     el.style.touchAction = 'none';
     el.addEventListener('pointerdown', event => {
@@ -51,6 +65,7 @@
       if (moved) {
         const b=limits(el),r=el.getBoundingClientRect();
         position={side:r.left<(b.left+b.right)/2?'left':'right',fraction:(r.top-b.top)/Math.max(1,b.bottom-b.top)};
+        customPosition = true;
         try { localStorage.setItem(key(),JSON.stringify(position)); } catch {}
         suppressUntil=Date.now()+500;
       }

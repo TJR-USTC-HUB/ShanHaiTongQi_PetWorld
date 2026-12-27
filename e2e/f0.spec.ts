@@ -13,6 +13,6 @@ for (const demoKey of ["A", "B"]) {
     await expect(page.locator("#app-nav")).toContainText("服务");
     await expect(page.locator("#app-nav")).toContainText("档案");
     await expect(page.locator("#app-nav")).toContainText("我的");
-    await expect(page.getByRole("heading", { name: "小鱼干存折" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "毛孩子档案" })).toBeVisible();
   });
 }
