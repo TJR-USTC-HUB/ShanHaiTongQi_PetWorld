@@ -139,7 +139,8 @@
       if (pendingReset) {
         pendingReset = false;
         void fetchPetsPage({ reset: true });
-      } else if (appState.currentPage === "archive") {
+      } else if (appState.currentPage === "archive" && !(activeModal === "edit-manual" && owner.editingPetId)) {
+        // Closing the editor redraws the list. A background fetch must not reset the form or its focus.
         renderCurrentPage();
       }
     }
@@ -158,6 +159,22 @@
     return `<svg class="archive-art ${className}" width="${width}" height="${height}" viewBox="${viewBox}" aria-hidden="true" focusable="false"><image href="/mobile-v2/me-art/art.png" width="941" height="1672"/></svg>`;
   }
 
+  function detailGlyph(name) {
+    const paths = {
+      "owner-publish-paw": "M12 21 3.7 13C-2 6.6 6.4 0 12 6.4 17.6 0 26 6.6 20.3 13Z",
+      "owner-feed-bowl": "M4 10H20L23 19Q12 23 1 19ZM5 10Q4 5 9 6Q11 1 15 5Q20 4 19 10",
+      "owner-alert-warning": "M21 12A9 9 0 1 1 3 12 9 9 0 1 1 21 12M6 6 18 18",
+      "owner-message-bell": "M5 11Q5 5 12 4Q19 5 19 11V14L22 18H2L5 14ZM12 4V2M10 21Q12 23 14 21",
+      edit: "M3 21 4 16 17 3Q18 2 19 3L21 5Q22 6 21 7L8 20ZM14 6 18 10",
+      magic: "M13 3Q14 10 21 11Q14 12 13 19Q12 12 5 11Q12 10 13 3ZM5 16V22M2 19H8",
+      archive: "M2 4H22V9H2ZM5 9V20H19V9M10 13H14",
+      export: "M4 12V21H20V12M12 15V2M7 7 12 2 17 7",
+      star: "M12 2 15 8 22 9 17 14 18 21 12 18 6 21 7 14 2 9 9 8Z",
+    };
+    if (name === "owner-care-agreement") return '<i class="detail-print" aria-hidden="true"></i>';
+    return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" stroke-linecap="round"><path d="${paths[name]}"/></svg>`;
+  }
+
   function archiveHeader() {
     return `<header class="archive-journal-head">
       ${archiveArt("0 0 413 104", "archive-head-blossom")}
@@ -170,11 +187,12 @@
   }
 
   function avatarHtml(pet, allowUpload = false) {
+    const photo = window.ownerPetPhoto(pet);
     return `<div class="archive-pet-photo">
       ${allowUpload ? '<span class="archive-pet-clip" aria-hidden="true">' + window.petWorldIcon("owner", "owner-publish-paw", 22, true) + '</span>' : ""}
       <div class="v2-pet-avatar">
         <span aria-hidden="true">${petIcon(pet, 36)}</span>
-        ${pet.avatarMediaId ? `<img data-pet-avatar src="/api/media/${pathId(pet.avatarMediaId)}" alt="${h(pet.name)}的照片" onerror="this.remove()">` : ""}
+        ${photo ? `<img data-pet-avatar src="${h(photo)}" alt="${h(pet.name)}的照片" onerror="this.remove()">` : ""}
       </div>
       ${allowUpload ? `<button type="button" data-pet-id="${h(pet.id)}" onclick="event.stopPropagation(); ownerPickPetAvatar(this.dataset.petId)" class="v2-pet-avatar-btn archive-action" aria-label="更换${h(pet.name)}的照片">${window.petWorldIcon("owner", "owner-camera-evidence", 15)}<span>换照片</span></button>` : ""}
     </div>`;
@@ -308,7 +326,7 @@
         profile.weight ? profileText(profile.weight) : "",
       ].filter((tag) => tag && tag !== "出生信息待补充");
       const detailFacts = [
-        ["基本信息", basicTags.length ? basicTags.join(" · ") : "待补充", "owner-care-agreement"],
+        ["基本信息", basicTags.length ? basicTags : "待补充", "owner-care-agreement"],
         ["性格特点", profileText(profile.personality), "owner-publish-paw"],
         ["饮食安排", profileText(profile.diet), "owner-feed-bowl"],
         ["饮食禁忌", profileText(profile.taboos), "owner-alert-warning"],
@@ -318,21 +336,22 @@
         <div class="v3-modal-card v5-modal-scroll archive-journal-sheet archive-detail-sheet" role="dialog" aria-modal="true" aria-label="${h(pet.name)}档案详情">
           <div class="v2-modal-head">
             <h3 class="v2-modal-title">${h(pet.name)} · 档案详情${isArchived ? "（已归档）" : ""}</h3>
-            <button type="button" class="v2-modal-close" onclick="ownerCloseArchiveModal()" aria-label="关闭">关闭</button>
+            <button type="button" class="v2-modal-close" onclick="ownerCloseArchiveModal()" aria-label="关闭">×</button>
           </div>
           <div class="archive-detail-portrait">
-            ${archiveArt("665 187 270 235", "archive-detail-art")}
+            <span class="archive-detail-art" aria-hidden="true"></span>
             ${avatarHtml(pet)}
             <div class="archive-pet-identity">
               <strong class="v2-pet-name archive-detail-name-badge">${window.petWorldIcon("owner", "owner-publish-paw", 16, true)}<span>${h(pet.name)}</span></strong>
               ${isArchived ? '<span class="v2-meta-pill">已归档</span>' : ""}
             </div>
           </div>
+          <section class="detail-inset">
           <dl class="archive-pet-facts archive-pet-facts-detail archive-detail-fact-pills">
             ${detailFacts.map(([label, value, icon]) => `
               <div class="archive-pet-fact" data-fact="${icon}">
-                <dt><span class="archive-fact-icon">${window.petWorldIcon("owner", icon, 20, true)}</span><span>${h(label)}</span></dt>
-                <dd${value === "待补充" ? ' class="is-missing"' : ""}><span class="archive-detail-pill">${h(value)}</span></dd>
+                <dt><span class="archive-fact-icon">${detailGlyph(icon)}</span><span>${h(label)}</span></dt>
+                <dd${value === "待补充" ? ' class="is-missing"' : ""}>${[value].flat().map(tag => `<span class="archive-detail-pill">${h(tag)}</span>`).join("")}</dd>
               </div>`).join("")}
           </dl>
           ${profile.customFields.length ? `<div class="v3-detail-row">
@@ -340,20 +359,21 @@
             <div class="space-y-1 mt-1">${profile.customFields.map((f) => `<div class="text-xs text-[#3B2B21]"><strong>${h(f.label)}：</strong>${h(f.value)}</div>`).join("")}</div>
           </div>` : ""}
           <div class="v2-dual-create archive-detail-edit-actions">
-            <button type="button" onclick="ownerStartPetEdit('manual')" class="v2-btn-outline">${window.petWorldIcon("owner", "owner-care-agreement", 16)}<span>手动修改</span></button>
-            <button type="button" onclick="ownerStartPetEdit('ai')" class="v2-btn-solid">${window.petWorldIcon("owner", "owner-publish-paw", 16, true)}<span>请小栖整理</span></button>
+            <button type="button" onclick="ownerStartPetEdit('manual')" class="v2-btn-outline">${detailGlyph("edit")}<span>手动修改</span></button>
+            <button type="button" onclick="ownerStartPetEdit('ai')" class="v2-btn-solid">${detailGlyph("magic")}<span>请小栖整理</span></button>
           </div>
+          </section>
           <div class="archive-detail-menu" data-testid="pet-archive-action-box">
             <button type="button" data-testid="pet-archive-toggle" class="archive-detail-menu-row" onclick="ownerToggleArchivePet('${h(pet.id)}', ${isArchived ? "false" : "true"})" ${owner.busy ? "disabled" : ""}>
-              <span class="archive-detail-menu-label">${window.petWorldIcon("owner", "owner-care-agreement", 18)}<span>${isArchived ? "恢复此档案" : "归档此档案"}</span></span>
+              <span class="archive-detail-menu-label">${detailGlyph("archive")}<span>${isArchived ? "恢复此档案" : "归档此档案"}</span></span>
               <span class="archive-detail-menu-chevron" aria-hidden="true">${ICONS.next}</span>
             </button>
             <a class="archive-detail-menu-row" href="/api/pets/${pathId(pet.id)}/pocket/export" download>
-              <span class="archive-detail-menu-label">${window.petWorldIcon("owner", "owner-camera-evidence", 18)}<span>导出档案与记录</span></span>
+              <span class="archive-detail-menu-label">${detailGlyph("export")}<span>导出档案与记录</span></span>
               <span class="archive-detail-menu-chevron" aria-hidden="true">${ICONS.next}</span>
             </a>
             <a class="archive-detail-menu-row" href="${keepsakeHref}">
-              <span class="archive-detail-menu-label">${window.petWorldIcon("owner", "owner-message-bell", 18)}<span>${pocketInfo?.twin?.keepsakeEnabledAt ? "回到星海时光馆" : "星海时光馆"}</span></span>
+              <span class="archive-detail-menu-label">${detailGlyph("star")}<span>${pocketInfo?.twin?.keepsakeEnabledAt ? "回到星海时光馆" : "星海时光馆"}</span></span>
               <span class="archive-detail-menu-chevron" aria-hidden="true">${ICONS.next}</span>
             </a>
           </div>
@@ -401,7 +421,7 @@
             <div class="grid grid-cols-2 gap-2">${input("species", "种类", pet.species, true)}${input("birthApprox", "年龄 / 出生信息", pet.birthApprox || "")}</div>
             <div class="grid grid-cols-2 gap-2">${input("color", "毛色", profile.color || "")}${input("weight", "体重", profile.weight || "")}</div>
             ${textarea("personality", "性格")}${textarea("diet", "饮食")}
-            ${textarea("taboos", "禁忌")}${textarea("healthNotes", "健康备注")}${textarea("careNotes", "照护提醒")}
+            ${textarea("taboos", "禁忌")}${textarea("healthNotes", "健康备注")}${textarea("careNotes", "照护提醒（含就医与用药）")}
             ${customRowsHtml()}
             <div class="flex gap-2 pt-2">
               <button type="submit" ${owner.busy ? "disabled" : ""} class="v2-btn-solid flex-1">保存档案</button>

@@ -12,10 +12,8 @@
   const TRANSIENT_STATUS = ['正在打开…', '正在处理…', '正在返回上一步…'];
   const COMPASS_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polygon points="15.5 8.5 13.5 13.5 8.5 15.5 10.5 10.5 15.5 8.5"/></svg>';
   const BOOK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 5.5v16"/><path d="M9 8h6M9 12h4"/></svg>';
-  const SPARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z"/></svg>';
 
   let activeHighlight = null;
-  let activeTagLabel = '';
   let lastScrollKey = '';
   let rafId = 0;
   let viewportRaf = 0;
@@ -30,25 +28,6 @@
   let moveTimer = 0;
   let tourAnimDir = 'next';
   let lastRenderedStep = 0;
-
-  function progressRatio(step) {
-    return Math.min(1, Math.max(1, clampStep(step)) / 6);
-  }
-
-  function applyProgressFill(fill, ratio, animate) {
-    if (!fill) return;
-    if (!animate) {
-      fill.style.transition = 'none';
-      fill.style.setProperty('--p', String(ratio));
-      fill.style.width = `${(ratio * 100).toFixed(4)}%`;
-      void fill.offsetWidth;
-      fill.style.transition = '';
-      return;
-    }
-    fill.style.transition = '';
-    fill.style.setProperty('--p', String(ratio));
-    fill.style.width = `${(ratio * 100).toFixed(4)}%`;
-  }
 
   function lockTourStep(step) {
     const st = getOrInitState();
@@ -66,16 +45,17 @@
     const lock = st.stepLock;
     if (!lock || !Number.isFinite(Number(lock.step))) return pageStep;
     const locked = clampStep(lock.step);
-    if (lock.page === page) return locked;
+    // Opening a detail sheet can advance the lesson without changing the URL.
     if (pageStep > locked) {
       st.stepLock = null;
       return pageStep;
     }
+    if (lock.page === page) return locked;
     st.stepLock = { step: locked, page };
     return locked;
   }
 
-  function syncTourProgress(card, step, animateFromStep) {
+  function syncTourProgress(card, step) {
     if (!card) return;
     const dots = card.querySelector('.sh-tour-dots');
     const marks = card.querySelectorAll('.sh-tour-bars span');
@@ -93,7 +73,6 @@
       mark.classList.toggle('active', n === next);
     });
 
-    card.dataset.progressStep = String(next);
     lastRenderedStep = next;
   }
 
@@ -157,7 +136,6 @@
   function removeSpotlight() {
     stopSpotlightTrack();
     document.getElementById('sh-tour-spotlight')?.remove();
-    document.getElementById('sh-tour-tag')?.remove();
     document.getElementById('sh-tour-backdrop-full')?.remove();
     for (const id of ['t', 'b', 'l', 'r']) {
       document.getElementById(`sh-tour-blur-${id}`)?.remove();
@@ -264,7 +242,6 @@
       activeHighlight.classList.remove('sh-tour-highlight');
       activeHighlight = null;
     }
-    activeTagLabel = '';
   }
 
   function getClippedTargetRect(el) {
@@ -336,21 +313,6 @@
     );
   }
 
-  function avoidRectForTarget(target) {
-    const t = target.getBoundingClientRect();
-    const tag = document.getElementById('sh-tour-tag');
-    if (!tag) {
-      return { top: t.top, left: t.left, right: t.right, bottom: t.bottom };
-    }
-    const g = tag.getBoundingClientRect();
-    return {
-      top: Math.min(t.top, g.top),
-      left: Math.min(t.left, g.left),
-      right: Math.max(t.right, g.right),
-      bottom: Math.max(t.bottom, g.bottom),
-    };
-  }
-
   function estimatePosClass(preferPos, target) {
     const pocketTight = document.body.hasAttribute('data-pocket-standalone') && !document.querySelector('.bottom-nav');
     if (!target) {
@@ -393,7 +355,7 @@
       if (!order.includes(pos)) order.push(pos);
     }
 
-    const avoid = avoidRectForTarget(target);
+    const avoid = target.getBoundingClientRect();
     for (const pos of order) {
       card.className = `sh-tour-card ${pos}`;
       const c = card.getBoundingClientRect();
@@ -411,7 +373,6 @@
 
     if (!activeHighlight || !isVisible(activeHighlight)) {
       document.getElementById('sh-tour-spotlight')?.remove();
-      document.getElementById('sh-tour-tag')?.remove();
       clearDimPanels();
       if (!document.getElementById('sh-tour-backdrop-full')) {
         const bg = document.createElement('div');
@@ -457,42 +418,15 @@
     spot.style.borderRadius = `${rect.radius}px`;
 
     const vw = window.innerWidth;
-    const vh = window.innerHeight;
     const guide = document.getElementById('sh-tour-card');
     const bounds = guide.getBoundingClientRect();
     const above = bounds.bottom < rect.top;
     const room = above ? rect.top - bounds.bottom : bounds.top - rect.bottom;
-    const arrow = guide.dataset.intro === 'true' && room > 44 && vw < 940;
+    const arrow = room > 32 && vw < 940;
     spot.classList.toggle('point-up', arrow && !above);
     spot.classList.toggle('point-down', arrow && above);
     spot.style.setProperty('--arrow-space', Math.max(0, Math.min(88, room - 5)) + 'px');
 
-    if (activeTagLabel) {
-      let tag = document.getElementById('sh-tour-tag');
-      if (!tag) {
-        tag = document.createElement('div');
-        tag.id = 'sh-tour-tag';
-        tag.className = 'sh-tour-tag';
-        tag.setAttribute('aria-hidden', 'true');
-        document.body.appendChild(tag);
-      }
-      if (tag.dataset.label !== activeTagLabel) {
-        tag.dataset.label = activeTagLabel;
-        tag.innerHTML = `${SPARK_SVG}<span>${activeTagLabel}</span>`;
-      }
-      const tagRect = tag.getBoundingClientRect();
-      const tagW = tagRect.width || 156;
-      const tagH = tagRect.height || 26;
-      const clampedLeft = Math.max(8, Math.min(vw - tagW - 8, rect.left));
-      let tagTop = rect.top - tagH - 8;
-      if (tagTop < 8) {
-        tagTop = Math.min(vh - tagH - 8, rect.bottom + 8);
-      }
-      tag.style.left = `${clampedLeft}px`;
-      tag.style.top = `${tagTop}px`;
-    } else {
-      document.getElementById('sh-tour-tag')?.remove();
-    }
   }
 
   function startSpotlightTrack(ms = 750) {
@@ -569,25 +503,26 @@
       if (errEl && isVisible(errEl)) {
         return {
           step: 6,
-          title: '提示：当前宠物暂不满足开启条件',
-          desc: '系统检测到这只宠物仍有进行中的照护订单。为保护在途服务记录的真实性，订单结束前不会开启星海时光馆；本次操作不会丢失任何已留存的照片、明信片与原声。',
+          title: '订单结束后再点亮',
+          desc: '这只宠物还有进行中的订单。关闭提示即可回到日常空间。',
           hint: '点右上角关闭，待订单结束后再开启',
-          tagLabel: '点这里关闭弹窗',
           preferPos: 'top-tight',
           target: confirmDialog.querySelector('[data-action="close"]'),
           primaryLabel: '我知道了',
           onPrimary: () => confirmDialog.querySelector('[data-action="close"]')?.click(),
         };
       }
-      const confirmBtn = confirmDialog.querySelector('[data-action="enable-keepsake"]') || confirmDialog.querySelector('[data-action="confirm-next"]');
+      const enable = confirmDialog.querySelector('[data-action="enable-keepsake"]');
+      const confirmBtn = enable || confirmDialog.querySelector('[data-action="confirm-next"]');
       return {
         step: 6,
-        title: '确认点亮「星海时光馆」',
-        desc: '星海时光馆采用温和的两步确认机制，开启后历史照片、明信片与原声都会完整保留，且随时可以暂切回日常口袋视图。',
+        title: enable ? '是否点亮星海时光馆？' : '了解星海时光馆',
+        desc: enable ? '点亮后将暂停未完成的照护提醒。请在下方自行确认，也可结束引导。' : '保留过去的照片和原声。请先阅读说明，再做决定。',
         hint: '点击高亮的确认按钮进入深夜夜灯舞台',
-        tagLabel: '点这里确认点亮',
         preferPos: 'top-tight',
         target: confirmBtn,
+        // The mode change stays on the product's explicit confirmation control.
+        ...(enable ? { primaryLabel: '结束引导', onPrimary: completeTour } : {}),
       };
     }
 
@@ -595,10 +530,9 @@
     if (sourcesDialog) {
       return {
         step: 6,
-        title: '四维真实溯源，每份回忆都有来处',
-        desc: '这里分外观照片、习惯动作、微表情互动与主人确认原声四个维度留存真实来源。体验完毕即可点击「完成教程」结束本次导览。',
+        title: '每份回忆都有来处',
+        desc: '在这里查看照片、动作、表情和原声的来源。',
         hint: '体验完毕后点击「完成教程」即可',
-        tagLabel: '',
         preferPos: 'top-tight',
         target: null,
         primaryLabel: '完成教程',
@@ -610,14 +544,13 @@
     if (page === 'home' && view === 'home') {
       const owner = window.petWorldOwner;
       if (owner && owner.loading) return null;
-      const seedBtn = firstVisible(['.home-seed-sample[data-seed-sample]', '[data-seed-sample]']);
+      const seedBtn = firstVisible(['[data-seed-sample]']);
       if (seedBtn) {
         return {
           step: 1,
           title: '一键导入示例猫咪「奶牛」',
-          desc: '点击下一步，导入奶牛的档案，看看它的明信片和原声。',
+          desc: '先体验一份完整档案，了解怎样管理爱宠信息。',
           hint: '点击高亮按钮导入并进入下一步',
-          tagLabel: '',
           preferPos: 'bottom',
           target: seedBtn,
         };
@@ -628,29 +561,18 @@
         if (clampStep(st.step) < 2) {
           return {
             step: 1,
-            title: '先从首页开始新手体验',
-            desc: '示例档案已经就绪。点击「下一步」继续，高亮「毛孩子档案」卡片，进入口袋陪伴路线。',
-            hint: '点击「下一步」继续第 2 步',
-            tagLabel: '',
+            title: '从毛孩子档案开始',
+            desc: '已有档案，可以直接体验口袋陪伴。',
+            hint: '点击「毛孩子档案」进入第 2 步',
             preferPos: 'bottom',
-            target: null,
-            primaryLabel: '下一步',
-            onPrimary: () => {
-              tourAnimDir = 'next';
-              const from = clampStep(getOrInitState().step);
-              const next = lockTourStep(2);
-              const card = document.getElementById('sh-tour-card');
-              if (card) syncTourProgress(card, next, from);
-              scheduleRender();
-            },
+            target: archiveCard,
           };
         }
         return {
           step: 2,
-          title: '打开「毛孩子档案」进入口袋陪伴',
-          desc: '点击「毛孩子档案」卡片，随后即可切入奶牛的口袋陪伴空间，体验摸摸头、25 分钟专注陪伴与一键换场景。',
+          title: '打开毛孩子档案',
+          desc: '查看宠物资料，再从档案进入口袋陪伴。',
           hint: '点击高亮卡片继续第 2 步',
-          tagLabel: '点这里打开毛孩子档案',
           preferPos: 'bottom',
           target: archiveCard,
         };
@@ -660,19 +582,19 @@
 
     // 2) P4 星海时光馆主舞台（兼容 V5 .keepsake-immersive 与 main .night-page）
     if (page === 'keepsake' || firstVisible(['.keepsake-immersive', '.night-page'])) {
+      if (firstVisible(['.pocket-loading'])) return null;
       const sourcePill = firstVisible([
         '.keepsake-immersive [data-action="sources"]',
         '.night-page .source-pill',
         '[data-action="sources"]',
-        '.keepsake-immersive .ks-talk-btn',
-        '.night-page .hold-talk',
       ]);
+      // The URL changes while the previous pocket scene is still mounted.
+      if (!sourcePill) return null;
       return {
         step: 6,
-        title: '沉浸式 1:1「星海时光馆」',
-        desc: '由历次服务实拍重建的深夜夜灯舞台：点顶部高亮的「记忆溯源」查看形态、动作、表情、声音四维来源，还可点习惯动作、按住说话；右上角菜单可随时暂切回日常视图。',
+        title: '在星海重温回忆',
+        desc: '点「记忆溯源」查看影像和原声的来处。右上角可切回日常。',
         hint: '体验完毕后点击「完成教程」即可',
-        tagLabel: '点这里查看四维溯源',
         preferPos: 'top',
         target: sourcePill,
         primaryLabel: '完成教程',
@@ -685,10 +607,9 @@
       const collectBtn = firstVisible(['[data-action="collect"]']);
       return {
         step: 3,
-        title: '拆看照护明信片，收入手账',
-        desc: '上方是第一视角手账小剧场（点右下拍立得可回查实拍原图），下方可试听并勾选确认真实原声，再点底部高亮按钮前往名场面表情包与原声手账。',
+        title: '拆开照护明信片',
+        desc: '看看照护照片，听听现场原声。点下方按钮打开收藏手账。',
         hint: '点击高亮主按钮前往表情包与原声手账',
-        tagLabel: '点这里查看表情包与原声',
         preferPos: 'top-tight',
         target: collectBtn,
       };
@@ -704,10 +625,9 @@
       const backBtn = firstVisible(['.sub-top [data-action="back"]', '[data-action="back"]']);
       return {
         step: 4,
-        title: '名场面表情包与原声手账',
-        desc: '这里汇总了奶牛的专属贴纸（支持保存微信表情、设为口袋待机）与真实声音小盒，右上角还能一键生成故事分享卡。看完后点返回准备看档案页。',
+        title: '收藏表情和原声',
+        desc: '在这里保存表情、设置口袋待机。看完后返回口袋陪伴。',
         hint: '点击高亮的返回按钮回到口袋页',
-        tagLabel: '点这里返回口袋页',
         preferPos: 'bottom-tight',
         target: backBtn,
       };
@@ -730,10 +650,9 @@
         if (!recordsTab) return null;
         return {
           step: 5,
-          title: '切到「档案与记录」查看存折',
-          desc: '点击顶部的「档案与记录」，查看宠物档案和已完成的照护记录。档案详情里还可以找到星海时光馆入口。',
+          title: '回到档案与记录',
+          desc: '回顾照护记录，从档案详情找到星海时光馆。',
           hint: '点击高亮的「档案与记录」入口',
-          tagLabel: '点这里切到档案与记录',
           preferPos: 'bottom-tight',
           target: recordsTab,
         };
@@ -749,10 +668,9 @@
       ]);
       return {
         step: 2,
-        title: '体验口袋陪伴，拆开照护明信片',
-        desc: '可以先点舞台摸摸奶牛、试试下方「一起专注」或「换场景」；接着点击高亮的照护明信片，查看照护实拍生成的小剧场。',
+        title: '看看照护明信片',
+        desc: '摸摸它的头，或点高亮入口拆开照护明信片。',
         hint: '点击高亮的明信片入口进入第 3 步',
-        tagLabel: '点这里拆照护明信片',
         preferPos: 'bottom-tight',
         target: postcardTrigger,
       };
@@ -766,7 +684,7 @@
       const passedScrapbook = Boolean(st.visitedScrapbook) && currentStep >= 4;
 
       // 刚从首页点「毛孩子档案」进入且尚未体验 P1-P3：引导切去「口袋陪伴」
-      if (!passedScrapbook && currentStep < 5) {
+      if (!passedScrapbook && currentStep < 5 && !document.querySelector('.archive-detail-sheet')) {
         const pocketTab = firstVisible([
           '.archive-journal [data-archive-pocket]',
           '.archive-seg-tabs a[href^="/mobile/pocket"]',
@@ -775,10 +693,9 @@
         if (pocketTab) {
           return {
             step: 2,
-            title: '进入「口袋陪伴」沉浸空间',
-            desc: '点击宠物档案上的「口袋陪伴」，打开它的随身空间，体验互动并查看照护明信片。',
+            title: '进入口袋陪伴',
+            desc: '打开这只宠物的随身空间，看看它的日常。',
             hint: '点击高亮的「口袋陪伴」',
-            tagLabel: '点这里进入口袋陪伴',
             preferPos: 'bottom',
             target: pocketTab,
           };
@@ -787,16 +704,16 @@
 
       // V5 档案详情弹窗已打开：直接高亮底部「星海时光馆 ›」
       const v5KeepsakeLink = firstVisible([
+        '.archive-detail-sheet .archive-detail-menu a[href*="/pocket/keepsake"]',
         '.v3-modal-card .v3-detail-links a[href*="confirm=1"]',
         '.v3-modal-card .v3-detail-links a[href*="reopen=1"]',
       ]);
       if (v5KeepsakeLink) {
         return {
           step: 6,
-          title: '打开「星海时光馆」',
-          desc: '点击下方高亮链接，经过温和的二次确认后，即可体验由历次真实影像重建的 1:1 高保真星海时光馆。',
+          title: '走进星海时光馆',
+          desc: '先阅读开启说明，再决定是否为它点亮星海。',
           hint: '点击高亮入口前往星海时光馆',
-          tagLabel: '点这里开启星海时光馆',
           preferPos: 'top-tight',
           target: v5KeepsakeLink,
         };
@@ -812,7 +729,6 @@
             title: '浏览档案，展开底部「档案管理」',
             desc: '这里保留了「小鱼干存折」档案卡与照护服务历史。星海时光馆平时深藏在页底不打扰，点击展开下方「档案管理」即可看到入口。',
             hint: '点击高亮的「档案管理」折叠栏',
-            tagLabel: '点这里展开档案管理',
             preferPos: 'top',
             target: summary,
           };
@@ -820,10 +736,9 @@
         const keepsakeLink = details.querySelector('a[href*="confirm=1"], a[href*="reopen=1"]');
         return {
           step: 6,
-          title: '打开「星海时光馆」',
-          desc: '点击下方高亮链接，经过温和的二次确认后，即可体验由历次真实影像重建的 1:1 高保真星海时光馆。',
+          title: '走进星海时光馆',
+          desc: '先阅读开启说明，再决定是否为它点亮星海。',
           hint: '点击高亮入口前往星海时光馆',
-          tagLabel: '点这里开启星海时光馆',
           preferPos: 'top',
           target: keepsakeLink,
         };
@@ -834,10 +749,9 @@
       if (v5Card) {
         return {
           step: 5,
-          title: '打开「奶牛」档案详情',
-          desc: '打开完整档案，可以修改资料、导出档案或进入星海时光馆。',
+          title: '打开档案详情',
+          desc: '在这里修改资料、导出记录，也能找到星海时光馆。',
           hint: '点击高亮入口查看档案详情',
-          tagLabel: '点这里打开奶牛详情',
           preferPos: 'bottom',
           target: v5Card,
         };
@@ -852,7 +766,6 @@
         title: '继续新手体验引导',
         desc: '你正在「我的」页面，随时可点击下方按钮回到引导路线继续体验，或直接跳过。',
         hint: '点击「继续引导」自动回到首页',
-        tagLabel: '',
         target: null,
         primaryLabel: '继续引导',
         onPrimary: () => {
@@ -1019,13 +932,7 @@
       updateStatus('当前页面暂无可继续的引导目标，请稍候…');
       return;
     }
-    const fromStep = clampStep(st.step);
-    const importingSample = cfg.target?.matches('[data-seed-sample]');
-    if (!importingSample && !(cfg.primaryLabel && typeof cfg.onPrimary === 'function') && fromStep < 6) {
-      const nextStep = lockTourStep(fromStep + 1);
-      const card = document.getElementById('sh-tour-card');
-      if (card) syncTourProgress(card, nextStep, fromStep);
-    }
+    // Transitional pages belong to the same lesson. Read the step from the destination.
     if (cfg.primaryLabel && typeof cfg.onPrimary === 'function') {
       stopRetry();
       updateStatus('正在处理…');
@@ -1070,6 +977,12 @@
       updateStatus('当前页面不支持返回上一步');
       return;
     }
+    if (document.querySelector('.archive-detail-sheet') && st.visitedScrapbook) {
+      window.ownerCloseArchiveModal?.();
+      lockTourStep(5);
+      scheduleRender();
+      return;
+    }
     const fromStep = clampStep(st.step);
     const trail = loadTrail();
     const curPage = pageIdentity(curUrl);
@@ -1104,7 +1017,7 @@
       });
       lastScrollKey = '';
       const card = document.getElementById('sh-tour-card');
-      if (card) syncTourProgress(card, prevStep, fromStep);
+      if (card) syncTourProgress(card, prevStep);
       // Page-derived configs (e.g. pocket => step 2) would overwrite a lowered step;
       // jump home for step 1 so the progress bar can stay at the new value.
       if (prevStep <= 1 && currentPageKind() !== 'home') {
@@ -1126,7 +1039,7 @@
     saveState({ ...locked, visitedScrapbook: snapshot.visitedScrapbook });
     lastScrollKey = '';
     const card = document.getElementById('sh-tour-card');
-    if (card) syncTourProgress(card, snapshot.step, fromStep);
+    if (card) syncTourProgress(card, snapshot.step);
     if (snapshot.url === curUrl) {
       scheduleRender();
       return;
@@ -1227,6 +1140,11 @@
   function renderTour() {
     ensureMePageCard();
     const st = getOrInitState();
+    const emptyTile = document.querySelector('[data-home-empty]');
+    if (emptyTile) {
+      emptyTile.toggleAttribute('data-seed-sample', st.active);
+      emptyTile.setAttribute('aria-label', st.active ? '导入示例猫咪奶牛' : '毛孩子档案');
+    }
     if (!st.active) {
       clearHighlight();
       clearRing();
@@ -1238,9 +1156,9 @@
 
     document.getElementById('sh-tour-reopen')?.remove();
     // 用户打开下拉菜单（如切换宠物）或弹层时，暂时避让，不遮挡用户的真实点击
-    const blockingOverlayOpen = Boolean(
-      document.querySelector('[data-pet-picker-toggle][aria-expanded="true"], .v2-switcher-menu.open, .v3-modal-backdrop, [role="dialog"][aria-modal="true"]')
-    );
+    const overlay = document.querySelector('[data-pet-picker-toggle][aria-expanded="true"], .v2-switcher-menu.open, .v3-modal-backdrop, [role="dialog"][aria-modal="true"]');
+    const blockingOverlayOpen = overlay && !overlay.querySelector('.archive-detail-sheet') &&
+      !overlay.closest('[data-sheet="confirm"], [data-sheet="sources"]');
     if (blockingOverlayOpen) {
       removeCard();
       clearAllOverlays();
@@ -1283,18 +1201,23 @@
 
     // 只在步骤/页面发生有意义变化时滚动一次，DOM 重渲染不重复滚动
     if (target) {
-      const shortIntro = step === 1 && target.matches('[data-seed-sample]') && window.innerHeight <= 490;
-      const scrollKey = `${step}|${location.pathname}|${shortIntro}`;
-      if (lastScrollKey !== scrollKey) {
+      const shortIntro = target.matches('[data-home-archive-card]') && window.innerHeight <= 490;
+      const scrollKey = `${step}|${location.pathname}|${cfg.title}|${shortIntro}`;
+      const clipped = getClippedTargetRect(target);
+      const obscured = !clipped || clipped.height < target.getBoundingClientRect().height;
+      if (lastScrollKey !== scrollKey || (targetChanged && obscured)) {
         lastScrollKey = scrollKey;
         try {
-          target.scrollIntoView({ behavior: shortIntro ? 'instant' : 'smooth', block: shortIntro ? 'start' : 'center', inline: 'nearest' });
+          target.scrollIntoView({
+            behavior: shortIntro || obscured || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+            block: shortIntro ? 'start' : 'center',
+            inline: 'nearest',
+          });
         } catch {
           // 忽略旧环境不支持平滑滚动
         }
       }
     }
-    activeTagLabel = activeHighlight ? (cfg.tagLabel || '') : '';
 
     if (target || hasPrimary) {
       if (retrying) {
@@ -1321,18 +1244,18 @@
       card.setAttribute('aria-label', '新手体验引导');
       document.body.appendChild(card);
     }
-    card.dataset.intro = String(step === 1 && Boolean(target?.matches('[data-seed-sample]')));
+    card.dataset.step = String(step);
     card.className = `sh-tour-card ${posClass}`;
 
     const primaryLabel = cfg.primaryLabel || (target ? '下一步' : '重试定位');
     const canLocate = Boolean(target && !hasPrimary);
-    const contentKey = `${step}|${cfg.title}|${cfg.desc}|${cfg.hint || ''}|${primaryLabel}|${activeTagLabel}|${canLocate ? 1 : 0}`;
+    const contentKey = `${step}|${cfg.title}|${cfg.desc}|${cfg.hint || ''}|${primaryLabel}|${canLocate ? 1 : 0}`;
     // Keep early-return stable even after collision flips the pos class.
     if (!isNewCard && card.dataset.contentKey === contentKey) {
       const safePos = resolveSafePosClass(card, target, posClass);
       card.className = `sh-tour-card ${safePos}`;
       card.dataset.renderKey = `${contentKey}|${safePos}`;
-      syncTourProgress(card, step, Number(card.dataset.progressStep || lastRenderedStep || step));
+      syncTourProgress(card, step);
       syncSpotlight(targetChanged);
       if (targetChanged) startSpotlightTrack(750);
       return;
@@ -1372,9 +1295,7 @@
     card.className = `sh-tour-card ${posClass}${animClass ? ` ${animClass}` : ''}`;
     card.dataset.contentKey = contentKey;
     card.dataset.renderKey = `${contentKey}|${posClass}`;
-    const fromStep = lastRenderedStep > 0 ? lastRenderedStep : step;
-    card.dataset.progressStep = String(fromStep);
-    requestAnimationFrame(() => syncTourProgress(card, step, fromStep));
+    requestAnimationFrame(() => syncTourProgress(card, step));
 
     if (animClass) {
       window.setTimeout(() => {
@@ -1408,7 +1329,8 @@
   });
 
   // 监听点击与页面变动，实现零侵入实时跟进（不在点击时提前自增步骤）
-  document.addEventListener('click', () => {
+  document.addEventListener('click', event => {
+    if (event.target.closest?.('[data-home-guide]')) restartTour();
     setTimeout(scheduleRender, 120);
     setTimeout(scheduleRender, 450);
   }, true);
@@ -1448,7 +1370,7 @@
     const observer = new MutationObserver((mutations) => {
       const onlySelf = mutations.every((m) => {
         const el = m.target instanceof Element ? m.target : m.target?.parentElement;
-        return Boolean(el && el.closest('#sh-tour-card, #sh-tour-reopen, #sh-tour-ring, [data-tour-me-card], [data-tour-me-spacer], #sh-tour-spotlight, #sh-tour-tag, #sh-tour-backdrop-full, .sh-tour-blur-panel'));
+        return Boolean(el && el.closest('#sh-tour-card, #sh-tour-reopen, #sh-tour-ring, [data-tour-me-card], [data-tour-me-spacer], #sh-tour-spotlight, #sh-tour-backdrop-full, .sh-tour-blur-panel'));
       });
       if (!onlySelf) scheduleRender();
     });

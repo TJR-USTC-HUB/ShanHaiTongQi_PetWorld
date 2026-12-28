@@ -493,23 +493,21 @@
     const pet = activePet();
     return pet ? `/mobile/pocket${suffix}?petId=${pathId(pet.id)}` : "/mobile/archive";
   };
-  function homeGreeting() {
-    const hour = new Date().getHours();
-    if (hour < 11) return "早上好";
-    if (hour < 14) return "中午好";
-    if (hour < 18) return "下午好";
-    return "晚上好";
-  }
-
   function homeIllustration(className, viewBox) {
     const [, , width, height] = viewBox.split(" ");
     return `<svg class="${className}" viewBox="${viewBox}" width="${width}" height="${height}" preserveAspectRatio="xMidYMid slice" aria-hidden="true" focusable="false"><image href="/mobile-v2/me-art/art.png" width="941" height="1672"/></svg>`;
   }
 
+  // The seed ships a portrait separately from user uploads.
+  window.ownerPetPhoto = (pet) => {
+    if (pet?.avatarMediaId) return `/api/media/${pathId(pet.avatarMediaId)}`;
+    return /^nainiu-[a-f0-9]{8}$/.test(pet?.slug || "") && pet?.profile?.breed === "银渐层"
+      ? "/mobile-v2/assets/demo-nainiu/nainiu-real-desk.jpg" : "";
+  };
+
   function companionHomeEntry(currentPet) {
+    const photo = window.ownerPetPhoto(currentPet);
     const pet = currentPet || {};
-    const name = currentPet?.name || "毛孩子";
-    const greet = homeGreeting();
     const profile = record(pet.profile);
     const breed = profile.breed || pet.species || "毛孩子";
     const age = profile.age || (pet.birthApprox ? String(pet.birthApprox).replace(/^(\d{4})$/, "$1年生") : "");
@@ -523,25 +521,11 @@
     const chips = [age, weightLabel, sex].filter(Boolean)
       .map((item) => `<span class="home-b-idcard-chip">${h(String(item))}</span>`)
       .join("");
-    const seedSample = currentPet ? "" : `<button type="button" class="home-seed-sample" data-seed-sample aria-label="导入示例猫咪奶牛">
-      <span class="home-seed-avatar" aria-hidden="true"></span>
-      <span class="home-seed-copy"><strong>导入示例猫咪</strong><small>一键体验档案、明信片和原声</small></span>
-      <span class="home-receipt-arrow" aria-hidden="true">›</span>
-    </button>`;
     return `<section class="home-b-hero" data-testid="companion-home" ${currentPet ? `data-companion-pet="${h(pet.id)}"` : 'data-home-preview'}>
-      <div class="home-b-sheet home-b-sheet-with-id">
-        <span class="home-b-hero-art" aria-hidden="true"></span>
-        <div class="home-b-sheet-body">
-          <p class="home-b-sheet-kicker">${h(greet)}，铲屎官</p>
-          <h2 class="home-b-sheet-title" data-length="${Math.min(5, Array.from(name).length)}">今天也要一起<br>好好照顾<em title="${h(name)}">${h(name)}</em>呀</h2>
-          <svg class="home-b-sheet-heart" aria-hidden="true" viewBox="0 0 106 35"><path d="M2 31C33 27 33 -8 20 10C7 -8 -4 10 12 23C30 39 65 -2 101 14"/></svg>
-        </div>
-      </div>
-      ${seedSample}
       <button type="button" onclick="navigateTo('archive')" class="home-b-idcard" aria-label="${currentPet ? h(pet.name) + '的档案卡' : '进入宠物档案'}">
         <div class="home-b-idcard-avatar">
-          ${currentPet?.avatarMediaId ? `<img src="/api/media/${pathId(currentPet.avatarMediaId)}" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false">` : ""}
-          <span ${currentPet?.avatarMediaId ? "hidden" : ""} class="home-b-avatar-fallback" aria-hidden="true">${avatarFallback}</span>
+          ${photo ? `<img src="${h(photo)}" alt="" onerror="this.hidden=true;this.nextElementSibling.hidden=false">` : ""}
+          <span ${photo ? "hidden" : ""} class="home-b-avatar-fallback" aria-hidden="true">${avatarFallback}</span>
         </div>
         <div class="home-b-idcard-copy">
           <strong>${h(currentPet?.name || "毛孩子档案")}</strong>
@@ -553,14 +537,70 @@
     </section>`;
   }
 
+  const homeCare = {
+    schedule: { title: "照护日程", icon: "schedule" },
+    diet: { title: "饮食管理", icon: "kibble", field: "diet", label: "饮食安排", types: ["diet", "FEED", "WATER"] },
+    health: { title: "健康记录", icon: "heart", field: "healthNotes", fallback: "healthSummary", label: "健康备注", types: ["WEIGHT", "EXCRETION", "BEHAVIOR", "GROOM", "OTHER"] },
+    medical: { title: "就医与用药", icon: "medical", field: "careNotes", fallback: "careReminders", label: "照护提醒", types: ["VET", "MED"] },
+  };
+  window.ownerOpenHomeCare = async (kind) => {
+    const pet = activePet();
+    const section = homeCare[kind];
+    if (!pet) {
+      navigateTo("archive");
+      window.ownerOpenCreatePet();
+      return;
+    }
+    const schedule = kind === "schedule";
+    const profile = record(pet.profile);
+    const summary = schedule ? "" : profile[section.field] || profile[section.fallback];
+    const dialog = document.createElement("dialog");
+    dialog.className = "ledger-dialog";
+    dialog.setAttribute("aria-label", section.title);
+    dialog.innerHTML = `<form method="dialog">
+      <header><img src="/mobile-v2/assets/journal/${section.icon}.webp" alt=""><h2>${h(pet.name)} · ${section.title}</h2><button value="close" aria-label="关闭">×</button></header>
+      ${summary ? `<p>${h(section.label)} · ${h(summary)}</p>` : ""}
+      <div role="status">正在读取${schedule ? "日程" : "记录"}…</div>
+      <button class="ledger-main-action" value="open">${schedule ? "查看照护订单" : "修改" + section.label}</button>
+    </form>`;
+    document.body.appendChild(dialog);
+    dialog.addEventListener("close", () => {
+      dialog.remove();
+      if (dialog.returnValue !== "open") return;
+      if (schedule) return window.ownerOpenOrders();
+      navigateTo("archive");
+      window.ownerSwitchPet(pet.id);
+      window.ownerStartPetEdit("manual");
+      requestAnimationFrame(() => {
+        const input = document.querySelector(`.archive-journal-sheet [name="${section.field}"]`);
+        input?.scrollIntoView({ block: "center" });
+        input?.focus({ preventScroll: true });
+      });
+    }, { once: true });
+    dialog.showModal();
+    const content = dialog.querySelector('[role="status"]');
+    try {
+      const route = schedule ? "reminders" : "care-entries?status=CONFIRMED&limit=100";
+      const rows = await api(`/api/pets/${pathId(pet.id)}/${route}`);
+      if (!dialog.open) return;
+      const states = { done: "已完成", pending: "待办", paused: "暂停", skipped: "已跳过" };
+      const records = schedule ? rows : rows.filter(item => section.types.includes(item.type));
+      content.innerHTML = records.length ? records.map(item => {
+        const text = schedule ? item.title : [item.value && item.value + (item.unit || ""), item.note].filter(Boolean).join(" · ");
+        return `<article><small>${h(date(item.dueAt || item.occurredAt))} ${schedule ? h(states[item.status] || "") : ""}</small>${h(text || section.title)}</article>`;
+      }).join("") : schedule ? "还没有照护提醒" : "近期还没有已确认的记录";
+    } catch {
+      content.textContent = "读取失败，请稍后重新打开。";
+    }
+  };
+
   renderHomePage = function () {
     if (owner.loading) {
       return `<div class="home-lift space-y-4 pt-1"><div class="home-lift-loading scrap-card p-5 text-center text-base text-[#6B4F3A]">正在加载手账…</div></div>`;
     }
     const order = activeOrder();
     const pet = activePet();
-    const now = new Date();
-    const dayPill = now.toLocaleDateString("zh-CN", { month: "2-digit", day: "2-digit" }).replaceAll("/", ".") + " " + now.toLocaleDateString("zh-CN", { weekday: "short" });
+    const ownerName = String(owner.user?.displayName || "山海铲屎官");
     const paw = '<svg aria-hidden="true" viewBox="0 0 32 32" fill="currentColor"><ellipse cx="5" cy="13" rx="3.1" ry="4.5"/><ellipse cx="12" cy="7" rx="3" ry="4.6"/><ellipse cx="21" cy="7" rx="3" ry="4.6"/><ellipse cx="28" cy="13" rx="3" ry="4.5"/><path d="M6 25Q5 22 12 16Q16 12 21 16Q29 23 26 27C23 32 19 26 16 27S7 31 6 25"/></svg>';
     const serviceLabel = order
       ? `${h(SERVICE_NAMES[order.serviceType] || order.serviceType || "照护服务")} · <span class="home-service-status">${h(orderStatus[order.status] || order.status)}</span>`
@@ -587,37 +627,31 @@
       </div>
     </aside>`;
     return `<div class="home-lift space-y-4 pt-1" data-home-lift="b-concept">
-      <header class="home-b-top">
-        <span class="home-bough" aria-hidden="true"></span>
-        <div class="home-b-brand">
-          ${homeIllustration("home-brand-seal", "21 64 174 151")}
-          <div class="home-b-brand-copy">
-            <h1>山海同栖${paw}</h1>
-            <span>${pet ? `为<em>${h(pet.name)}</em>记下今日照护` : "记下毛孩子的每一次照护"}</span>
-          </div>
-        </div>
+      <header class="home-b-top home-ledger">
+        ${homeIllustration("ledger-scene", "0 0 941 440")}
+        <h1 aria-label="山海同栖"><span>山海同栖</span>${paw}</h1>
+        <button type="button" class="ledger-profile" onclick="navigateTo('profile')" aria-label="我的手账屋，${h(ownerName)}">
+          <b>${h(ownerName)}</b><span>${paw}主人</span>
+        </button>
         <button class="home-b-bell" type="button" aria-label="照护伙伴提醒" aria-expanded="false" onclick="const open=this.getAttribute('aria-expanded')!=='true';this.setAttribute('aria-expanded',String(open));if(open){window.showCompanionDock?.();window.openPetBubble?.()}"><svg viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 5 3 6 2 8H3c-1-2 2-3 2-8ZM10 21q2 3 4 0M11 3V2h2v1"/></svg></button>
-        <div class="home-b-date"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18m-12 5 2 2 4-4"/></svg>${h(dayPill)}</div>
       </header>
       ${errorCard()}
-      ${companionHomeEntry(pet)}
+      <nav class="ledger-tools" aria-label="日常照护">
+        <button type="button" data-home-archive-card ${pet ? "" : "data-home-empty"} onclick="if(!this.hasAttribute('data-seed-sample'))navigateTo('archive')"><i></i>毛孩子档案</button>
+        ${Object.entries(homeCare).map(([key, section]) => `<button type="button" onclick="ownerOpenHomeCare('${key}')"><i></i>${section.title}</button>`).join("")}
+        <button type="button" data-home-guide><i></i>学习指南</button>
+      </nav>
+      <div class="ledger-pet">
+        ${companionHomeEntry(pet)}
+        ${pet ? `<div class="ledger-stats"><span data-home-archive-sub></span><a href="${pocket}" data-home-archive-badge class="hidden"></a></div>` : '<button type="button" class="home-seed-sample" data-seed-sample>导入示例猫咪「奶牛」</button>'}
+      </div>
+      <button type="button" class="ledger-night" onclick="ownerOpenMemorialPicker()" data-testid="me-keepsake-entry">
+        ${homeIllustration("ledger-scene", "0 1131 941 264")}
+        <strong>星海时光馆</strong><span>选择宠物 ›</span>
+      </button>
       ${moments}
       <div class="home-b-sheet-links"><a href="${pocket}">${homeIllustration("home-shortcut-art", "500 1018 132 112")}口袋陪伴</a><a href="${scrapbook}">${homeIllustration("home-shortcut-art", "59 696 152 126")}收藏手账</a></div>
       <section class="home-lift-layer home-service-rail" aria-label="照护服务">${current}</section>
-      <section class="home-lift-rail home-journal-actions" aria-label="档案与需求">
-        <button type="button" data-home-archive-card onclick="navigateTo('archive')">
-          ${homeIllustration("home-action-art", "51 1024 129 100")}
-          <span class="home-journal-action-label">
-            <strong>毛孩子档案</strong>
-            <small data-home-archive-sub>${owner.pets.length ? `${owner.pets.length} 份已保存档案` : "还没有档案"}</small>
-          </span>
-          <span data-home-archive-badge class="home-journal-count hidden"></span>
-        </button>
-        <button type="button" onclick="navigateTo('publish')">
-          ${homeIllustration("home-action-art", "58 696 151 121")}
-          <span class="home-journal-action-label"><strong>发个需求</strong><small>和小栖整理照护方案</small></span>
-        </button>
-      </section>
       ${order?.contractReview?.current ? `<button type="button" onclick="navigateTo('agreement')" class="home-contract-entry"><span>照护方案 v${h(order.contractReview.current.version)}</span><small>${order.contractReview.providerConfirmed ? "双方已确认" : order.contractReview.ownerConfirmed ? "等待服务方确认" : "待你确认"} ›</small></button>` : ""}
     </div>`;
   };

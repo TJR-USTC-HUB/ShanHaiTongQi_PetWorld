@@ -259,14 +259,14 @@
   const previous = renderCurrentPage;
   renderCurrentPage = function () {
     previous();
-    if (memorialOpen && appState.role === 'owner' && appState.currentPage === 'profile') renderMemorialPicker();
+    if (memorialOpen && appState.role === 'owner' && ['profile', 'home'].includes(appState.currentPage)) renderMemorialPicker();
     else if (memorialOpen) closeMemorial();
     if (appState.role !== 'owner' || appState.currentPage !== 'home') return;
     const container = document.querySelector('#main-content > div');
     if (!container) return;
     const current = pet();
     if (!current && !owner.loading) {
-      if (!container.querySelector('[data-sample-onboarding]')) {
+      if (!container.querySelector('[data-sample-onboarding], [data-seed-sample]')) {
         container.insertAdjacentHTML('beforeend', onboardingCard());
       }
       return;
