@@ -1,3 +1,14 @@
+## 2026-12-28 17:26 Owner mobile journal and care review [Completed locally]
+- Scope. Kept the profile screen as the visual reference. Updated the archive, entry forms, pocket, keepsake, care, report and aftersales screens with 23 standalone WebP illustrations and decorations from the supplied artwork. Preserved both pet creation paths and per-pet navigation.
+- Fixes. Agreement URLs retain the selected order after creation and reload. Removed a duplicate report query that displaced tasks and billing in the response. Added draft, accepted and unauthorized report checks. Applied the minimal AdminTableHover table narrowing fix for TypeScript.
+- Checks. `pnpm exec tsc --noEmit` passed. Targeted `pnpm exec eslint` on changed JS, TS and TSX files returned 0 errors and 31 warnings. `node --check` on changed JS and `git diff --cached --check` passed.
+- Tests. `pnpm test tests/owner-report-details.test.ts tests/order-progress-view.test.ts tests/phone-login.test.ts tests/owner-override-withdraw.test.ts tests/pocket-interaction.test.ts tests/pocket-keepsake.test.ts tests/simulated-refunds.test.ts` passed 50 tests in 7 files.
+- Browser checks. Playwright with isolated PostgreSQL covered invalid and valid login, manual and chat creation, avatar, search, archive and restore, capture and collection, keepsake confirmation and letters, address save, demand submission and order reload. Provider endpoints supplied visit evidence. The owner reviewed 6 tasks with 5 images, accepted the report, paid a simulated CNY 30 (440 to 410), filed an illustrated complaint and returned to the same order after a platform explanation. The local design folder contains 34 paired comparisons and 16 additional screenshots, including 343 px archive checks.
+- Changed files. Owner templates and styles under public and src, src/server/orders/fulfillment.ts, src/components/admin/AdminTableHover.tsx and tests/owner-report-details.test.ts. No schema, contract or permission changes.
+- Test doubles. Development SMS, model replies and simulated wallet. No real payment, external media generation or physical device run. Cancellation was inspected before submission. The browser complaint case issued no refund.
+- Follow-up. Review long forms and report scrolling with production-like content. No decisions or cross-team requests outstanding.
+- Commit. 6f809a00cb74
+
 ## 2026-12-14 03:20 知识目录可插拔 + 复选框尺寸 [完成]
 - 做了什么：CardEditor「兽医意见」复选框改 `admin-check-inline`，不再套用整行输入框高度。知识卡片目录与仓库 `knowledge/` 种子解耦：`listKnowledgeCatalog` + 契约 `knowledge-catalog.ts`；默认只读 PostgreSQL 已有行，不再在列表请求里 `syncSeedCards`；`KNOWLEDGE_CATALOG_BACKEND=external` 时只读占位。顶栏展示数据源徽标并更新页头说明。
 - 验收结果：`eslint`（catalog、AdminKnowledge、useKnowledgeCards、cards route）通过；`vitest run tests/knowledge-catalog.test.ts tests/knowledge-store.test.ts` 8 passed。
