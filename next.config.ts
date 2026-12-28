@@ -9,6 +9,7 @@ function localNetworkOrigins(): string[] {
 
 const nextConfig: NextConfig = {
   typedRoutes: false,
+  ...(process.env.PETWORLD_VISUAL_PREVIEW === "true" ? { devIndicators: false as const } : {}),
   async redirects() {
     return [
       { source: "/assistant", destination: "/mobile/publish", permanent: false },

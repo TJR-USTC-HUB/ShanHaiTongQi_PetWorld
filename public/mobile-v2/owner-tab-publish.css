@@ -46,10 +46,9 @@
 #app-frame[data-page="owner:publish"] .owner-chat-illustration {
   width: clamp(132px, 41vw, 261px);
   height: auto;
-  aspect-ratio: 501 / 244;
-  inset: auto -2px 0 auto;
-  mask-image: linear-gradient(100deg, transparent, #000 27%), linear-gradient(180deg, transparent, #000 23%);
-  mask-composite: intersect;
+  aspect-ratio: 536 / 290;
+  inset: auto 5px 5px auto;
+  background: url("assets/journal/reading.webp") center / contain no-repeat;
 }
 
 #app-frame[data-page="owner:publish"] .owner-chat-heading {
@@ -1269,7 +1268,7 @@
 }
 #owner-sitters header::before {
   right: 44%;
-  background: url("me-art/art.png") left -140px top -72px / 331px auto no-repeat;
+  background: url("assets/journal/reading.webp") center bottom / contain no-repeat;
 }
 #app-frame[data-page="owner:agreement"] #owner-sitters header h3 {
   font-size: clamp(23px, 7vw, 32px);
@@ -1325,7 +1324,7 @@
   padding-inline-start: clamp(79px, 24vw, 110px);
 }
 .owner-agreement-parties::before {
-  background: url("me-art/art.png") -165px -75px / 384px auto no-repeat;
+  background: url("assets/journal/reading.webp") left center / auto 93% no-repeat;
   height: 100px;
   width: 32%;
   mask-image: radial-gradient(ellipse, black 52%, transparent 75%);

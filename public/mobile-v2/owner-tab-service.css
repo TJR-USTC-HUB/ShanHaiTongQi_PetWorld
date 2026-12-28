@@ -28,8 +28,7 @@
   width: clamp(125px, 51%, 240px);
   height: 76%;
   z-index: -1;
-  mask-image: linear-gradient(90deg, transparent 1%, #000 30%), linear-gradient(#0000 1%, #000 34%);
-  mask-composite: intersect;
+  background: url("assets/journal/writing.webp") center bottom 6px / contain no-repeat;
 }
 
 #app-frame[data-page^="owner:"] :is(.pw-care-back, .pw-orders-back) { grid-area: back; justify-self: start; }
@@ -105,22 +104,6 @@
   padding: 16px 10px 18px;
 }
 
-#app-frame[data-page^="owner:"] .pw-care-empty-art {
-  display: grid;
-  place-items: center;
-  width: 66px;
-  aspect-ratio: 1;
-  padding: 2px;
-  border-radius: 50%;
-  background: #ffe8ce;
-  box-shadow: inset 0 0 0 2px #fff7e9, 0 3px 4px #a6653d20;
-  overflow: hidden;
-}
-
-#app-frame[data-page^="owner:"] .pw-care-empty-art svg {
-  mask-image: radial-gradient(ellipse at center, #000 51%, transparent 75%);
-}
-
 #app-frame[data-page^="owner:"] .pw-care-empty h2 {
   margin: 2px 0 0;
   font: 400 23px/1.3 var(--journal-hand);
@@ -131,7 +114,6 @@
   max-width: 385px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  counter-reset: care-step;
   margin: 0;
   padding: 10px 0;
   list-style: none;
@@ -146,32 +128,13 @@
   justify-items: center;
   align-content: start;
   gap: 5px;
-  padding-inline: 4px;
+  padding-inline: 2px;
 }
 
 #app-frame[data-page^="owner:"] .pw-care-empty-steps li + li { border-inline-start: 1px solid #e9ccb0; }
-#app-frame[data-page^="owner:"] .pw-care-empty-steps li::before {
-  counter-increment: care-step;
-  content: counter(care-step);
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  color: #954621;
-  border: 1px solid #fff9ea;
-  border-radius: 50%;
-  background: #f6d6b5;
-  box-shadow: 0 1px 2px #9f603339;
-  font-weight: 700;
-}
 
-#app-frame[data-page^="owner:"] .pw-care-empty .coral-sticker-btn {
-  min-height: 44px;
-  min-width: 125px;
-  margin-block-start: 1px;
-  border-radius: 999px;
-  padding: 8px 18px;
-}
+
+
 
 #app-frame[data-page^="owner:"] .pw-care-switch-order {
   display: flex;
@@ -1162,4 +1125,77 @@
 #app-frame[data-page="owner:progress"] .pw-node-correct-item:has(.pw-node-ev-thumb + .pw-node-ev-thumb) .pw-node-ev-thumb {
   width: calc(50% - 5px);
   margin-inline-end: 4px;
+}
+
+/* Let the vignette sit on the page, with the order ticket below it. */
+#app-frame[data-page="owner:progress"] .pw-progress:not(:has(.pw-care-detail-panel)) .pw-progress-head {
+  grid-template-areas: "back title action" "scene scene scene";
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 0;
+  padding: 5px 0 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  overflow: visible;
+}
+#app-frame[data-page="owner:progress"] .pw-progress:not(:has(.pw-care-detail-panel)) .pw-care-heading {
+  max-width: none;
+  justify-self: center;
+  align-self: center;
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty p { margin: 5px 0 0; color: var(--journal-muted); font-size: 14px; }
+#app-frame[data-page="owner:progress"] .pw-progress-head .pw-care-illustration {
+  position: static;
+  grid-area: scene;
+  justify-self: center;
+  width: min(100%, 440px);
+  height: auto;
+  aspect-ratio: 471 / 160;
+  margin-top: 2px;
+  background: url("assets/journal/care.webp") center bottom / contain no-repeat;
+  mask-image: linear-gradient(transparent, black 8%, black 92%, transparent);
+}
+#app-frame[data-page="owner:progress"] .pw-progress-head:not(:has(.pw-care-panel-link))::after {
+  content: "";
+  grid-area: action;
+  margin-inline-start: 6px;
+  width: 20px;
+  height: 20px;
+  background: #e6711d;
+  mask: url("assets/journal/print.svg") center / contain no-repeat;
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty {
+  padding: 26px 18px 28px;
+  gap: 20px;
+  border: 2px solid #fff3df;
+  box-shadow: inset 0 0 0 2px #eecbaa, var(--journal-raised);
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty h2 {
+  font: 400 clamp(21px, 6.4vw, 28px)/1.3 var(--journal-hand);
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty-steps {
+  padding-block: 16px;
+  font-size: clamp(12px, 3.5vw, 15px);
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty-steps li::before {
+  content: "";
+  display: block;
+  width: 60px;
+  height: 60px;
+  border: 0;
+  background: url("me-art/art.png") -14px -237px / 324px auto no-repeat;
+  box-shadow: none;
+  border-radius: 0;
+  mask-image: radial-gradient(ellipse, black 46%, transparent 70%);
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty-steps li:nth-child(2)::before { background-position: -9px -340px; background-size: 324px auto; }
+#app-frame[data-page="owner:progress"] .pw-care-empty-steps li:last-child::before { background-position-x: -239px; }
+#app-frame[data-page="owner:progress"] .pw-care-empty .journal-paw-action { max-width: 365px; }
+@media (max-width: 360px) {
+  #app-frame[data-page="owner:progress"] .pw-progress-head .pw-care-heading h1 { font-size: 23px; }
+  #app-frame[data-page="owner:progress"] .pw-care-empty { padding-inline: 10px; }
+}
+@media (max-height: 520px) {
+  #app-frame[data-page="owner:progress"] .pw-progress-head .pw-care-illustration { max-height: 74px; }
 }

@@ -9,7 +9,8 @@
   width: min(75%, 268px);
   height: clamp(35px, 11cqw, 61px);
   pointer-events: none;
-  mask-image: linear-gradient(165deg, #000 35%, transparent 93%);
+  background: url("assets/journal/blossom.webp") left center / contain no-repeat;
+  mask-image: linear-gradient(transparent 20%, black 47%, black 83%, transparent);
 }
 #app-frame[data-page="owner:home"] .home-b-brand,
 #app-frame[data-page="owner:home"] :is(.home-b-bell, .home-b-date) {
@@ -37,10 +38,9 @@
   border:none; background:transparent; box-shadow:none;
 }
 #app-frame[data-page="owner:home"] .home-b-hero-art {
-  width:54%; height:auto; aspect-ratio:503/228;
-  mask-image:linear-gradient(90deg,transparent,#000 13%,#000 94%,transparent),
-    linear-gradient(180deg,transparent,#000 12%,#000 93%,transparent);
-  mask-composite:intersect;
+  width: 52%; height: auto; aspect-ratio: 536 / 290;
+  background: url("assets/journal/reading.webp") center / contain no-repeat;
+  mask-image: none;
 }
 #app-frame[data-page="owner:home"] .home-b-sheet-body { width:66%; padding:12px 0 12px clamp(9px,3.4cqw,22px); }
 #app-frame[data-page="owner:home"] .home-b-sheet-kicker::after { content:none; }

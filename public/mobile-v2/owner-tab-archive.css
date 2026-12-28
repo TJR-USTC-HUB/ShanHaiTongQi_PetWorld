@@ -680,8 +680,7 @@ body[data-role="owner"]:has(#app-frame[data-page="owner:archive"]) #sh-tour-reop
   width: min(100%, 192px);
   height: 74px;
   justify-self: end;
-  opacity: .9;
-  mask-image: radial-gradient(ellipse at 55% 55%, #000 52%, transparent 78%);
+  background: url("assets/journal/writing.webp") center bottom / contain no-repeat;
 }
 
 .archive-create-actions {
@@ -1043,4 +1042,82 @@ body[data-role="owner"]:has(#app-frame[data-page="owner:archive"]) #sh-tour-reop
 @media (max-width: 360px) {
   #app-frame[data-page="owner:archive"] .archive-create-sheet { padding: 10px; }
   .archive-create-sheet .archive-fact-icon { width: 17px; }
+}
+
+#app-frame[data-page="owner:archive"] .archive-create-choice {
+  padding: 20px 18px;
+  overflow-y: auto;
+  background: linear-gradient(158deg, #ffebd3, #ffdfbf 42%, #fff0da 70%, #ffdfbf);
+}
+#app-frame[data-page="owner:archive"] .archive-create-choice .v2-modal-head {
+  position: relative;
+  top: auto;
+  display: block;
+  text-align: center;
+  background: transparent;
+  padding: 0;
+  margin: 0 0 15px;
+  border: 0;
+}
+#app-frame[data-page="owner:archive"] .archive-create-choice .v2-modal-head::after {
+  content: "";
+  display: block;
+  width: 92%;
+  aspect-ratio: 366 / 125;
+  margin: 10px auto 0;
+  background: url("assets/journal/writing.webp") center bottom / contain no-repeat;
+}
+#app-frame[data-page="owner:archive"] .archive-create-choice .v2-modal-close {
+  position: absolute;
+  top: -8px;
+  right: -7px;
+  border-radius: 50%;
+  font-size: 0;
+  width: 40px;
+  height: 40px;
+}
+#app-frame[data-page="owner:archive"] .archive-create-choice .v2-modal-close::before {
+  content: "×";
+  font: 22px/1 Arial, sans-serif;
+}
+#app-frame[data-page="owner:archive"] .archive-create-choice .v2-modal-title {
+  font: 400 25px/1.35 var(--journal-hand);
+}
+#app-frame[data-page="owner:archive"] .archive-create-choice .v2-modal-head p { font-size: 13px; margin-top: 8px; }
+#app-frame[data-page="owner:archive"] .archive-create-choice-actions { gap: 18px; }
+#app-frame[data-page="owner:archive"] .archive-create-choice-secondary {
+  min-height: 48px;
+  font: 400 18px/1.25 var(--journal-hand);
+  border-color: #f7ce9f;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+#app-frame[data-page="owner:archive"] .archive-create-choice-hint { margin-top: 18px; font-size: 12px; }
+@media (max-height: 490px) {
+  #app-frame[data-page="owner:archive"] .archive-create-choice .v2-modal-head::after { display: none; }
+}
+
+/* Leave space for the first action on short phones without fixing the form height. */
+@media (max-height: 780px) {
+  #app-frame[data-page="owner:archive"] .v3-modal-card.archive-create-sheet {
+    padding-block: 9px;
+    max-height: calc(100dvh - 36px);
+  }
+  #app-frame[data-page="owner:archive"] .archive-create-sheet .v2-modal-head {
+    margin-bottom: 4px;
+    padding-block: 3px 6px;
+  }
+  #app-frame[data-page="owner:archive"] .archive-create-sheet .archive-create-hero {
+    min-height: 54px;
+  }
+  .archive-create-sheet .archive-create-hero-photo { width: 51px; }
+  .archive-create-sheet .archive-create-hero-books { height: 54px; }
+  #app-frame[data-page="owner:archive"] .archive-create-sheet .archive-journal-form {
+    gap: 6px;
+  }
+  .archive-create-sheet .archive-fieldset { gap: 6px; padding-block: 3px; }
+  .archive-create-sheet .v5-custom-box { padding-block: 6px; }
+}
+@media (max-height: 670px) {
+  #app-frame[data-page="owner:archive"] .archive-create-sheet .archive-create-hero { display: none; }
 }

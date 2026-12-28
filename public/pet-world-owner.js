@@ -530,7 +530,7 @@
     </button>`;
     return `<section class="home-b-hero" data-testid="companion-home" ${currentPet ? `data-companion-pet="${h(pet.id)}"` : 'data-home-preview'}>
       <div class="home-b-sheet home-b-sheet-with-id">
-        ${homeIllustration("home-b-hero-art", "426 204 503 228")}
+        <span class="home-b-hero-art" aria-hidden="true"></span>
         <div class="home-b-sheet-body">
           <p class="home-b-sheet-kicker">${h(greet)}，铲屎官</p>
           <h2 class="home-b-sheet-title" data-length="${Math.min(5, Array.from(name).length)}">今天也要一起<br>好好照顾<em title="${h(name)}">${h(name)}</em>呀</h2>
@@ -588,7 +588,7 @@
     </aside>`;
     return `<div class="home-lift space-y-4 pt-1" data-home-lift="b-concept">
       <header class="home-b-top">
-        ${homeIllustration("home-bough", "0 0 452 77")}
+        <span class="home-bough" aria-hidden="true"></span>
         <div class="home-b-brand">
           ${homeIllustration("home-brand-seal", "21 64 174 151")}
           <div class="home-b-brand-copy">
@@ -1261,7 +1261,7 @@
     return `<div class="v2-publish-wrap owner-chat-page">
       <header class="owner-chat-cover">
         ${ownerChatArt("0 0 402 214", "owner-chat-branches")}
-        ${ownerChatArt("423 191 501 244", "owner-chat-illustration")}
+        <span class="owner-chat-illustration" aria-hidden="true"></span>
         <div class="owner-chat-heading">
           <p>小栖 · 照护管家</p>
           <h1 class="font-hand">跟小栖说一声</h1>
@@ -2131,8 +2131,8 @@
     const permissions = data.permissions || {};
     return `<div class="pw-progress-links">${permissions.CANCEL_REQUEST ? `<button onclick="ownerCancelOrder('${h(order.id)}')">申请取消</button>` : ""}${permissions.HIDE ? `<button onclick="ownerPerformOrderAction('${h(order.id)}','HIDE')">从本人列表移除</button>` : ""}${permissions.RESTORE ? `<button onclick="ownerPerformOrderAction('${h(order.id)}','RESTORE')">恢复到本人列表</button>` : ""}${!["DRAFT", "NEEDS_INFO", "PLAN_REVIEW"].includes(order.status) ? `<button onclick="ownerOpenAftersales()">申请售后 / 联系处理</button>` : ""}</div>`;
   }
-  function careIllustration(viewBox = "426 193 505 238") {
-    return `<svg class="pw-care-illustration" viewBox="${viewBox}" aria-hidden="true" focusable="false"><image href="/mobile-v2/me-art/art.png" width="941" height="1672"/></svg>`;
+  function careIllustration() {
+    return '<span class="pw-care-illustration" aria-hidden="true"></span>';
   }
   function carePetPortrait(pet) {
     return `<span class="pw-care-portrait" aria-hidden="true">${icon(pet, 26)}${pet?.avatarMediaId ? `<img src="/api/media/${pathId(pet.avatarMediaId)}" alt="" loading="lazy" onerror="this.remove()"/>` : ""}</span>`;
@@ -2140,7 +2140,7 @@
   function careProgressHeader(detail, hasOrder) {
     return `<header class="pw-progress-head${hasOrder ? " pw-care-head-compact" : ""}">
       <button class="pw-care-back" type="button" onclick="ownerBackToOrders()">‹ 我的订单</button>
-      <div class="pw-care-heading"><h1>${detail ? "本单详情" : "任务进度"}</h1>${hasOrder ? "" : '<p>照护记录随服务更新</p>'}</div>
+      <div class="pw-care-heading"><h1>${detail ? "本单详情" : "任务进度"}</h1></div>
       ${hasOrder ? `<button class="pw-care-panel-link" type="button" onclick="ownerOrderPanel('${detail ? "progress" : "details"}')">${detail ? "任务进度" : "订单详情"} ›</button>` : ""}
       ${careIllustration()}
     </header>`;
@@ -2148,7 +2148,7 @@
   renderProgressPage = function () {
     if (owner.loading) return loadingCard("正在加载订单");
     const order = activeOrder();
-    if (!order) return `<div class="pw-progress">${careProgressHeader(false, false)}${errorCard()}<section class="pw-care-empty"><div class="pw-care-empty-art">${careIllustration("44 686 202 202")}</div><h2>还没有服务订单</h2><ol class="pw-care-empty-steps" aria-label="照护流程"><li>确认照护方案</li><li>跟进上门服务</li><li>查看报告与验收</li></ol><button type="button" onclick="navigateTo('publish')" class="coral-sticker-btn">发个需求</button></section></div>`;
+    if (!order) return `<div class="pw-progress">${careProgressHeader(false, false)}${errorCard()}<section class="pw-care-empty"><div><h2>还没有服务订单</h2><p>照护记录随服务更新</p></div><ol class="pw-care-empty-steps" aria-label="照护流程"><li>确认照护方案</li><li>跟进上门服务</li><li>查看报告与验收</li></ol><button type="button" onclick="navigateTo('publish')" class="coral-sticker-btn journal-paw-action">发个需求</button></section></div>`;
     const detail = (owner.orderPanel || new URL(location.href).searchParams.get("panel")) === "details";
     const track = progressTrackForOrder(order);
     const thumbFor = (node) => { const evs = progressEvidenceThumbs(node); const first = evs[0]; return first ? `<img class="pw-timeline-thumb" src="/api/evidences/${pathId(first.id)}/preview" alt="${h(node.title)} 材料" loading="lazy" onerror="this.remove()">` : ""; };

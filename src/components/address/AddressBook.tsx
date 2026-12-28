@@ -235,18 +235,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
     `${fieldClass}${fieldErrors[key] ? " border-[#E8674A] ring-1 ring-[#E8674A]/30" : ""}`;
   const fieldHint = (key: keyof Form) =>
     fieldErrors[key] ? <p className="mt-1 text-[11px] leading-snug text-[#B5442E]">{fieldErrors[key]}</p> : null;
-  const pawLabel = (text: string) => (
-    <span className="owner-address-paw-label">
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <ellipse cx="12" cy="15.2" rx="4.2" ry="3.4" />
-        <circle cx="7.2" cy="9.2" r="1.85" />
-        <circle cx="10.4" cy="7.1" r="1.85" />
-        <circle cx="13.6" cy="7.1" r="1.85" />
-        <circle cx="16.8" cy="9.2" r="1.85" />
-      </svg>
-      {text}
-    </span>
-  );
+  const pawLabel = (text: string) => <span className="owner-address-paw-label">{text}</span>;
 
   return (
     <div className="space-y-4">
@@ -265,13 +254,6 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
         <section className="owner-address-form space-y-3.5">
           <div className="owner-address-form-head">
             <h2 className="owner-address-form-title">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <ellipse cx="12" cy="15.2" rx="4.2" ry="3.4" />
-                <circle cx="7.2" cy="9.2" r="1.85" />
-                <circle cx="10.4" cy="7.1" r="1.85" />
-                <circle cx="13.6" cy="7.1" r="1.85" />
-                <circle cx="16.8" cy="9.2" r="1.85" />
-              </svg>
               {editingId ? "编辑上门地址" : "新增上门地址"}
             </h2>
             {addresses.length > 0 && (
@@ -302,9 +284,9 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
             <div className="border-b border-[#F0E6DA] px-3.5 py-3">
               <div className="mb-2">{pawLabel("所在地区")}</div>
               {form.country === "中国" ? (
-                <div className="grid grid-cols-3 gap-2">
+                <div className="owner-region grid grid-cols-3 gap-2">
                   <label className={labelClass}>
-                    省
+                    <span className="sr-only">省</span>
                     <select
                       aria-label="省 / 直辖市"
                       value={form.province}
@@ -324,7 +306,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                     {fieldHint("province")}
                   </label>
                   <label className={labelClass}>
-                    市
+                    <span className="sr-only">市</span>
                     <select
                       aria-label="城市"
                       value={form.city}
@@ -347,7 +329,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                     {fieldHint("city")}
                   </label>
                   <label className={labelClass}>
-                    区
+                    <span className="sr-only">区</span>
                     {districts.length > 0 ? (
                       <select
                         aria-label="区 / 县"
@@ -436,6 +418,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                 {PRESET_LABELS.map((tag) => (
                   <button
                     key={tag}
+                    aria-pressed={!customLabel && form.label === tag}
                     type="button"
                     onClick={() => {
                       setCustomLabel(false);
@@ -447,7 +430,6 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                         : "border-[#E6D9CC] bg-[#FFFDF9] text-[#6E594C]"
                     }`}
                   >
-                    {!customLabel && form.label === tag ? "✓ " : ""}
                     {tag}
                   </button>
                 ))}
@@ -460,6 +442,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                       label: (PRESET_LABELS as readonly string[]).includes(prev.label) ? "" : prev.label,
                     }));
                   }}
+                  aria-pressed={customLabel}
                   className={`owner-address-tag rounded-full border px-4 py-1.5 text-xs font-bold transition ${
                     customLabel
                       ? "is-active border-[#E8674A] bg-[#FFF0E8] text-[#C94F35]"
@@ -483,7 +466,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
             </div>
 
             <label className="owner-address-default flex cursor-pointer items-center justify-between px-3.5 py-3.5">
-              <span className="text-[13px] font-semibold text-[#3B2B21]">设为默认上门地址</span>
+              {pawLabel("设为默认上门地址")}
               <span className={`owner-address-switch${form.isDefault ? " is-on" : ""}`} aria-hidden="true" />
               <input
                 type="checkbox"
@@ -493,34 +476,20 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                 aria-label="设为默认上门地址"
               />
             </label>
-          </div>
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void save()}
-            className="owner-address-save w-full rounded-2xl bg-gradient-to-br from-[#F07F5A] to-[#DE5D39] py-3.5 text-[15px] font-bold text-[#FFFDF9] shadow-[0_6px_16px_rgba(222,93,57,0.28)] disabled:opacity-60"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <ellipse cx="12" cy="15.2" rx="4.2" ry="3.4" />
-              <circle cx="7.2" cy="9.2" r="1.85" />
-              <circle cx="10.4" cy="7.1" r="1.85" />
-              <circle cx="13.6" cy="7.1" r="1.85" />
-              <circle cx="16.8" cy="9.2" r="1.85" />
-            </svg>
-            <span>{busy ? "正在保存…" : conversationId ? "保存并用于本次照护" : "保存常用上门地址"}</span>
-          </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void save()}
+              className="owner-address-save disabled:opacity-60"
+            >
+              <span>{busy ? "正在保存…" : conversationId ? "保存并用于本次照护" : "保存常用上门地址"}</span>
+            </button>
+          </div>
         </section>
       ) : (
         <section className="owner-address-list space-y-3">
           <h2 className="owner-address-form-title">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <ellipse cx="12" cy="15.2" rx="4.2" ry="3.4" />
-              <circle cx="7.2" cy="9.2" r="1.85" />
-              <circle cx="10.4" cy="7.1" r="1.85" />
-              <circle cx="13.6" cy="7.1" r="1.85" />
-              <circle cx="16.8" cy="9.2" r="1.85" />
-            </svg>
             常用上门地址
           </h2>
           {addresses.map((address) => (
@@ -581,7 +550,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
           <button
             type="button"
             onClick={openNew}
-            className="flex w-full items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-br from-[#F07F5A] to-[#DE5D39] py-3.5 text-[15px] font-bold text-[#FFFDF9] shadow-[0_6px_16px_rgba(222,93,57,0.28)]"
+            className="owner-address-add"
           >
             <Plus className="h-4 w-4" />
             <span>新增上门地址</span>

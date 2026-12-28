@@ -236,11 +236,11 @@
               <h3 class="v2-modal-title">新建档案</h3>
               <p class="text-[11px] text-[#8B7668] mt-0.5">选择手动填写，或跟小栖对话自动建档</p>
             </div>
-            <button type="button" class="v2-modal-close" onclick="ownerCloseArchiveModal()">取消</button>
+            <button type="button" class="v2-modal-close" aria-label="取消" onclick="ownerCloseArchiveModal()">取消</button>
           </div>
           <div class="archive-create-choice-actions">
-            <button type="button" class="v2-btn-solid archive-create-choice-primary" onclick="ownerStartManualCreate()">
-              ${window.petWorldIcon("owner", "owner-care-agreement", 18)}<span>手动创建</span>
+            <button type="button" class="v2-btn-solid journal-paw-action archive-create-choice-primary" onclick="ownerStartManualCreate()">
+              <span>手动创建</span>
             </button>
             <button type="button" class="v2-btn-outline archive-create-choice-secondary" onclick="ownerStartChatCreate()">
               ${ICONS.chat}<span>去对话创建</span>${ICONS.next}
@@ -263,7 +263,7 @@
           </div>
           <div class="archive-create-hero" aria-hidden="true">
             <div class="archive-create-hero-photo">${petIcon({ species: "猫" }, 42)}</div>
-            ${archiveArt("423 194 485 239", "archive-create-hero-books")}
+            <span class="archive-create-hero-books" aria-hidden="true"></span>
           </div>
           <form onsubmit="ownerCreatePetManual(event)" class="v2-field-stack archive-journal-form">
             <fieldset class="archive-fieldset">
@@ -287,7 +287,7 @@
             </fieldset>
             ${customRowsHtml()}
             <div class="archive-create-actions">
-              <button type="submit" ${owner.busy ? "disabled" : ""} class="v2-btn-solid archive-create-save">${window.petWorldIcon("owner", "owner-publish-paw", 18)}<span>${owner.busy ? "正在保存…" : "保存宠物档案"}</span></button>
+              <button type="submit" ${owner.busy ? "disabled" : ""} class="v2-btn-solid archive-create-save journal-paw-action"><span>${owner.busy ? "正在保存…" : "保存宠物档案"}</span></button>
               <button type="button" onclick="ownerCloseArchiveModal()" class="archive-create-cancel">取消</button>
             </div>
           </form>
