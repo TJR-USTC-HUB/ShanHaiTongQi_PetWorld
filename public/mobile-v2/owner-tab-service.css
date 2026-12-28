@@ -92,50 +92,6 @@
   height: 72%;
 }
 
-#app-frame[data-page^="owner:"] .pw-care-empty {
-  display: grid;
-  justify-items: center;
-  gap: 11px;
-  border: 1px solid #fff7ea;
-  border-radius: 22px;
-  background: var(--journal-paper);
-  box-shadow: var(--journal-raised);
-  text-align: center;
-  padding: 16px 10px 18px;
-}
-
-#app-frame[data-page^="owner:"] .pw-care-empty h2 {
-  margin: 2px 0 0;
-  font: 400 23px/1.3 var(--journal-hand);
-}
-
-#app-frame[data-page^="owner:"] .pw-care-empty-steps {
-  width: 100%;
-  max-width: 385px;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 0;
-  padding: 10px 0;
-  list-style: none;
-  border-block: 1px dashed #d8ad89;
-  color: #704f39;
-  font-size: 12px;
-  line-height: 1.55;
-}
-
-#app-frame[data-page^="owner:"] .pw-care-empty-steps li {
-  display: grid;
-  justify-items: center;
-  align-content: start;
-  gap: 5px;
-  padding-inline: 2px;
-}
-
-#app-frame[data-page^="owner:"] .pw-care-empty-steps li + li { border-inline-start: 1px solid #e9ccb0; }
-
-
-
-
 #app-frame[data-page^="owner:"] .pw-care-switch-order {
   display: flex;
   align-items: center;
@@ -1165,37 +1121,124 @@
   background: #e6711d;
   mask: url("assets/journal/print.svg") center / contain no-repeat;
 }
-#app-frame[data-page="owner:progress"] .pw-care-empty {
-  padding: 26px 18px 28px;
-  gap: 20px;
-  border: 2px solid #fff3df;
-  box-shadow: inset 0 0 0 2px #eecbaa, var(--journal-raised);
-}
-#app-frame[data-page="owner:progress"] .pw-care-empty h2 {
-  font: 400 clamp(21px, 6.4vw, 28px)/1.3 var(--journal-hand);
-}
-#app-frame[data-page="owner:progress"] .pw-care-empty-steps {
-  padding-block: 16px;
-  font-size: clamp(12px, 3.5vw, 15px);
-}
-#app-frame[data-page="owner:progress"] .pw-care-empty-steps li::before {
-  content: "";
-  display: block;
-  width: 60px;
-  height: 60px;
-  border: 0;
-  background: url("me-art/art.png") -14px -237px / 324px auto no-repeat;
-  box-shadow: none;
-  border-radius: 0;
-  mask-image: radial-gradient(ellipse, black 46%, transparent 70%);
-}
-#app-frame[data-page="owner:progress"] .pw-care-empty-steps li:nth-child(2)::before { background-position: -9px -340px; background-size: 324px auto; }
-#app-frame[data-page="owner:progress"] .pw-care-empty-steps li:last-child::before { background-position-x: -239px; }
-#app-frame[data-page="owner:progress"] .pw-care-empty .journal-paw-action { max-width: 365px; }
 @media (max-width: 360px) {
   #app-frame[data-page="owner:progress"] .pw-progress-head .pw-care-heading h1 { font-size: 23px; }
-  #app-frame[data-page="owner:progress"] .pw-care-empty { padding-inline: 10px; }
 }
 @media (max-height: 520px) {
   #app-frame[data-page="owner:progress"] .pw-progress-head .pw-care-illustration { max-height: 74px; }
+}
+
+/* The first order uses the same paper and ceramic pieces as the owner ledger. */
+#app-frame[data-page="owner:progress"] .pw-care-empty {
+  width: min(100%, 480px);
+  margin-inline: auto;
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  color: #371c0d;
+  font-family: var(--journal-hand);
+  container-type: inline-size;
+}
+#app-frame[data-page="owner:progress"]:has(.pw-care-empty) #pet-companion-restore {
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  background: var(--journal-action);
+  border: 1px solid #ffdebb;
+  border-right: 0;
+}
+.pw-first-ticket {
+  width: 100%;
+  position: relative;
+  isolation: isolate;
+  padding: clamp(12px, 4cqw, 20px) 15px;
+  filter: drop-shadow(0 2px 1px #a662345e) drop-shadow(0 5px 5px #a9542245);
+}
+.pw-first-ticket::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(145deg,#fff0dfac,#ffe6cca1), url("assets/journal/paper.webp");
+  border: 2px solid #fff0dc;
+  box-shadow: inset 0 0 0 2px #e9bd936e, inset 0 -3px 2px #ce89536b;
+  border-radius: 13px;
+  mask-image: radial-gradient(circle at left, transparent 8px, black 9px), radial-gradient(circle at right, transparent 8px, black 9px);
+  mask-composite: intersect;
+}
+#app-frame[data-page="owner:progress"] .pw-first-ticket h2 {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  margin: 0;
+  font: 400 clamp(21px, 6.6cqw, 29px)/1.3 var(--journal-hand);
+}
+.pw-first-ticket h2::before, .pw-first-ticket h2::after {
+  content: "";
+  width: 9cqw;
+  height: 4px;
+  background: radial-gradient(circle,#cd8e55 1.4px,transparent 1.6px) center / 7px 4px;
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty h3 {
+  margin: clamp(20px, 4dvh, 38px) 0 5px;
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 400 clamp(16px,5.2cqw,23px)/1.4 var(--journal-hand);
+}
+.pw-care-empty h3::before {
+  content: "";
+  width: 21px;
+  height: 21px;
+  background: #dc620e;
+  mask: url("assets/journal/print.svg") center / contain no-repeat;
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2.4cqw;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(12px, 3.95cqw, 18px);
+}
+.pw-care-empty-steps li {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  align-content: start;
+  padding-bottom: 3.2cqw;
+  line-height: 1.4;
+}
+.pw-care-empty-steps li::before {
+  content: "";
+  width: 23cqw;
+  height: 21cqw;
+  z-index: -1;
+  background: url("me-art/art.png") -4.5cqw -97cqw / 133cqw auto no-repeat;
+  mask-image: radial-gradient(ellipse, black 52%, transparent 73%);
+}
+.pw-care-empty-steps li:nth-child(2)::before {
+  background-position: -7cqw -139cqw;
+}
+.pw-care-empty-steps li:last-child::before {
+  background-position: -96.5cqw -97cqw;
+}
+.pw-care-empty-steps li::after {
+  content: "";
+  position: absolute;
+  inset: 16.3cqw 0 0;
+  z-index: -2;
+  border-radius: 6cqw;
+  background: linear-gradient(#fff1ded4,#ffddbf9e),url("assets/journal/paper.webp");
+  box-shadow: inset 0 2px 1px #fff9f0, inset 0 -2px 2px #ecbe99ac, 0 2px 1px #ab673944,
+    0 4px 7px -1px #98460945, 0 7px 12px -4px #96430738;
+}
+#app-frame[data-page="owner:progress"] .pw-care-empty .journal-paw-action {
+  margin-top: clamp(30px, 6dvh, 49px);
+  width: 96%;
+  font-size: clamp(19px, 5.8cqw, 26px);
+  min-height: clamp(50px, 14.6cqw, 66px);
 }

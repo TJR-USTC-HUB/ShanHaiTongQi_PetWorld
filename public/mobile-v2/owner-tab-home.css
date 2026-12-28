@@ -54,24 +54,24 @@
 #app-frame[data-page="owner:home"] .home-seed-sample {
   display:flex; align-items:center; gap:10px; width:100%; min-height:58px;
   margin:2px 0 8px; padding:8px 14px 8px 10px; text-align:left;
-  border:2px solid #ffd7a8; border-radius:999px;
-  background:linear-gradient(165deg,#fff8ec,#ffe7cc);
-  box-shadow:inset 0 0 0 1px #fff9ef,0 4px 10px #b56a2f33;
+  border:2px solid #ffd7a8; border-radius:20px;
+  background:linear-gradient(155deg,#ffefdad9,#ffdfc1c4),url("assets/journal/paper.webp");
+  box-shadow:var(--journal-raised);
   color:var(--journal-ink);
 }
 #app-frame[data-page="owner:home"] .home-seed-avatar {
-  flex:none; display:grid; place-items:center; width:42px; height:42px;
-  border-radius:50%; border:2px solid #fff4e0; background:#fff1dc;
-  box-shadow:0 2px 4px #9a552a33;
+  flex:none; width:64px; height:52px;
+  background:url("assets/journal/pet-folder.webp") center / contain no-repeat;
+  mix-blend-mode:multiply;
 }
 #app-frame[data-page="owner:home"] .home-seed-copy {
   flex:1; min-width:0; display:grid; gap:2px;
 }
 #app-frame[data-page="owner:home"] .home-seed-copy strong {
-  font:400 clamp(15px,4.4cqw,20px)/1.2 var(--journal-hand);
+  font:400 clamp(17px,5.2cqw,21px)/1.2 var(--journal-hand);
 }
 #app-frame[data-page="owner:home"] .home-seed-copy small {
-  color:var(--journal-muted); font-size:11px; line-height:1.3;
+  color:var(--journal-muted); font-size:13px; line-height:1.3;
 }
 #app-frame[data-page="owner:home"] .home-b-idcard-chips {
   display:flex; flex-wrap:wrap; gap:4px; margin-top:4px;

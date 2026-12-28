@@ -9,135 +9,6 @@
   overflow-wrap: anywhere;
 }
 
-.owner-journal-login {
-  padding: max(16px, env(safe-area-inset-top, 0px)) max(14px, env(safe-area-inset-right, 0px)) max(18px, env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
-}
-
-.owner-journal-login .login-v2-scene-bg {
-  background-image: url("/assets/home-b/bg-parchment.jpg");
-}
-
-.owner-journal-login .login-v2-scene {
-  opacity: .36;
-}
-
-.owner-journal-login .login-v2-shell {
-  width: min(100%, 470px);
-}
-
-.owner-journal-login .login-v2-hero {
-  padding: 4px 0 0;
-}
-
-.owner-journal-login .login-v2-logo-row {
-  gap: 8px;
-}
-
-.owner-journal-login .login-v2-calligraphy {
-  font-size: clamp(46px, 14vw, 72px);
-}
-
-.owner-journal-login .login-v2-char {
-  background: linear-gradient(150deg, #4a2810, #713510);
-  background-clip: text;
-}
-
-.owner-login-seal {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: clamp(22px, 6vw, 28px);
-  height: clamp(22px, 6vw, 28px);
-  margin-top: -0.35em;
-  border-radius: 5px;
-  background: #c84b31;
-  color: #fff7ef;
-  font-family: var(--entry-hand);
-  font-size: clamp(13px, 3.6vw, 16px);
-  line-height: 1;
-  box-shadow: inset 0 1px 0 #ffd2c0, 0 2px 6px #8a301f33;
-}
-
-.owner-journal-login .login-v2-slogan {
-  font-size: clamp(12px, 3.6vw, 17px);
-  color: #674329;
-  margin: 9px 0 6px;
-}
-
-.owner-login-art {
-  display: block;
-  width: min(100vw, 490px);
-  aspect-ratio: 430/169;
-  background: url("/mobile-v2/assets/journal/welcome.webp") center / cover no-repeat;
-  max-height: 24dvh;
-  mask-image: linear-gradient(180deg, transparent, #000 10%, #000 91%, transparent);
-}
-
-.owner-journal-login .login-v2-card {
-  background: var(--entry-paper);
-  border: 2px solid #fff4e3;
-  outline: 1px solid #d8ae87;
-  border-radius: 25px;
-  box-shadow: var(--entry-lift);
-  padding: clamp(22px, 5vw, 30px) clamp(16px, 5vw, 27px) clamp(16px, 5vw, 27px);
-}
-
-.owner-journal-login .login-v2-card-head {
-  text-align: center;
-}
-
-.owner-journal-login .login-v2-card-head h2,
-.owner-login-welcome {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-family: var(--entry-hand);
-  font-size: clamp(21px, 6vw, 28px);
-}
-
-.owner-login-dots {
-  display: block;
-  width: clamp(28px, 8vw, 42px);
-  height: 2px;
-  background-image: radial-gradient(circle, #c9946a 1.1px, transparent 1.2px);
-  background-size: 7px 2px;
-  background-repeat: repeat-x;
-  background-position: center;
-  flex-shrink: 0;
-}
-
-.owner-journal-login .login-v2-tape.owner-login-paw {
-  top: -18px;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  border: 1px solid #ffd7b8;
-  background: linear-gradient(160deg, #f08a45, #d45a18);
-  box-shadow: inset 0 1px 0 #ffd9b8, 0 4px 10px #b3531f44;
-  display: grid;
-  place-items: center;
-  padding: 0;
-}
-
-.owner-login-paw svg {
-  width: 18px;
-  height: 18px;
-  fill: #fff8ef;
-}
-
-.owner-journal-login .login-v2-input-wrap {
-  border-radius: 999px;
-  background: #fff8ec;
-  box-shadow: inset 0 1px 3px #ae692737;
-}
-
-.owner-journal-login .login-v2-footer,
-.owner-login-footer {
-  color: #74523c;
-  letter-spacing: 0.04em;
-}
-
 .owner-journal-address .owner-address-layout {
   max-width: 740px;
 }
@@ -276,45 +147,6 @@
 .owner-journal-address main :is(select, textarea):focus-visible {
   outline: 2px solid #a85c25;
   outline-offset: -1px;
-}
-
-@media (min-width: 650px) {
-  .owner-journal-login .login-v2-shell {
-    width: min(100%, 970px);
-    display: grid;
-    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-    align-items: center;
-    gap: 12px clamp(16px, 4vw, 55px);
-  }
-
-  .owner-journal-login .login-v2-footer {
-    grid-column: 1 / -1;
-  }
-
-  .owner-login-art {
-    max-height: 45dvh;
-    width: 100%;
-  }
-}
-
-.owner-journal-login .login-v2-hero { display: flex; flex-direction: column; align-items: center; padding-top: 48px; }
-.owner-journal-login .login-v2-hero,
-.owner-journal-login .login-v2-shell { min-width: 0; }
-.owner-journal-login .login-v2-logo-row { position: relative; z-index: 1; }
-.owner-journal-login .login-v2-slogan { position: relative; z-index: 1; }
-.owner-journal-login .login-v2-input-wrap { background: var(--entry-paper); box-shadow: var(--entry-lift); }
-.owner-journal-login .login-v2-card-head p { margin: 8px 0; }
-.owner-journal-login .login-v2-card { padding-block: clamp(26px, 4dvh, 42px); }
-.owner-journal-login .login-v2-hero::before {
-  content: "";
-  position: absolute;
-  top: -6px;
-  left: -14px;
-  width: min(51vw, 205px);
-  aspect-ratio: 190 / 65;
-  background: url("/mobile-v2/assets/journal/blossom.webp") center / contain no-repeat;
-  mask-image: linear-gradient(to bottom, transparent, black 22%, black 78%, transparent);
-  pointer-events: none;
 }
 
 .owner-journal-address .owner-address-back { position: relative; }
@@ -487,4 +319,183 @@
 @media (max-height: 690px) {
   .owner-journal-address .owner-address-card > div { padding-block: 7px; }
   .owner-journal-address .owner-address-default { padding-block: 10px; }
+}
+
+/* The masthead is artwork. The slogan and the entire sign-in form remain live text. */
+.owner-journal-login.login-v2-page {
+  padding: env(safe-area-inset-top) 0 max(18px, env(safe-area-inset-bottom));
+  background: radial-gradient(ellipse at 27% 18%, #ffe9ca, #ffddc5 45%, #f4c8ac);
+  color: #43200d;
+  --login-type: "KaiTi", "STKaiti", "Kaiti SC", "ZCOOL KuaiLe", serif;
+  --login-relief: inset 0 1px 1px #fffaf1, inset 0 -2px 1px #ecbe99ab,
+    0 1px 1px #ab673944, 0 4px 7px -1px #98460945, 0 7px 12px -4px #96430738;
+}
+.owner-journal-login .login-v2-scene {
+  background: url("/mobile-v2/assets/journal/paper.webp") repeat;
+  mix-blend-mode: multiply;
+  opacity: .32;
+}
+.owner-journal-login .login-v2-scene > * { display: none; }
+.owner-journal-login .login-v2-shell {
+  width: min(100%, 495px);
+  container-type: inline-size;
+  margin-block: auto;
+}
+.owner-journal-login .login-v2-hero {
+  padding: 16% 0 0;
+  isolation: isolate;
+  min-width: 0;
+}
+.owner-journal-login .login-v2-hero::before {
+  content: "";
+  position: absolute;
+  inset: clamp(-46px, 82cqw - 50dvh, 0px) auto auto 0;
+  width: 63%;
+  aspect-ratio: 590/372;
+  background: url("/mobile-v2/assets/journal/pendant.webp") left top / contain no-repeat;
+  mask-image: linear-gradient(transparent, #000 12%, #000 85%, transparent);
+  pointer-events: none;
+  z-index: -1;
+}
+.owner-login-wordmark {
+  width: 59%;
+  margin: 0 0 0 5%;
+  aspect-ratio: 546/172;
+  background: url("/mobile-v2/assets/journal/wordmark.webp") center / contain no-repeat;
+}
+.owner-journal-login .login-v2-slogan {
+  margin: 0;
+  padding: 0;
+  font: 500 clamp(13px, 4.05cqw, 20px)/1.45 var(--login-type);
+  color: #482309;
+  letter-spacing: .02em;
+  z-index: 1;
+}
+.owner-login-art {
+  width: 100%;
+  aspect-ratio: 430/169;
+  background: url("/mobile-v2/assets/journal/welcome.webp") center / cover no-repeat;
+  mask-image: linear-gradient(transparent, black 7%, black 92%, transparent);
+}
+.owner-journal-login .login-v2-card {
+  width: 95.5%;
+  align-self: center;
+  margin-top: -2%;
+  padding: 12.5% 5.5% 8%;
+  background: transparent;
+  border: 0;
+  backdrop-filter: none;
+  box-shadow: none !important;
+  isolation: isolate;
+  min-width: 0;
+}
+.owner-journal-login .login-v2-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: url("/mobile-v2/assets/journal/stationery.svg") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 2px 1px #b1744059) drop-shadow(0 10px 7px #863c1445);
+}
+.owner-journal-login .login-v2-card::after {
+  content: "";
+  width: 29%;
+  aspect-ratio: 244/158;
+  position: absolute;
+  bottom: -10%;
+  right: -2.35%;
+  background: url("/mobile-v2/assets/journal/apricot.webp") center / contain no-repeat;
+  pointer-events: none;
+}
+.owner-login-paw {
+  position: absolute;
+  width: 11%;
+  top: 2.7%;
+  left: 44.5%;
+  aspect-ratio: 99/83;
+  background: url("/mobile-v2/assets/journal/clay-paw.webp") center / contain no-repeat;
+  mix-blend-mode: multiply;
+  mask-image: radial-gradient(ellipse, black 51%, transparent 75%);
+}
+.owner-journal-login .login-v2-card-head { margin-bottom: 4.5cqw; }
+.owner-journal-login .owner-login-welcome {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.4cqw;
+  color: #391b0c;
+  font: 700 clamp(22px, 7.3cqw, 36px)/1.15 var(--login-type);
+}
+.owner-login-dots {
+  height: 3px;
+  flex: 1;
+  max-width: 11cqw;
+  background: radial-gradient(circle,#dc9e68 1px,transparent 1.4px) center / 6px 3px;
+}
+.owner-journal-login .login-v2-form { gap: 3.6cqw; margin: 0; }
+.owner-journal-login .login-v2-input-wrap {
+  padding: 0 4.8cqw;
+  gap: 3.8cqw;
+  background: linear-gradient(170deg,#fff1e0ab,#fbe2cba3), url("/mobile-v2/assets/journal/paper.webp");
+  border-radius: 999px;
+  border: 1px solid #fff7e9;
+  box-shadow: var(--login-relief);
+  min-height: max(44px, 11.4cqw);
+}
+.owner-journal-login .login-v2-input-wrap:focus-within { outline: 2px solid #b45a27; }
+.owner-journal-login .login-v2-ico {
+  width: 11.4cqw;
+  height: 6cqw;
+  stroke: #78401c;
+  border-right: 2px solid #e5be9b;
+  padding-right: 3cqw;
+}
+.owner-journal-login .login-v2-input-wrap input {
+  font: 500 clamp(15px, 4.35cqw, 20px)/1.45 var(--login-type);
+  padding: 8px 0;
+}
+.owner-journal-login .login-v2-input-wrap input::placeholder { color: #74411f; opacity: 1; }
+.owner-journal-login .login-v2-submit {
+  background: linear-gradient(177deg,#ff9c49,#ee771f 48%,#d45c0c), url("/mobile-v2/assets/journal/paper.webp");
+  background-blend-mode: multiply;
+  margin-top: 2.6cqw;
+  min-height: max(48px, 12.6cqw);
+  font: 600 clamp(20px, 5.8cqw, 27px)/1.25 var(--login-type);
+  box-shadow: inset 0 2px 4px #ffce94, inset 0 -2px 3px #a33d0c88, 0 2px 0 #b75a17, 0 7px 10px #99431255;
+}
+.owner-journal-login .login-v2-arrow { width: 7cqw; height: 7cqw; }
+.owner-login-footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2cqw;
+  margin-top: 6.4cqw;
+  font: 500 clamp(13px, 3.9cqw, 19px)/1.3 var(--login-type);
+}
+.owner-login-footer::before, .owner-login-footer::after {
+  content: "";
+  width: 7cqw;
+  height: 5px;
+  border-top: 1.5px solid #bf5a20;
+  border-radius: 50%;
+}
+@media (max-width: 639px) and (max-aspect-ratio: 1/2) {
+  .owner-journal-login .login-v2-shell { margin-top: min(6dvh, 10vw); }
+  .owner-journal-login .login-v2-card { padding-block: 14% 10%; }
+  .owner-journal-login .login-v2-form { gap: 4.6cqw; }
+  .owner-journal-login .login-v2-input-wrap { min-height: 13cqw; }
+  .owner-journal-login .login-v2-submit { min-height: 14cqw; }
+}
+@media (min-width: 640px) and (min-aspect-ratio: 6/5) {
+  .owner-journal-login .login-v2-shell {
+    width: min(98%, 990px);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-items: center;
+    container-type: normal;
+  }
+  .owner-journal-login .login-v2-hero,
+  .owner-journal-login .login-v2-card { container-type: inline-size; }
+  .owner-journal-login .login-v2-hero::before { top: 0; mask-image: radial-gradient(ellipse, #000 48%, transparent 73%); }
+  .owner-journal-login .login-v2-card { margin-block: 10px; }
 }

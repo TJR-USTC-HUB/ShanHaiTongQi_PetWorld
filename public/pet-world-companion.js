@@ -31,6 +31,7 @@
   let contextKey = '', visualKey = '', lastBaseState = '', refreshing = false;
   let press = null, suppressClick = false;
   let dockHidden = false, bubbleHidden = false;
+  let expandedOnEmptyProgress = false;
   let clearanceObserver = null, lastClearance = -1;
   try { dockHidden = localStorage.getItem(DOCK_HIDE_KEY) === '1'; } catch { /* Keep the dock visible when storage is blocked. */ }
   try { bubbleHidden = localStorage.getItem(BUBBLE_HIDE_KEY) === '1'; } catch { /* Keep the bubble open when storage is blocked. */ }
@@ -172,6 +173,7 @@
     const owner = window.petWorldOwner;
     const currentContext = `${appState.role}:${appState.currentPage}:${activeOrder()?.id || ''}`;
     if (contextKey && contextKey !== currentContext) {
+      expandedOnEmptyProgress = false;
       temporary = null;
       clearTimeout(restoreTimer);
       restoreTimer = 0;
@@ -370,10 +372,12 @@
 
   function applyVisibility() {
     const allowed = shellAllowed();
-    const dockVisible = allowed && !dockHidden;
+    // Keep the first request action clear without changing the saved dock preference.
+    const folded = restoreBtn && appState.currentPage === 'progress' && !activeOrder() && !expandedOnEmptyProgress;
+    const dockVisible = allowed && !dockHidden && !folded;
     dock.hidden = !dockVisible;
     if (restoreBtn) {
-      const showRestore = allowed && dockHidden;
+      const showRestore = allowed && !dockVisible;
       restoreBtn.hidden = !showRestore;
       restoreBtn.style.display = showRestore ? 'flex' : 'none';
     }
@@ -407,6 +411,7 @@
     scheduleLayout(false);
   };
   window.showCompanionDock = () => {
+    expandedOnEmptyProgress = appState.currentPage === 'progress' && !activeOrder();
     dockHidden = false;
     try { localStorage.setItem(DOCK_HIDE_KEY, '0'); } catch { /* Preference stays in memory. */ }
     applyVisibility();

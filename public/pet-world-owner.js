@@ -524,7 +524,7 @@
       .map((item) => `<span class="home-b-idcard-chip">${h(String(item))}</span>`)
       .join("");
     const seedSample = currentPet ? "" : `<button type="button" class="home-seed-sample" data-seed-sample aria-label="导入示例猫咪奶牛">
-      <span class="home-seed-avatar" aria-hidden="true">${window.petWorldIcon("owner", "owner-pet-cat", 28)}</span>
+      <span class="home-seed-avatar" aria-hidden="true"></span>
       <span class="home-seed-copy"><strong>导入示例猫咪</strong><small>一键体验档案、明信片和原声</small></span>
       <span class="home-receipt-arrow" aria-hidden="true">›</span>
     </button>`;
@@ -2148,7 +2148,20 @@
   renderProgressPage = function () {
     if (owner.loading) return loadingCard("正在加载订单");
     const order = activeOrder();
-    if (!order) return `<div class="pw-progress">${careProgressHeader(false, false)}${errorCard()}<section class="pw-care-empty"><div><h2>还没有服务订单</h2><p>照护记录随服务更新</p></div><ol class="pw-care-empty-steps" aria-label="照护流程"><li>确认照护方案</li><li>跟进上门服务</li><li>查看报告与验收</li></ol><button type="button" onclick="navigateTo('publish')" class="coral-sticker-btn journal-paw-action">发个需求</button></section></div>`;
+    if (!order) return `<div class="pw-progress">
+      ${careProgressHeader(false, false)}${errorCard()}
+      <section class="pw-care-empty">
+        <header class="pw-first-ticket">
+          <h2>还没有服务订单</h2>
+          <p>照护记录随服务更新</p>
+        </header>
+        <h3>一次照护的三个步骤</h3>
+        <ol class="pw-care-empty-steps" aria-label="照护流程">
+          <li>确认照护方案</li><li>跟进上门服务</li><li>查看报告与验收</li>
+        </ol>
+        <button type="button" onclick="navigateTo('publish')" class="coral-sticker-btn journal-paw-action">发个需求</button>
+      </section>
+    </div>`;
     const detail = (owner.orderPanel || new URL(location.href).searchParams.get("panel")) === "details";
     const track = progressTrackForOrder(order);
     const thumbFor = (node) => { const evs = progressEvidenceThumbs(node); const first = evs[0]; return first ? `<img class="pw-timeline-thumb" src="/api/evidences/${pathId(first.id)}/preview" alt="${h(node.title)} 材料" loading="lazy" onerror="this.remove()">` : ""; };

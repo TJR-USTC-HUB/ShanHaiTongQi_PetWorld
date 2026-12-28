@@ -458,6 +458,14 @@
 
     const vw = window.innerWidth;
     const vh = window.innerHeight;
+    const guide = document.getElementById('sh-tour-card');
+    const bounds = guide.getBoundingClientRect();
+    const above = bounds.bottom < rect.top;
+    const room = above ? rect.top - bounds.bottom : bounds.top - rect.bottom;
+    const arrow = guide.dataset.intro === 'true' && room > 44 && vw < 940;
+    spot.classList.toggle('point-up', arrow && !above);
+    spot.classList.toggle('point-down', arrow && above);
+    spot.style.setProperty('--arrow-space', Math.max(0, Math.min(88, room - 5)) + 'px');
 
     if (activeTagLabel) {
       let tag = document.getElementById('sh-tour-tag');
@@ -607,9 +615,9 @@
         return {
           step: 1,
           title: '一键导入示例猫咪「奶牛」',
-          desc: '体验宠物档案、明信片和原声。点高亮按钮导入「奶牛」，自动生成档案与陪伴素材。',
+          desc: '点击下一步，导入奶牛的档案，看看它的明信片和原声。',
           hint: '点击高亮按钮导入并进入下一步',
-          tagLabel: '点这里导入示例猫咪',
+          tagLabel: '',
           preferPos: 'bottom',
           target: seedBtn,
         };
@@ -1012,7 +1020,8 @@
       return;
     }
     const fromStep = clampStep(st.step);
-    if (!(cfg.primaryLabel && typeof cfg.onPrimary === 'function') && fromStep < 6) {
+    const importingSample = cfg.target?.matches('[data-seed-sample]');
+    if (!importingSample && !(cfg.primaryLabel && typeof cfg.onPrimary === 'function') && fromStep < 6) {
       const nextStep = lockTourStep(fromStep + 1);
       const card = document.getElementById('sh-tour-card');
       if (card) syncTourProgress(card, nextStep, fromStep);
@@ -1274,11 +1283,12 @@
 
     // 只在步骤/页面发生有意义变化时滚动一次，DOM 重渲染不重复滚动
     if (target) {
-      const scrollKey = `${step}|${location.pathname}`;
+      const shortIntro = step === 1 && target.matches('[data-seed-sample]') && window.innerHeight <= 490;
+      const scrollKey = `${step}|${location.pathname}|${shortIntro}`;
       if (lastScrollKey !== scrollKey) {
         lastScrollKey = scrollKey;
         try {
-          target.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' });
+          target.scrollIntoView({ behavior: shortIntro ? 'instant' : 'smooth', block: shortIntro ? 'start' : 'center', inline: 'nearest' });
         } catch {
           // 忽略旧环境不支持平滑滚动
         }
@@ -1311,6 +1321,7 @@
       card.setAttribute('aria-label', '新手体验引导');
       document.body.appendChild(card);
     }
+    card.dataset.intro = String(step === 1 && Boolean(target?.matches('[data-seed-sample]')));
     card.className = `sh-tour-card ${posClass}`;
 
     const primaryLabel = cfg.primaryLabel || (target ? '下一步' : '重试定位');
@@ -1389,6 +1400,12 @@
       renderTour();
     });
   }
+
+  // Both the target and Next trigger the same import. Advance only once it succeeds.
+  document.addEventListener('petworld:sample-imported', () => {
+    const state = loadState();
+    if (state?.active && clampStep(state.step) === 1) lockTourStep(2);
+  });
 
   // 监听点击与页面变动，实现零侵入实时跟进（不在点击时提前自增步骤）
   document.addEventListener('click', () => {

@@ -69,35 +69,19 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
 
       <div className="login-v2-shell">
         <header className="login-v2-hero login-v2-hero-enter">
-          <div className="login-v2-logo-row">
-            <h1 className="login-v2-calligraphy" aria-label="山海同栖">
-              {["山", "海", "同", "栖"].map((ch, index) => (
-                <span key={ch} className="login-v2-char" style={{ ["--i" as string]: index }}>{ch}</span>
-              ))}
-            </h1>
-            <span className="login-v2-seal owner-login-seal" aria-hidden="true">栖</span>
-          </div>
+          <h1 className="owner-login-wordmark"><span className="sr-only">山海同栖</span></h1>
           <p className="login-v2-slogan">用温柔对话，记下毛孩子的每一次照护</p>
           <div className="owner-login-art" aria-hidden="true" />
         </header>
 
         <section className="login-v2-card login-v2-card-lift" aria-label="登录表单">
-          <div className="login-v2-tape owner-login-paw" aria-hidden="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <ellipse cx="12" cy="15.2" rx="4.2" ry="3.4" />
-              <circle cx="7.2" cy="9.2" r="1.85" />
-              <circle cx="10.4" cy="7.1" r="1.85" />
-              <circle cx="13.6" cy="7.1" r="1.85" />
-              <circle cx="16.8" cy="9.2" r="1.85" />
-            </svg>
-          </div>
+          <div className="owner-login-paw" aria-hidden="true" />
           <div className="login-v2-card-head login-v2-stagger">
             <h2 className="owner-login-welcome">
               <span className="owner-login-dots" aria-hidden="true" />
               欢迎回到手账屋
               <span className="owner-login-dots" aria-hidden="true" />
             </h2>
-            <p>宠物档案、日常提醒与上门服务进度，都从这里开始</p>
           </div>
 
           {error && <StatusCard type="error" title="登录没有完成" description={error} />}
@@ -180,11 +164,8 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
               </svg>
             </button>
           </form>
+          <footer className="owner-login-footer login-v2-footer-enter">让每只宠物成为自己世界的主角</footer>
         </section>
-
-        <footer className="login-v2-footer login-v2-footer-enter owner-login-footer">
-          —— 让每只宠物成为自己世界的主角 ——
-        </footer>
       </div>
     </main>
   );

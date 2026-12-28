@@ -185,6 +185,7 @@
     try {
       const res = await fetch('/api/pets/seed-sample', { method: 'POST', credentials: 'same-origin' });
       if (!res.ok) throw new Error('导入示例宠物失败');
+      document.dispatchEvent(new Event('petworld:sample-imported'));
       location.reload();
     } catch (e) {
       seeding = false;
