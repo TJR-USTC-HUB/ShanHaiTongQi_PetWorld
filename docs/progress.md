@@ -1,3 +1,11 @@
+## 2026-12-28 21:06 Owner mobile review at 355 × 732 [Completed locally]
+- Scope. Addressed six review markers on the empty service page, pet creation chooser and address form. Used separate illustrations, consistent primary actions, native region selectors with visible arrows and a compact archive form. Updated related header crops and button styles. The local preview opts out of the Next.js developer badge via PETWORLD_VISUAL_PREVIEW.
+- Verification. pnpm exec tsc --noEmit passed. Targeted ESLint reported 0 errors and 15 warnings. node --check passed for both changed scripts. pnpm test tests/address-book.test.ts tests/addresses-geocoding.test.ts tests/cross-domain-archive-runtime.test.ts tests/order-progress-view.test.ts tests/phone-login.test.ts tests/owner-report-details.test.ts passed 52 tests in 6 files.
+- Playwright. Verified opening demand from empty service, cancellation of the chooser, saving separate pets manually and through chat, address validation, custom label persistence and returning to the profile. The gallery has 44 captures of 17 states across 320, 343, 355 and 390 px widths plus 732 × 355 landscape. Short landscape forms scroll to the final action.
+- Changes. Owner UI scripts, entry pages, owner styles, artwork and optional development indicator setting. No database, contract or role changes.
+- Limitations. Isolated development accounts, simulated SMS and model replies. No physical device run. No cross-team actions or decisions required.
+- Commit. 46bc902818a9
+
 ## 2026-12-28 17:26 Owner mobile journal and care review [Completed locally]
 - Scope. Kept the profile screen as the visual reference. Updated the archive, entry forms, pocket, keepsake, care, report and aftersales screens with 23 standalone WebP illustrations and decorations from the supplied artwork. Preserved both pet creation paths and per-pet navigation.
 - Fixes. Agreement URLs retain the selected order after creation and reload. Removed a duplicate report query that displaced tasks and billing in the response. Added draft, accepted and unauthorized report checks. Applied the minimal AdminTableHover table narrowing fix for TypeScript.
