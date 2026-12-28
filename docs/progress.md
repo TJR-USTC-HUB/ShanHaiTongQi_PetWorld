@@ -1,3 +1,11 @@
+## 2026-12-28 23:15 Owner home, pet details and six-step onboarding [Completed locally]
+- Scope. Updated the owner home masthead, six working shortcuts, night banner, full pet detail sheet and all tutorial states across the owner and standalone pocket shells. The new care sheets read the selected pet's reminders and recent confirmed records using existing routes. Kept the original editor, upload priority and explicit two-stage keepsake confirmation.
+- Fixes. Restored step numbering across intermediate pages, resumed guidance inside archive and keepsake dialogs, waited for the source control after the mode change and kept floating controls off tutorial targets. A background list refresh no longer resets the manual editor.
+- Checks. pnpm exec tsc --noEmit, node --check for four scripts and git diff --cached --check passed. Targeted ESLint reported 0 errors and 15 unused symbol warnings. pnpm test tests/order-progress-view.test.ts tests/phone-login.test.ts tests/owner-report-details.test.ts tests/companion-state.test.ts tests/cross-domain-archive-runtime.test.ts passed 44 tests across 5 files.
+- Browser. Verified all 13 states of the six lessons at 320, 378 and 390 px through completion. Tested skip, replay, double-click, failure and retry, detail back and reopen, both edit entries, each home shortcut and editor focus. Additional checks at 343, 355, 367 and 732 px. Verified 56 local images and links.
+- Boundaries. Isolated demo accounts, simulated SMS, mocked one failed import and used the seeded silver cat and its existing media. Chromium emulation only. Physical device checks remain open. No API, database schema or permission changes. No deployment.
+- Commit. d0c23a11eda0
+
 ## 2026-12-28 22:05 Owner sign-in, first-run guide and empty care review [Completed locally]
 - Scope. Reworked the sign-in masthead and paper form with individual decorations from the supplied artwork. Removed the red seal. Reused the profile ticket and raised icon treatment on empty progress. The companion starts folded on empty progress and remains available from the side tab.
 - Guide. Both the highlighted sample action and Next advance only after a successful import. Adjusted spotlight and target positioning for small screens and rotation. Kept the live home layout and existing profile design.
