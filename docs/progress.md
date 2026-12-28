@@ -1,3 +1,12 @@
+## 2026-12-28 22:05 Owner sign-in, first-run guide and empty care review [Completed locally]
+- Scope. Reworked the sign-in masthead and paper form with individual decorations from the supplied artwork. Removed the red seal. Reused the profile ticket and raised icon treatment on empty progress. The companion starts folded on empty progress and remains available from the side tab.
+- Guide. Both the highlighted sample action and Next advance only after a successful import. Adjusted spotlight and target positioning for small screens and rotation. Kept the live home layout and existing profile design.
+- Checks. pnpm exec tsc --noEmit and node --check on the four edited scripts passed. Targeted ESLint reported 0 errors and 18 unused symbol warnings. pnpm test tests/order-progress-view.test.ts tests/phone-login.test.ts tests/owner-report-details.test.ts tests/companion-state.test.ts tests/cross-domain-archive-runtime.test.ts passed 44 tests in 5 files.
+- Browser. Checked invalid and valid sign-in with return to profile, sample import from both controls, retry after a simulated 503, previous step, skip, replay, opening a demand and restoring the companion. Verified first-step hit targets at 320, 343, 355, 378, 390, 732 and 1024 px. Validated all 24 local gallery images.
+- Changes. LoginForm, owner entry styles, owner home and progress, companion visibility, archive bridge, onboarding and nine journal assets. No schema, API or access changes.
+- Limits. Isolated local accounts and demo SMS. Chromium emulation only. Physical device typography and safe areas remain unverified. No deployment or external actions.
+- Commit. 2be8a4e30ccb
+
 ## 2026-12-28 21:06 Owner mobile review at 355 × 732 [Completed locally]
 - Scope. Addressed six review markers on the empty service page, pet creation chooser and address form. Used separate illustrations, consistent primary actions, native region selectors with visible arrows and a compact archive form. Updated related header crops and button styles. The local preview opts out of the Next.js developer badge via PETWORLD_VISUAL_PREVIEW.
 - Verification. pnpm exec tsc --noEmit passed. Targeted ESLint reported 0 errors and 15 warnings. node --check passed for both changed scripts. pnpm test tests/address-book.test.ts tests/addresses-geocoding.test.ts tests/cross-domain-archive-runtime.test.ts tests/order-progress-view.test.ts tests/phone-login.test.ts tests/owner-report-details.test.ts passed 52 tests in 6 files.
