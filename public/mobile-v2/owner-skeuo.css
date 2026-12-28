@@ -7,7 +7,7 @@ body[data-role="owner"] {
   --journal-paper: linear-gradient(155deg, #fff8ed, #fbe2cb);
   --journal-canvas: radial-gradient(ellipse at 45% 22%, #ffe0c9, #f7ceb5 80%);
   --journal-raised: inset 0 1px 0 #fffdf6, inset 0 -2px 0 #b96f3724, 0 3px 0 #9c60231c, 0 7px 12px -7px #77401863;
-  --journal-action: linear-gradient(155deg, #ec8c3e, #ca530f);
+  --journal-action: linear-gradient(165deg, #ff9a49, #e86e1d 55%, #bf4b0d);
   --journal-hand: "ZCOOL KuaiLe", "KaiTi", "Ma Shan Zheng", cursive;
   --journal-nav: clamp(66px, 16vw, 76px);
   background: #f7ceb5;
@@ -41,8 +41,7 @@ body[data-role="owner"] #app-frame[data-page^="owner:"] {
   min-height: calc(44px + env(safe-area-inset-top, 0px));
   height: auto;
   padding: env(safe-area-inset-top, 0px) max(16px, calc((100% - 1160px) / 2)) 0;
-  background: #fff0e2b0;
-  border-bottom: 1px solid #b2734624;
+  background: transparent;
 }
 
 #app-frame[data-page^="owner:"] :is(.role-pill, .history-icon-button, .home-b-bell) {
@@ -93,13 +92,13 @@ body[data-role="owner"] #app-frame[data-page^="owner:"] {
 }
 
 #app-frame[data-page^="owner:"] #app-nav > div:has([aria-label="发需求"]) {
-  top: -3px;
+  top: -7px;
   align-self: center;
 }
 
 #app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] {
-  width: clamp(44px, 12vw, 53px);
-  height: clamp(44px, 12vw, 53px);
+  width: clamp(48px, 14vw, 58px);
+  height: clamp(48px, 14vw, 58px);
   border: 3px solid #fff7e8;
   color: #fffdf6;
   background: var(--journal-action);

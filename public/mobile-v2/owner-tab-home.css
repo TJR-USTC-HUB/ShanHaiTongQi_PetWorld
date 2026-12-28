@@ -34,13 +34,11 @@
 #app-frame[data-page="owner:home"] .home-b-hero { gap:2px; margin-bottom:10px; }
 #app-frame[data-page="owner:home"] .home-b-sheet {
   display:flex; align-items:center; min-height:clamp(145px,39cqw,232px);
-  border:1px solid #fff6e9; border-radius:18px;
-  background:linear-gradient(110deg,#fff4e4 8%,#ffe5d0 88%);
-  box-shadow:inset 0 -2px #9b5a2512,0 4px 8px #9b5a2524;
+  border:none; background:transparent; box-shadow:none;
 }
 #app-frame[data-page="owner:home"] .home-b-hero-art {
-  width:53%; height:clamp(112px,32cqw,190px);
-  mask-image:linear-gradient(90deg,transparent,#000 32%,#000 94%,transparent),
+  width:54%; height:auto; aspect-ratio:503/228;
+  mask-image:linear-gradient(90deg,transparent,#000 13%,#000 94%,transparent),
     linear-gradient(180deg,transparent,#000 12%,#000 93%,transparent);
   mask-composite:intersect;
 }
@@ -221,7 +219,7 @@
   padding: 8px 12px;
 }
 
-@container owner-shell (min-width:650px) {
+@container owner-shell (min-width:365px) {
   #app-frame[data-page="owner:home"] .home-b-top {
     grid-template-columns:minmax(0,1fr) auto auto;
     align-items:center;

@@ -950,20 +950,19 @@
       const selected = order.providerId === candidate.providerId;
       const distance = typeof candidate.distanceM === "number" && Number.isFinite(candidate.distanceM) ? `${(candidate.distanceM / 1000).toFixed(1)} km` : "";
       return `<article class="owner-match-card sitter-card scrap-card ${selected ? "is-selected" : ""}">
-        <div class="owner-match-avatar" aria-hidden="true">
+        <div class="owner-match-avatar" data-provider="${h(candidate.providerType || '')}" aria-hidden="true">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="7.5" r="3.5"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
         </div>
         <div class="owner-match-info">
           <h4 class="font-hand">${h(candidate.providerName || "服务方")}</h4>
           <div class="owner-match-tags">
-            <span>${h(candidate.providerType || "宠托师")}</span>
+            <span>${h(({ individual: "个人", business: "商家" })[candidate.providerType] || "宠托师")}</span>
             ${candidate.specialty ? `<span data-testid="sitter-badge">${candidate.specialty === "ALL" ? "全能" : "专科"}</span>` : ""}
             ${owner.sitterFilter === "recommend" && candidates[0] === candidate ? '<span data-testid="sitter-recommended">为你推荐</span>' : ""}
           </div>
           <p class="owner-match-quote">${distance ? `<span>${window.petWorldIcon("owner", "owner-address-pin", 15)} ${h(distance)}</span>` : ""}<strong>${h(money(candidate.quoteCents))}</strong></p>
           ${candidate.priceText ? `<p class="owner-match-note">${h(candidate.priceText)}</p>` : ""}
-          ${candidate.reason ? `<p class="owner-match-note" data-testid="sitter-reason">${h(candidate.reason)}</p>` : ""}
-          <button type="button" class="owner-match-detail" data-testid="sitter-detail" onclick="ownerGoto('owner-confirm')">查看详情 ›</button>
+          <details class="owner-match-detail"><summary data-testid="sitter-detail">查看详情</summary><p>${h(candidate.providerName)} · ${h(distance || "暂无距离信息")} · ${h(money(candidate.quoteCents))}</p>${candidate.reason ? `<p class="owner-match-note" data-testid="sitter-reason">${h(candidate.reason)}</p>` : ""}</details>
         </div>
         <button type="button" onclick="selectSitter('${h(candidate.providerId)}')" ${owner.busy || previewOnly || selected ? "disabled" : ""} class="pw-btn pw-btn-primary owner-match-select" data-testid="sitter-select">${selected ? "已选" : previewOnly ? "先补资料" : "选择"}</button>
       </article>`;
@@ -973,6 +972,7 @@
     ).join("");
     return `<section class="owner-match-list" id="owner-sitters">
       <header><h3 class="font-hand">可接单服务方</h3><span>${candidates.length} 位</span></header>
+      <div class="owner-match-ticket"><strong>${h(petName(order))} · ${h(SERVICE_NAMES[order.serviceType] || "宠物照护")}</strong><span>${h(order.district || "服务区域待确认")}</span></div>
       <p class="owner-match-location">${window.petWorldIcon("owner", "owner-address-pin", 16)} 按已保存服务地址匹配</p>
       ${previewOnly ? '<p class="owner-match-note" data-testid="sitter-preview-hint">保存照护资料后即可选择。</p>' : ""}
       <div class="owner-match-sort" role="group" aria-label="服务方排序">${filters}</div>
@@ -1394,7 +1394,7 @@
       owner.selectedOrderId = result.order.id;
       if (result.order.status === "PLAN_REVIEW") { owner.progress.push("正在整理照护协议和任务清单"); renderCurrentPage(); await post(`/api/orders/${pathId(result.order.id)}/contract`, { action: "draft" }); }
       owner.progress = [];
-      appState.currentPage = "agreement";
+      navigateTo("agreement");
     }, "已建单，请在协议页补充资料并选服务方");
   };
 
@@ -1455,7 +1455,7 @@
     const hint = [
       ["先把下面“补充本次照护资料”填完（时间、预算、疫苗、应急方案、取消条款可以点选），点“保存资料并生成新方案”。", "owner-details-form", "去填资料"],
       ["资料齐了。请在“可接单服务方”里点一位的“选择”。", "owner-sitters", "去选服务方"],
-      ["你的确认按钮在页面最下面：勾选“我确认上述后端报价”和“我同意上述取消条款”，再点“确认报价与照护方案”。", "owner-confirm", "去确认"],
+      ["你的确认按钮在页面最下面：勾选“我确认上述服务方报价”和“我同意上述取消条款”，再点“确认报价与照护方案”。", "owner-confirm", "去确认"],
       ["你已确认。现在等宠托师接单：请宠托师登录自己的账号 → 切换身份 → 任务页点进订单 → “勾选后接受任务”。", "", ""],
       ["双方都已确认，按这份方案执行。", "", ""],
     ][step - 1];
@@ -1527,12 +1527,13 @@
     return `<div class="mb-3 rounded-xl border border-dashed border-[#9A8578]/40 bg-[#FFFDF9] p-3" data-testid="agreement-basics"><p class="text-[15px] font-bold">基础信息</p>${pets.map((pet) => `<div class="mt-1.5" data-testid="basics-pet"><p class="text-base font-bold text-[#E8674A]">${h(pet.name)}${pet.species ? `（${h(pet.species)}）` : ""}</p>${(pet.details || []).map((line) => `<p class="text-[15px] text-[#5A4638]">${h(line)}</p>`).join("") || '<p class="text-sm text-[#9A8578]">档案暂无更多信息</p>'}</div>`).join("")}<p class="text-[15px] text-[#5A4638] mt-2" data-testid="basics-address">服务地址：${addressLine ? h(addressLine) : "待确认"}</p></div>`;
   }
   renderAgreementPage = function () {
-    if (owner.loading) return loadingCard("正在读取方案");
     const order = activeOrder();
+    if (owner.loading || (owner.busy && owner.selectedOrderId && order?.id !== owner.selectedOrderId)) return loadingCard("正在读取方案");
     if (!order) return `<div class="owner-agreement-page"><header class="owner-agreement-head"><h1 class="font-hand">一页小小的约定</h1></header>${errorCard()}${emptyCard("还没有可确认的订单。先在对话中确认需求。", "去对话", "publish")}</div>`;
     syncConsent(order);
     const review = order.contractReview || {}, current = review.current, plan = current?.plan || record(order.contracts?.[0]?.content);
     const tasks = Array.isArray(plan.tasks) ? plan.tasks : [];
+    const start = order.visitsV13?.[0]?.plannedStart || order.requestParsed?.known?.preferredStart;
     // 多只宠物：按宠物分组展示（第 1 只 · 斑点、第 2 只 · 黑色），每组下是这只宠物自己的任务和个性化要点
     const grouping = { last: "", index: 0 };
     const groupHeading = (task) => {
@@ -1555,12 +1556,12 @@
           <div><dt>服务方</dt><dd>${order.providerId ? h(owner.candidates.find((candidate) => candidate.providerId === order.providerId)?.providerName || "已选择") : "待选择"}</dd></div>
         </dl>
       </header>
-      ${basicsBlock(order)}<div class="owner-agreement-heading"><h3 class="font-hand">照护清单</h3><span>${date(order.createdAt)}</span></div><div class="owner-agreement-tasks">${tasksHtml || '<p class="text-base text-[#9A8578]">方案尚未生成</p>'}</div>${special.map((line) => `<div class="mt-1"><p class="text-[15px] text-[#5A4638]">${h(line.text)}</p></div>`).join("")}${conflicts.map((item) => `<p class="text-[15px] text-[#B5442E] mt-1">${item.resolved ? "已确认" : "待双方确认"}：${h(item.question)}</p>`).join("")}<dl class="owner-agreement-price">
+      <details class="owner-profile-notes"><summary>档案与上门地址</summary>${basicsBlock(order)}</details><div class="owner-agreement-heading"><h3 class="font-hand">照护清单</h3><span>${start ? h(date(start)) : "时间待确认"}</span></div><div class="owner-agreement-tasks">${tasksHtml || '<p class="text-base text-[#9A8578]">方案尚未生成</p>'}</div>${special.map((line) => `<div class="mt-1"><p class="text-[15px] text-[#5A4638]">${h(line.text)}</p></div>`).join("")}${conflicts.map((item) => `<p class="text-[15px] text-[#B5442E] mt-1">${item.resolved ? "已确认" : "待双方确认"}：${h(item.question)}</p>`).join("")}<dl class="owner-agreement-price">
         <div><dt>主人预算</dt><dd>${h(money(review.budgetCents))}</dd></div>
         <div><dt>服务方报价</dt><dd>${h(money(review.quoteCents))}</dd></div>
       </dl>
       <p class="owner-agreement-terms"><strong>取消条款</strong> ${h(review.cancellationProposal || "待补充")}</p>
-      <div class="owner-agreement-stamps"><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">宠主确认处<br>${review.ownerConfirmed ? `${window.petWorldIcon("owner", "owner-home-paw", 16)} 已确认` : "待确认"}</div><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">服务方确认处<br>${review.providerConfirmed ? `${window.petWorldIcon("sitter", "sitter-accept-order", 16)} 已接单` : "待确认"}</div></div></div>${renderSitterRecommend()}${blockersCard(order, review)}${current && !review.ownerConfirmed ? `<section class="scrap-card p-3.5" id="owner-confirm"><label class="block text-base"><input type="checkbox" onchange="ownerConsent('quote', this.checked)" ${owner.quoteAccepted ? "checked" : ""}> 我确认上述后端报价</label><label class="block text-base mt-2"><input type="checkbox" onchange="ownerConsent('terms', this.checked)" ${owner.termsAccepted ? "checked" : ""}> 我同意上述取消条款</label><button onclick="handleOwnerStamp()" ${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-base disabled:opacity-50">确认报价与照护方案</button>${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted ? `<p class="mt-2 text-base text-[#B5442E]" data-testid="confirm-why">现在还不能点：${[!review.canOwnerConfirm ? "上面“还不能确认”的待办还没清完" : "", !owner.quoteAccepted || !owner.termsAccepted ? "请先勾选上面两个同意项" : ""].filter(Boolean).join("；")}。</p>` : ""}</section>` : ""}${review.ownerConfirmed ? `<button onclick="navigateTo('progress')" class="coral-sticker-btn w-full py-2.5 rounded-2xl font-hand text-lg">${review.providerConfirmed ? "查看服务进度" : "等待服务方确认 · 查看订单"} →</button>` : ""}</div>`;
+      <div class="owner-agreement-stamps"><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">宠主确认处<br>${review.ownerConfirmed ? `${window.petWorldIcon("owner", "owner-home-paw", 16)} 已确认` : "待确认"}</div><div class="border border-dashed rounded-xl p-2.5 text-center text-sm">服务方确认处<br>${review.providerConfirmed ? `${window.petWorldIcon("sitter", "sitter-accept-order", 16)} 已接单` : "待确认"}</div></div></div>${renderSitterRecommend()}${blockersCard(order, review)}${current && !review.ownerConfirmed ? `<section class="scrap-card p-3.5" id="owner-confirm"><label class="block text-base"><input type="checkbox" onchange="ownerConsent('quote', this.checked)" ${owner.quoteAccepted ? "checked" : ""}> 我确认上述服务方报价</label><label class="block text-base mt-2"><input type="checkbox" onchange="ownerConsent('terms', this.checked)" ${owner.termsAccepted ? "checked" : ""}> 我同意上述取消条款</label><button onclick="handleOwnerStamp()" ${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted || owner.busy ? "disabled" : ""} class="coral-sticker-btn mt-3 w-full py-2 rounded-xl text-base disabled:opacity-50">确认报价与照护方案</button>${!review.canOwnerConfirm || !owner.quoteAccepted || !owner.termsAccepted ? `<p class="mt-2 text-base text-[#B5442E]" data-testid="confirm-why">现在还不能点：${[!review.canOwnerConfirm ? "上面“还不能确认”的待办还没清完" : "", !owner.quoteAccepted || !owner.termsAccepted ? "请先勾选上面两个同意项" : ""].filter(Boolean).join("；")}。</p>` : ""}</section>` : ""}${review.ownerConfirmed ? `<button onclick="navigateTo('progress')" class="coral-sticker-btn w-full py-2.5 rounded-2xl font-hand text-lg">${review.providerConfirmed ? "查看服务进度" : "等待服务方确认 · 查看订单"} →</button>` : ""}</div>`;
   };
   window.ownerConsent = (which, checked) => { if (which === "quote") owner.quoteAccepted = checked; else owner.termsAccepted = checked; renderCurrentPage(); };
   handleOwnerStamp = () => {
@@ -1627,7 +1628,7 @@
     const payment = order.payment || { paid: false };
     const balance = typeof owner.wallet?.balanceCents === "number" ? owner.wallet.balanceCents : null;
     const quote = order.contractReview?.quoteCents ?? order.priceCents ?? 0;
-    const purseArt = `<div class="pw-pay-art" aria-hidden="true">${careIllustration("44 686 202 202")}</div>`;
+    const purseArt = `<div class="pw-pay-art" aria-hidden="true"></div>`;
     if (payment.paid) {
       return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="paid" data-testid="owner-pay-panel">${purseArt}<h3 class="font-hand text-lg">模拟付款已完成</h3><p class="pw-pay-amount">${money(payment.amountCents)}</p><dl><div><dt>已从演示余额扣除</dt> <dd>${money(payment.amountCents)}</dd></div><div><dt>付款后演示余额</dt> <dd>${money(payment.balanceAfterCents)}</dd></div></dl><p>模拟余额只在站内记账，不涉及真实支付。本次照护对话已存入历史。</p><button type="button" onclick="navigateTo('publish')" class="coral-sticker-btn">发下一个需求</button></section>`;
     }
@@ -1887,25 +1888,22 @@
     const stateLabel = progressStates[node.state] || "待确认";
     const thumbs = progressEvidenceThumbs(node);
     // 全量弹窗不设 3 张上限；任何一张都可点开大图。
-    const thumbHtml = thumbs.map((ev) => {
+    const evidenceButtons = (items, source) => items.map((ev) => {
       const src = `/api/evidences/${pathId(ev.id)}/preview`;
-      return `<button type="button" class="pw-node-ev-thumb" data-node-photo data-photo-src="${h(src)}" data-photo-title="${h(node.title)}" data-photo-time=""><img src="${h(src)}" alt="${h(node.title)} 材料" loading="lazy"><span class="pw-node-ev-view">查看原图 ›</span></button>`;
+      return `<button type="button" class="pw-node-ev-thumb" data-node-photo data-photo-src="${h(src)}" data-photo-title="${h(source.title)}" data-photo-time="${source.at ? h(date(source.at)) : ""}"><img src="${h(src)}" alt="${h(source.title)} 材料" loading="lazy"><span class="pw-node-ev-view">查看原图 ›</span></button>`;
     }).join("");
     const children = Array.isArray(node.children) ? node.children : [];
     const showCorrect = children.length > 0 || node.state === "attention";
-    const correctItems = (showCorrect ? (children.length ? children : [node]) : []).map((child, index) => {
+    const correctItems = (showCorrect ? (children.length ? children : [node]) : []).map((child) => {
       const childThumbs = progressEvidenceThumbs(child);
-      const first = childThumbs[0];
-      const src = first ? `/api/evidences/${pathId(first.id)}/preview` : "";
       const badgeState = child.state === "attention" ? "attention" : child.state === "done" ? "done" : child.state || "pending";
       const badgeText = child.state === "attention" ? "需补正" : (progressStates[child.state] || stateLabel);
-      const stepLabel = children.length ? (index === 0 ? "首次提交" : "补交记录") : (node.state === "attention" ? "首次提交" : "提交记录");
       return `<li class="pw-node-correct-item" data-state="${h(child.state || "")}">
-        <span class="pw-node-correct-time">${child.at ? h(date(child.at)) : "—"}</span>
+        <span class="pw-node-correct-time" title="${child.at ? h(date(child.at)) : ""}">${child.at ? h(date(child.at).replace(/^\d{4}年/, "")) : "—"}</span>
         <div class="min-w-0">
-          <p class="pw-node-correct-label">${h(stepLabel)} · ${h(child.title || node.title)}</p>
+          <p class="pw-node-correct-label">${h(child.title || node.title)}</p>
           <p class="pw-progress-text">${h(child.summary || node.summary || "")}</p>
-          ${src ? `<button type="button" class="pw-node-ev-thumb" data-node-photo data-photo-src="${h(src)}" data-photo-title="${h(child.title || node.title)}" data-photo-time="${child.at ? h(date(child.at)) : ""}"><img src="${h(src)}" alt="" loading="lazy"><span class="pw-node-ev-view">查看原图 ›</span></button>` : ""}
+          ${evidenceButtons(childThumbs, child)}
         </div>
         <span class="pw-node-correct-badge" data-state="${h(badgeState)}">${h(badgeText)}</span>
       </li>`;
@@ -1913,7 +1911,6 @@
     const aiTip = node.state === "attention" && (node.nextAction || node.summary)
       ? `<aside class="pw-node-ai-tip" data-testid="node-ai-tip"><strong>AI 核验提醒</strong><p>${h(node.nextAction || node.summary)}</p></aside>`
       : "";
-    const childItems = children.map((child) => `<li class="pw-node-child" data-state="${h(child.state)}"><button type="button" class="pw-node-child-btn" onclick="ownerOpenProgressNode('${h(child.id)}')"><span class="pw-progress-title"><strong>${h(child.title)}</strong><span class="pw-progress-label">${h(progressStates[child.state] || "待确认")}</span></span><span class="pw-progress-meta"><span>${h(child.actorLabel)}</span>${child.at ? `<time>${h(date(child.at))}</time>` : ""}</span><span class="pw-progress-text pw-progress-clamp">${h(child.summary)}</span></button></li>`).join("");
     const refButtons = (node.references || []).map((ref) => { const kind = String(ref.kind || ""); const id = String(ref.id || "");
       // verification 不是证据 id：带 task 锚定时回到对应任务，否则仅关闭弹窗并定位到任务面板。
       if (kind === "verification") return `<button type="button" class="pw-node-ref-btn" onclick="ownerProgressReference('verification','${h(id)}','${h(progressTaskRefOf(node)?.id || "")}')">${h(ref.label || "核验记录")}</button>`;
@@ -1927,9 +1924,8 @@
           <p class="pw-node-summary">${h(node.summary)}</p>
           ${node.nextAction ? `<p class="pw-node-next">下一步：${h(node.nextAction)}</p>` : ""}
           ${aiTip}
-          ${correctItems ? `<div class="pw-node-children"><p class="pw-node-sec">补正与核验记录</p><ol class="pw-node-correct-list">${correctItems}</ol></div>` : ""}
-          ${!correctItems && thumbs.length ? `<div class="pw-node-evs"><p class="pw-node-sec">现场材料 ${thumbs.length} 张</p><div class="pw-node-ev-grid">${thumbHtml}</div></div>` : ""}
-          ${!showCorrect && childItems ? `<div class="pw-node-children"><p class="pw-node-sec">子任务记录</p><ol class="pw-node-child-list">${childItems}</ol></div>` : ""}
+          ${correctItems ? `<div class="pw-node-children"><p class="pw-node-sec">任务与核验记录</p><ol class="pw-node-correct-list">${correctItems}</ol></div>` : ""}
+          ${!correctItems && thumbs.length ? `<div class="pw-node-evs"><p class="pw-node-sec">现场材料 ${thumbs.length} 张</p><div class="pw-node-ev-grid">${evidenceButtons(thumbs, node)}</div></div>` : ""}
           ${refButtons ? `<div class="pw-node-refs"><p class="pw-node-sec">关联材料</p><div class="pw-node-ref-row">${refButtons}</div></div>` : ""}
           <button type="button" class="pw-node-back" onclick="ownerCloseProgressNode()">返回任务进度</button>
         </div>
@@ -2069,6 +2065,10 @@
   function ownerOrderPicker(order) {
     return `<select class="pw-order-picker" aria-label="切换订单" onchange="ownerSelectOrder(this.value)">${owner.orders.map(item => `<option value="${h(item.id)}" ${item.id === order.id ? "selected" : ""}>${h(petName(item))} · ${h(orderStatus[item.status] || item.status)} · ${h(date(item.createdAt))}</option>`).join("")}</select>`;
   }
+  function orderSwitcher(order) {
+    if (owner.orders.length < 2) return "";
+    return `<div class="pw-care-switch-order"><span aria-hidden="true">切换订单</span>${ownerOrderPicker(order)}</div>`;
+  }
   function ownerDetailFields(items) {
     return `<dl class="pw-order-fields">${items.map(([label, value]) => `<div class="pw-order-field-row"><dt>${h(label)}</dt><dd>${h(value ?? "待补充")}</dd></div>`).join("")}</dl>`;
   }
@@ -2107,7 +2107,10 @@
     if (tab === "overview") {
       const visit = order.visitsV13?.[0];
       const needText = formatRequestNeed(order);
-      content = ownerDetailFields([["订单编号", order.id], ["创建时间", date(order.createdAt)], ["当前状态", orderStatus[order.status] || order.status], ["照护宠物", petName(order)], ["服务项目", SERVICE_NAMES[order.serviceType] || order.serviceType], ["预约开始", visit?.plannedStart ? date(visit.plannedStart) : "待确认"], ["预约结束", visit?.plannedEnd ? date(visit.plannedEnd) : "待确认"], ["主人", order.owner?.displayName], ["服务方", order.provider?.businessName || (order.providerId ? "已选择服务方" : "尚未选择")], ["服务区域", order.district], ["上门地址", order.serviceAddress ? `${order.serviceAddress.city} ${order.serviceAddress.district} ${order.serviceAddress.detail}` : "尚未确认或当前无权查看"]]) + `<aside class="pw-care-need-box" data-testid="care-need-box"><strong>照护需求</strong><p>${h(needText)}</p></aside><div class="pw-care-detail-jumps"><button type="button" onclick="ownerOrderPanel('details','cost')">费用与付款 ›</button><button type="button" onclick="ownerOrderPanel('details','after')">取消与售后 ›</button></div>`;
+      const requested = record(order.requestParsed?.known);
+      const start = visit?.plannedStart || requested.preferredStart;
+      const end = visit?.plannedEnd || requested.preferredEnd;
+      content = ownerDetailFields([["订单编号", order.id], ["创建时间", date(order.createdAt)], ["当前状态", orderStatus[order.status] || order.status], ["照护宠物", petName(order)], ["服务项目", SERVICE_NAMES[order.serviceType] || order.serviceType], [visit?.plannedStart ? "预约开始" : "期望开始", start ? date(start) : "待确认"], [visit?.plannedEnd ? "预约结束" : "期望结束", end ? date(end) : "待确认"], ["主人", order.owner?.displayName], ["服务方", order.provider?.businessName || (order.providerId ? "已选择服务方" : "尚未选择")], ["服务区域", order.district], ["上门地址", order.serviceAddress ? `${order.serviceAddress.city} ${order.serviceAddress.district} ${order.serviceAddress.detail}` : "尚未确认或当前无权查看"]]) + `<aside class="pw-care-need-box" data-testid="care-need-box"><strong>照护需求</strong><p>${h(needText)}</p></aside><div class="pw-care-detail-jumps"><button type="button" onclick="ownerOrderPanel('details','cost')">费用与付款 ›</button><button type="button" onclick="ownerOrderPanel('details','after')">取消与售后 ›</button></div>`;
     } else if (tab === "agreement") {
       content = ownerDetailFields([["协议版本", order.contracts?.[0] ? `v${order.contracts[0].version}` : "尚未生成"], ["主人确认", order.ownerConfirmedAt ? date(order.ownerConfirmedAt) : "尚未确认"], ["服务方确认", order.providerConfirmedAt ? date(order.providerConfirmedAt) : "尚未确认"]]) + `<div class="pw-progress-links"><button onclick="navigateTo('agreement')">查看完整协议与报价</button></div>`;
     } else if (tab === "tasks") {
@@ -2190,10 +2193,11 @@
           </div>
           <span class="pw-progress-status-pill">${h(currentLabel)}</span>
         </div>
-        ${track?.nextAction ? `<p class="pw-progress-action">${h(track.nextAction)}</p>` : ""}
-        <div class="pw-care-switch-order"><span aria-hidden="true">切换订单</span>${ownerOrderPicker(order)}</div>
+        ${!detail && track?.nextAction ? `<p class="pw-progress-action">${h(track.nextAction)}</p>` : ""}
+        ${detail ? "" : orderSwitcher(order)}
       </section>
       ${body}${reenter}
+      ${detail ? orderSwitcher(order) : ""}
       <button type="button" onclick="ownerReload()" class="pw-reload-link">刷新本单记录</button>
     </div>`;
   };
@@ -2252,8 +2256,10 @@
       <div class="v4-ev-ai-strip${failing ? " warn" : ""}">
         <span>${advice} · 最终以你为准</span>
       </div>
+      <details class="pw-review-note"><summary>填写验收备注（选填）</summary>
       <input id="owner-confirm-reason-${h(task.id)}" maxlength="200" placeholder="验收备注（选填，如：已看过照片，吃得很香）" class="v4-ev-input">
       <div class="flex flex-wrap gap-1.5">${["已确认完成", "沟通清楚", "照片不清晰", "未按要求"].map((text) => `<button type="button" onclick="ownerReasonFill('${h(task.id)}', '${text}')" class="v4-ev-chip">${text}</button>`).join("")}</div>
+      </details>
       <div class="grid grid-cols-3 gap-2 pt-1">
         <button type="button" onclick="ownerConfirmTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="v4-ev-btn-pass" data-testid="owner-confirm-task">通过</button>
         <button type="button" onclick="ownerRejectTask('${h(task.id)}')" ${owner.busy ? "disabled" : ""} class="v4-ev-btn-reject" data-testid="owner-reject-task">不通过</button>
@@ -2294,6 +2300,7 @@
       const verification = window.PetWorldVerification.latest(task.verifications);
       const done = ["EVIDENCE_SUPPORTED", "HUMAN_CONFIRMED"].includes(state) || task.status === "DONE";
       const timeHint = task.completedAt || task.submittedAt || task.updatedAt;
+      const issueLabels = { OPEN: "待处理", WAITING_RESUBMISSION: "待补证", RECHECKING: "复核中", HUMAN_REVIEW: "人工复核", RESOLVED: "已解决", UNRESOLVED: "未解决" };
       return `<article class="pw-report-task" data-state="${h(state || "")}" data-testid="report-task-${h(task.id)}">
         <div class="pw-report-task-head">
           <span class="pw-report-check" aria-hidden="true">${done ? "✓" : "·"}</span>
@@ -2302,15 +2309,18 @@
             <p class="pw-report-task-meta">${h(aiStateName(task, state))}${timeHint ? ` · ${h(date(timeHint))}` : ""}</p>
           </div>
         </div>
-        ${verification ? window.PetWorldVerification.html(verification, h) : ""}
-        ${task.issues?.map((issue) => `<p class="pw-report-issue">问题工单（${h({ OPEN: "待处理", RESOLVED: "已解决", IN_PROGRESS: "处理中" }[issue.status] || issue.status)}）：${h(issue.reason)}</p>`).join("") || ""}
-        ${ownerOverrideBlock(task, report)}
+        ${verification ? `<details class="pw-verification-detail"><summary>查看核验详情</summary>${window.PetWorldVerification.html(verification, h)}</details>` : ""}
+        ${task.issues?.map((issue) => `<p class="pw-report-issue">问题工单（${h(issueLabels[issue.status] || "处理中")}）：${h((issue.reason || "").replace(/\b(BEFORE|AFTER|SINGLE)\b/g, role => ({ BEFORE: "服务前照片", AFTER: "服务后照片", SINGLE: "现场照片" })[role]))}</p>`).join("") || ""}
       </article>`;
+    }).join("");
+    const reviews = tasks.map((task) => {
+      const controls = ownerOverrideBlock(task, report);
+      return controls ? `<section class="pw-review-task"><h4>${h(task.title)}</h4>${controls}</section>` : "";
     }).join("");
     const evidence = tasks.flatMap((task) => (task.evidences || []).map((item) => ({ ...item, taskTitle: task.title })));
     const evidenceHtml = evidence.map((item) => {
       const src = `/api/evidences/${pathId(item.id)}/preview`;
-      return `<button type="button" data-photo-preview data-photo-src="${h(src)}" data-photo-title="${h(item.taskTitle)}" data-photo-time="${h(date(item.receivedAt))}" class="polaroid-frame pw-report-polaroid cursor-pointer"><img src="${h(src)}" alt="${h(item.taskTitle)} ${h(item.evidenceRole)}" loading="lazy"><p class="font-note">${h(item.evidenceRole || item.taskTitle)}</p></button>`;
+      return `<button type="button" data-photo-preview data-photo-src="${h(src)}" data-photo-title="${h(item.taskTitle)}" data-photo-time="${h(date(item.receivedAt))}" class="polaroid-frame pw-report-polaroid cursor-pointer"><img src="${h(src)}" alt="${h(item.taskTitle)} ${h(item.evidenceRole)}" loading="lazy"><p class="font-note">${h(({ BEFORE: "服务前", AFTER: "服务后" })[item.evidenceRole] || item.taskTitle)}</p></button>`;
     }).join("");
     return `<div class="pw-report-page" data-testid="owner-report-page" data-order-id="${h(order.id)}">
       <header class="pw-report-head">
@@ -2319,7 +2329,6 @@
         <span class="pw-report-status-pill" data-state="${h(report.status)}">${h(accepted ? "已验收" : "待验收")}</span>
       </header>
       ${errorCard()}
-      ${selectOrderButtons()}
       <section class="scrap-card-kraft pw-report-dossier">
         <div class="pw-report-dossier-clip" aria-hidden="true"></div>
         <div class="pw-report-dossier-top">
@@ -2342,12 +2351,14 @@
       </section>
       <section class="scrap-card pw-report-accept">
         <h3 class="font-hand">验收与评分</h3>
+        ${reviews}
         ${accepted
           ? `<p class="pw-report-accepted">${window.petWorldIcon("owner", "owner-home-paw", 16)} 已于 ${date(report.acceptedAt)} 验收</p>`
           : `<button type="button" onclick="acceptReport()" ${unresolved || owner.busy ? "disabled" : ""} class="coral-sticker-btn pw-report-accept-btn" data-testid="accept-report-btn">${unresolved ? "工单处理后可验收" : "确认验收这一单"}</button>`}
         ${order.status === "COMPLETED" ? `<div class="pw-report-stars" role="group" aria-label="服务评分">${[1,2,3,4,5].map((score) => `<button type="button" onclick="setReportScore(${score})" class="score-star ${owner.score >= score ? "on" : ""}" aria-label="${score} 分">★</button>`).join("")}</div><button type="button" onclick="ownerRateService()" ${owner.score < 1 || owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary mt-2">提交服务评分</button>` : ""}
       </section>
-      ${ownerOrderActions(order)}
+      ${accepted ? ownerOrderActions(order) : ""}
+      ${orderSwitcher(order)}
     </div>`;
   };
   acceptReport = () => { const report = owner.reportDetails?.report; if (!report || report.status === "ACCEPTED") return; void act(async () => { await api(`/api/reports/${pathId(report.id)}/accept`, { method: "POST" }); }); };

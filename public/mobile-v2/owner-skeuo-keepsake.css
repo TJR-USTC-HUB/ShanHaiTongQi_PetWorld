@@ -75,31 +75,56 @@ body[data-pocket-standalone] .ks-dock-3 {
 }
 
 body[data-pocket-standalone] .ks-tool {
-  min-height: 64px;
+  display: flex;
   flex-direction: column;
-  gap: 6px;
-  border-radius: 18px 18px 22px 22px;
-  background:
-    radial-gradient(ellipse at 50% 18%, rgba(255, 236, 200, 0.18), transparent 55%),
-    linear-gradient(160deg, rgba(40, 52, 78, 0.78), rgba(14, 18, 34, 0.88));
-  border: 1px solid rgba(228, 184, 107, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 222, 160, 0.22), 0 4px 12px rgba(3, 8, 24, 0.45);
+  min-height: 72px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  gap: 0;
+  padding-inline: 0;
 }
-
-body[data-pocket-standalone] .ks-cloud-ico {
-  width: 34px;
-  height: 26px;
-  display: inline-grid;
-  place-items: center;
-  border-radius: 40% 40% 45% 45%;
-  background: linear-gradient(160deg, rgba(255, 236, 200, 0.28), rgba(180, 140, 80, 0.18));
-  border: 1px solid rgba(240, 210, 150, 0.4);
+.ks-tool[data-action="sounds"] { --tool-art: url("assets/journal/gramophone.webp"); }
+.ks-tool[data-action="timeline"] { --tool-art: url("assets/journal/journal.webp"); }
+.ks-tool[data-action="letters"] { --tool-art: url("assets/journal/letter.webp"); }
+body[data-pocket-standalone] .ks-tool .ks-cloud-ico {
+  display: block;
+  width: min(22vw, 10dvh, 95px);
+  height: auto;
+  aspect-ratio: 1.25;
+  border: none;
+  background: var(--tool-art) center bottom / contain no-repeat;
+  mask-image: radial-gradient(ellipse 67% 80% at 50% 62%, black 66%, transparent 85%);
 }
-
-body[data-pocket-standalone] .ks-cloud-ico svg {
-  width: 16px;
-  height: 16px;
+.ks-tool .ks-cloud-ico svg { display: none; }
+.ks-tool > span:last-child {
+  color: #522b0d;
+  font: 400 clamp(14px, 4vw, 18px)/1.3 var(--pocket-hand);
+  padding: 6px 13px;
+  border-radius: 25px;
+  background: var(--pocket-paper);
+  box-shadow: var(--pocket-lift);
 }
+body[data-night] .ks-stage .stage-media img[src$="/journal/night.webp"] {
+  top: 4%;
+  bottom: auto;
+  height: 61%;
+  object-position: 60% 50%;
+  max-width: 830px;
+}
+body[data-night] .ks-stage .stage-media {
+  background: radial-gradient(ellipse at 45% 43%, #253584, #111933 88%);
+}
+body[data-night] .ks-stage .ks-title-plaque {
+  background: var(--pocket-paper);
+  color: #482707;
+  font-size: clamp(14px, 4vw, 19px);
+  padding-inline: 10px;
+}
+body[data-night] .ks-stage .ks-speech { font-size: 18px; border: none; }
+body[data-night] .ks-stage .ks-talk-btn { min-height: 56px; width: min(86%, 355px); border-radius: 40px; font-size: 19px; }
+body[data-night] .ks-stage .ks-bottom { gap: clamp(12px, 2dvh, 28px); }
+body[data-night] .ks-stage .ks-bot-grad { background: linear-gradient(transparent, #121b39 42%); }
 
 body[data-pocket-standalone] .ks-caption {
   letter-spacing: 0.06em;
@@ -224,47 +249,10 @@ body[data-pocket-standalone] .ks-confirm-panel {
 }
 
 body[data-pocket-standalone] .ks-confirm-hero {
-  display: grid;
-  place-items: center;
-  min-height: 96px;
-  border-radius: 18px;
-  border: 1px solid #e8c6a0;
-  background:
-    radial-gradient(circle at 70% 30%, rgba(255, 210, 140, 0.55), transparent 45%),
-    linear-gradient(160deg, #2a3558, #141c32 70%);
-  color: #ffe9c4;
-  overflow: hidden;
-  position: relative;
-}
-
-body[data-pocket-standalone] .ks-confirm-hero::after {
-  content: "";
-  position: absolute;
-  width: 54px;
-  height: 54px;
-  border-radius: 50%;
-  right: 18%;
-  top: 22%;
-  background: radial-gradient(circle at 35% 35%, #ffe7b0, #f0b060 55%, transparent 72%);
-  box-shadow: 0 0 24px rgba(240, 180, 90, 0.45);
-  opacity: 0.9;
-}
-
-body[data-pocket-standalone] .ks-confirm-moon {
-  position: relative;
-  z-index: 1;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: rgba(255, 236, 200, 0.16);
-  border: 1px solid rgba(255, 220, 160, 0.4);
-}
-
-body[data-pocket-standalone] .ks-confirm-moon svg {
-  width: 22px;
-  height: 22px;
+  height: clamp(82px, 15dvh, 165px);
+  background: url("assets/journal/lamp.webp") center / contain no-repeat;
+  mask-image: radial-gradient(ellipse closest-side, black 62%, transparent 100%);
+  mix-blend-mode: multiply;
 }
 
 body[data-pocket-standalone] .ks-confirm-badge {
@@ -407,11 +395,5 @@ body[data-pocket-standalone] .sheet .preview-media {
   body[data-pocket-standalone] .ks-letter-date {
     grid-row: auto;
     width: fit-content;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body[data-pocket-standalone] .ks-confirm-hero::after {
-    box-shadow: none;
   }
 }

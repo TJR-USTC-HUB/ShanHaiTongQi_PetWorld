@@ -39,7 +39,7 @@
   width: clamp(110px, 35vw, 172px);
   height: auto;
   aspect-ratio: 402 / 214;
-  inset: -17px auto auto -17px;
+  inset: -16px auto auto -5px;
   mask-image: radial-gradient(ellipse at top left, #000 38%, transparent 83%);
 }
 
@@ -54,6 +54,7 @@
 
 #app-frame[data-page="owner:publish"] .owner-chat-heading {
   max-width: 100%;
+  padding-inline-start: clamp(38px, 11vw, 64px);
 }
 
 #app-frame[data-page="owner:publish"] .owner-chat-heading p {
@@ -1020,16 +1021,24 @@
 
 /* ---- 窗口07 · 对话 Agent：历史行头像与输入栏压感 ---- */
 #app-frame[data-page="owner:publish"] #history-drawer .history-row-main {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
   width: 100%;
   min-height: 44px;
   text-align: left;
 }
 
+#app-frame[data-page="owner:publish"] #history-drawer .history-row-main [data-history-time] {
+  grid-column: 2;
+  font-size: 12px;
+  padding: 0;
+}
+
 #app-frame[data-page="owner:publish"] #history-drawer .history-row-avatar {
-  flex: 0 0 40px;
+  grid-row: span 2;
   display: grid;
   place-items: center;
   width: 40px;
@@ -1092,9 +1101,7 @@
 }
 
 #app-frame[data-page="owner:agreement"] .owner-match-detail {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
+  display: block;
   margin-top: 2px;
   padding: 0;
   border: 0;
@@ -1136,7 +1143,7 @@
   align-items: center;
   gap: 6px 10px;
   margin: 0;
-  padding: 11px 2px;
+  padding: 5px 2px;
   border: 0;
   border-bottom: 1px dashed #e5c19a;
   border-radius: 0;
@@ -1161,8 +1168,8 @@
 #app-frame[data-page="owner:agreement"] #owner-details-form .pw-chip-row,
 #app-frame[data-page="owner:agreement"] #owner-details-card .pw-chip-row {
   grid-column: 1 / -1;
-  margin: -2px 0 6px;
-  padding-bottom: 8px;
+  margin: 0 0 3px;
+  padding-bottom: 3px;
   border-bottom: 1px dashed #e5c19a88;
 }
 
@@ -1231,4 +1238,150 @@
     width: 100%;
     justify-self: stretch;
   }
+}
+
+/* The match and confirmation sections are destinations within a single order. */
+#app-frame[data-page="owner:agreement"] #owner-sitters {
+  background: transparent;
+  box-shadow: none;
+  padding: 8px 0;
+  border: 0;
+}
+#app-frame[data-page="owner:agreement"] #owner-sitters header {
+  position: relative;
+  padding: 6px 10px 94px;
+  isolation: isolate;
+}
+#owner-sitters header::after,
+#owner-sitters header::before,
+.owner-agreement-parties::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: auto 0 0;
+  height: 95px;
+  mask-image: radial-gradient(ellipse, black 49%, transparent 74%);
+  z-index: -1;
+}
+#owner-sitters header::after {
+  left: 51%;
+  background: url("assets/journal/map.webp") center bottom / contain no-repeat;
+}
+#owner-sitters header::before {
+  right: 44%;
+  background: url("me-art/art.png") left -140px top -72px / 331px auto no-repeat;
+}
+#app-frame[data-page="owner:agreement"] #owner-sitters header h3 {
+  font-size: clamp(23px, 7vw, 32px);
+  margin-inline: auto;
+}
+.owner-match-ticket {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 18px;
+  font: 400 18px/1.3 var(--journal-hand);
+  background: var(--journal-paper);
+  border: 2px solid #fff1dd;
+  border-radius: 15px;
+  box-shadow: var(--journal-raised);
+}
+#app-frame[data-page="owner:agreement"] #owner-sitters .owner-match-location { justify-content: center; margin: 12px auto 6px; }
+#app-frame[data-page="owner:agreement"] #owner-sitters .owner-match-card {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  border-radius: 23px;
+}
+#app-frame[data-page="owner:agreement"] #owner-sitters .owner-match-avatar {
+  width: clamp(49px, 17vw, 78px);
+  height: auto;
+  aspect-ratio: 1;
+}
+#owner-sitters .owner-match-avatar[data-provider="business"] {
+  background: #ffe6c5 url("assets/journal/address.webp") 61% center / cover no-repeat;
+  border-radius: 50%;
+}
+#owner-sitters .owner-match-avatar[data-provider="business"] svg { visibility: hidden; }
+#app-frame[data-page="owner:agreement"] #owner-sitters .owner-match-select {
+  grid-column: 3;
+  min-width: 58px;
+  padding-inline: 10px;
+  border-radius: 24px;
+}
+#app-frame[data-page="owner:agreement"] .owner-match-detail summary,
+.owner-profile-notes summary, .pw-report-page summary {
+  cursor: pointer;
+  color: var(--journal-accent);
+  padding-block: 7px;
+  font-size: 14px;
+}
+.owner-match-detail p { margin-bottom: 6px; }
+#app-frame[data-page="owner:agreement"] .owner-agreement-parties {
+  position: relative;
+  isolation: isolate;
+  padding-inline-start: clamp(79px, 24vw, 110px);
+}
+.owner-agreement-parties::before {
+  background: url("me-art/art.png") -165px -75px / 384px auto no-repeat;
+  height: 100px;
+  width: 32%;
+  mask-image: radial-gradient(ellipse, black 52%, transparent 75%);
+}
+#app-frame[data-page="owner:agreement"] .owner-agreement-parties dl {
+  grid-template-columns: 1fr;
+  gap: 4px;
+}
+#app-frame[data-page="owner:agreement"] .owner-agreement-parties dl > div {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 5px 8px;
+}
+#app-frame[data-page="owner:agreement"] .owner-agreement-heading h3 {
+  background: transparent;
+  box-shadow: none;
+  padding: 0;
+  color: var(--journal-ink);
+}
+#app-frame[data-page="owner:agreement"] #owner-details-form .pw-form-control {
+  min-width: 0;
+  border: 1px solid #fff8ec;
+  background: var(--journal-paper);
+  padding-inline: 9px;
+  border-radius: 12px;
+  box-shadow: var(--journal-raised);
+}
+#app-frame[data-page="owner:agreement"] #owner-details-card > h3 {
+  text-align: center;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+  margin-bottom: 12px;
+}
+#app-frame[data-page="owner:publish"] #history-drawer .history-drawer-head {
+  padding-top: 90px;
+  overflow: hidden;
+}
+#app-frame[data-page="owner:publish"] #history-drawer .history-drawer-head::before {
+  content: "";
+  position: absolute;
+  inset: 4px 0 auto;
+  height: 80px;
+  background: url("assets/journal/nap.webp") center / contain no-repeat;
+  mask-image: radial-gradient(ellipse, black 50%, transparent 74%);
+  pointer-events: none;
+}
+#history-list::after {
+  content: "";
+  display: block;
+  height: 130px;
+  margin-top: 20px;
+  background: url("assets/journal/history.webp") center / contain no-repeat;
+  mix-blend-mode: multiply;
+  mask-image: radial-gradient(ellipse, black 47%, transparent 72%);
 }

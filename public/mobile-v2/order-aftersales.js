@@ -148,13 +148,12 @@
 
   function orderPet(order) {
     if (!order) return null;
-    if (order.pet && typeof order.pet === "object") return order.pet;
     var ownerState = window.petWorldOwner;
     if (ownerState && Array.isArray(ownerState.pets)) {
       var found = ownerState.pets.find(function (p) { return p && (p.id === order.petId || (order.pet && p.id === order.pet.id)); });
       if (found) return found;
     }
-    return null;
+    return order.pet || null;
   }
 
   function orderTitle(order) {
@@ -189,8 +188,9 @@
 
   function renderTicket(order, badgeOverride) {
     var pet = orderPet(order);
-    var avatar = pet && pet.avatarUrl
-      ? '<img src="' + escapeHtml(pet.avatarUrl) + '" alt="' + escapeHtml((pet && pet.name) || "宠物") + '" />'
+    var avatarUrl = pet && (pet.avatarMediaId ? "/api/media/" + encodeURIComponent(pet.avatarMediaId) : pet.avatarUrl);
+    var avatar = avatarUrl
+      ? '<img src="' + escapeHtml(avatarUrl) + '" alt="' + escapeHtml((pet && pet.name) || "宠物") + '" />'
       : iconSvg("cat");
     var meta = badgeOverride || orderStatusMeta(order && order.status);
     return '<article class="pwoas-ticket" aria-label="订单摘要">' +
@@ -870,7 +870,7 @@
     var idemKey = "";
     var lastSignature = "";
     var attachments = mountAttachments(dialog, "pwoas-create");
-    if (descEl) setTimeout(function () { descEl.focus(); }, 30);
+    if (descEl) descEl.focus({ preventScroll: true });
 
     function signature(category, description, requestedResolution) {
       return [order.id, category, description, requestedResolution].join("\u0001");

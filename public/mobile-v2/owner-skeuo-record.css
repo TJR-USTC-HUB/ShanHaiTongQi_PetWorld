@@ -746,3 +746,61 @@ body[data-pocket-standalone] .pw-generation-sheet button.primary.wide:disabled {
     grid-template-columns: 1fr;
   }
 }
+
+body[data-pocket-standalone] [data-sheet="upload"] .sheet {
+  --hero-height: min(31vw, 14dvh);
+}
+body[data-pocket-standalone] [data-sheet="upload"] .pw-record-sheet,
+body[data-pocket-standalone] [data-sheet="upload"] form[data-form="capture"] { gap: 7px; }
+body[data-pocket-standalone] .pw-record-sheet .pw-record-media,
+body[data-pocket-standalone] .pw-record-sheet .pw-record-media :is(img, video) {
+  min-height: 115px;
+  height: min(20dvh, 178px);
+}
+body[data-pocket-standalone] .pw-record-sheet .label:has([data-upload]),
+body[data-pocket-standalone] .pw-generation-sheet .pw-gen-field {
+  display: grid;
+  grid-template-columns: minmax(75px, 28%) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  font: 400 clamp(14px, 4vw, 18px)/1.25 var(--pocket-hand);
+}
+body[data-pocket-standalone] .pw-record-sheet .note {
+  padding: 2px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+body[data-pocket-standalone] .pw-record-sheet textarea.field { height: 51px; min-height: 44px; }
+body[data-pocket-standalone] .pw-generation-sheet .pw-gen-field .field {
+  width: 100%;
+  min-width: 0;
+  background: var(--pocket-paper);
+  box-shadow: var(--pocket-lift);
+}
+body[data-pocket-standalone] .pw-gen-preview { width: min(38%, 150px); }
+body[data-pocket-standalone] .pw-scrapbook-grid .sticker .art {
+  padding: 3px;
+  aspect-ratio: 1.22;
+  background: #fff5de;
+  box-shadow: var(--pocket-lift);
+}
+body[data-pocket-standalone] .pw-scrapbook-grid .sticker:nth-child(odd) .art { transform: rotate(-2deg); }
+body[data-pocket-standalone] .pw-scrapbook-grid .sticker:nth-child(even) .art { transform: rotate(2deg); }
+body[data-pocket-standalone] .pw-scrapbook-grid .sticker h3 {
+  text-align: center;
+  font: 400 16px/1.4 var(--pocket-hand);
+}
+body[data-pocket-standalone] .pw-postcard-card .pw-postcard-story {
+  background: repeating-linear-gradient(transparent 0 26px, #ca906448 26px 27px), var(--pocket-paper);
+  font-size: 16px;
+  line-height: 27px;
+  padding-block: 2px 8px;
+}
+body[data-pocket-standalone] .pw-postcard-page .harvest { border-radius: 24px; }
+body[data-pocket-standalone] :is(.pw-scrapbook-page, .pw-postcard-page) .sub-top h1 {
+  font-size: clamp(21px, 6vw, 30px);
+  padding-block: 6px;
+  text-decoration: underline #d2763c 2px;
+  text-underline-offset: 6px;
+}

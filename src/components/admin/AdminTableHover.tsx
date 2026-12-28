@@ -26,8 +26,9 @@ function stepSpring(s: Spring, dt: number, eps = 0.05) {
 
 function bindTableWrap(wrap: HTMLElement, reduce: MediaQueryList) {
   if (wrap.dataset.adminHl === "1") return () => undefined;
-  const table = wrap.querySelector("table.admin-table") as HTMLTableElement | null;
-  if (!table?.tBodies[0]) return () => undefined;
+  const foundTable = wrap.querySelector("table.admin-table") as HTMLTableElement | null;
+  if (!foundTable?.tBodies[0]) return () => undefined;
+  const table: HTMLTableElement = foundTable;
   wrap.dataset.adminHl = "1";
 
   const hl = document.createElement("div");

@@ -23,11 +23,7 @@ export default async function AddressesPage({
     <div className="owner-journal-address min-h-[100dvh] text-[#3B2B21]">
       <div className="owner-address-layout mx-auto flex min-h-[100dvh] w-full flex-col">
         <header className="owner-address-hero">
-          <div className="owner-address-hero-art" aria-hidden="true">
-            <svg viewBox="10 990 280 160" preserveAspectRatio="xMidYMid meet">
-              <image href="/mobile-v2/me-art/art.png" width="941" height="1672" />
-            </svg>
-          </div>
+          <div className="owner-address-hero-art" aria-hidden="true" />
           <Link href={backHref} className="owner-address-back">
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
             <span>常用上门地址</span>

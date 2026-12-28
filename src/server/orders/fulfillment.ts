@@ -982,7 +982,6 @@ export async function getFulfillmentReportDetails(orderId: string, actorId: stri
   const [acceptedReport, currentDraft, tasks, billing] = await Promise.all([
     db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
     currentDraftReport(orderId, db),
-    db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
     db.taskV13.findMany({
       where: { orderId }, orderBy: { sequenceNo: "asc" },
       select: {

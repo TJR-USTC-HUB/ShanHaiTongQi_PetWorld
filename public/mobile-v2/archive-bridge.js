@@ -74,7 +74,12 @@
     url.searchParams.delete('confirm');
     url.searchParams.delete('reopen');
     if (section !== 'service' && section !== 'sitter') {
-      url.searchParams.delete('orderId');
+      // The agreement lives under publish but still belongs to one specific order.
+      if (appState.currentPage !== 'agreement') {
+        url.searchParams.delete('orderId');
+      } else if (!url.searchParams.has('orderId') && owner.selectedOrderId) {
+        url.searchParams.set('orderId', owner.selectedOrderId);
+      }
       url.searchParams.delete('tab');
       if (section !== 'archive') url.searchParams.delete('petId');
     }

@@ -78,9 +78,7 @@ export function LoginForm({ initialError = "", returnTo }: LoginFormProps) {
             <span className="login-v2-seal owner-login-seal" aria-hidden="true">栖</span>
           </div>
           <p className="login-v2-slogan">用温柔对话，记下毛孩子的每一次照护</p>
-          <svg className="owner-login-art" viewBox="416 190 524 248" aria-hidden="true">
-            <image href="/mobile-v2/me-art/art.png" width="941" height="1672" />
-          </svg>
+          <div className="owner-login-art" aria-hidden="true" />
         </header>
 
         <section className="login-v2-card login-v2-card-lift" aria-label="登录表单">

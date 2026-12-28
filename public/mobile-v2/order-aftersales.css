@@ -635,3 +635,31 @@ body[data-role="owner"] .pwoas-btn[data-primary] {
   .pwoas-ticket-avatar { width: 52px; height: 52px; }
   .pwoas-foot .pwoas-btn { flex-basis: 100%; }
 }
+
+body[data-role="owner"] .pwoas-dialog .pwoas-head {
+  align-items: center;
+  background: transparent;
+  border: none;
+  padding: 15px 16px 6px;
+}
+body[data-role="owner"] .pwoas-dialog .pwoas-hero-mark {
+  width: clamp(68px, 22vw, 88px);
+  height: 66px;
+  background: url("assets/journal/folder.webp") center / contain no-repeat;
+  mask-image: radial-gradient(ellipse, black 55%, transparent 75%);
+  box-shadow: none;
+}
+body[data-role="owner"] .pwoas-hero-mark svg { display: none; }
+body[data-role="owner"] .pwoas-dialog .pwoas-head h2 {
+  font: 400 clamp(23px, 6.6vw, 30px)/1.25 var(--journal-hand);
+}
+body[data-role="owner"] .pwoas-dialog .pwoas-ticket { flex-shrink: 0; }
+body[data-role="owner"] .pwoas-dialog .pwoas-body { display: block; }
+body[data-role="owner"] .pwoas-dialog .pwoas-field { margin-top: 12px; }
+body[data-role="owner"] .pwoas-dialog .pwoas-field :is(textarea, select) {
+  border-color: #fff7ea;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+body[data-role="owner"] .pwoas-dialog .pwoas-field textarea { min-height: 66px; }
+body[data-role="owner"] .pwoas-dialog .pwoas-btn { border-radius: 999px; font-family: var(--journal-hand); }

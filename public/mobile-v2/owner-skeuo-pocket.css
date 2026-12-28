@@ -304,7 +304,8 @@ body[data-pocket-standalone] .focus-dial-face {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  gap: 2px;
+  align-content: center;
+  gap: 12px;
   background:
     repeating-conic-gradient(#c98a4e33 0 2deg, transparent 2deg 10deg),
     linear-gradient(160deg, #fffaf2, #f7e4cb);
@@ -396,4 +397,111 @@ body[data-pocket-standalone] .sheet-sounds-empty {
   body[data-pocket-standalone] .imm-bottom {
     padding-top: 60px;
   }
+}
+
+/* Keep the touch zones aligned with the subject. Only the illustrated defaults
+   use a separate paper surround. Custom media keeps its own full stage. */
+body[data-pocket-standalone] .pocket-immersive:has(img[src$="/journal/window.webp"]) {
+  background: linear-gradient(#f6ce9d, #ffe5cb 48%, var(--pocket-peach));
+}
+.imm-stage-full .stage-media img[src$="/journal/window.webp"],
+.imm-stage-full .stage-media img[src$="/journal/night.webp"] {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  object-fit: cover;
+  mask-image: linear-gradient(transparent, black 8%, black 92%, transparent);
+}
+.imm-stage-full .stage-media img[src$="/journal/window.webp"] {
+  top: 20%;
+  bottom: auto;
+  height: 50%;
+  max-width: 770px;
+}
+@media (min-height: 590px) {
+  body[data-pocket-standalone] .imm-topbar:not(.ks-topbar) {
+    padding: 8px;
+    background: #fff3dfa8;
+    border: 1px solid #fff8ea;
+    border-radius: 22px;
+    backdrop-filter: blur(8px);
+  }
+  body[data-pocket-standalone] .imm-speech {
+    margin: 20px auto 0;
+    font: 400 clamp(14px, 4vw, 18px)/1.45 var(--pocket-hand);
+    max-width: 84%;
+  }
+  body[data-pocket-standalone] .imm-tool {
+    min-height: clamp(62px, 9dvh, 84px);
+    border-radius: 45% 45% 18px 18px;
+    font-size: clamp(11px, 3.35vw, 16px);
+    gap: 7px;
+  }
+  body[data-pocket-standalone] .imm-tool svg {
+    width: 26px;
+    height: 26px;
+    color: #bc551d;
+    filter: drop-shadow(0 2px 1px #97501e45);
+  }
+  body[data-pocket-standalone] .imm-mini-card { min-height: 68px; border-radius: 20px; }
+  body[data-pocket-standalone] .imm-mini-thumb { width: 62px; transform: rotate(-5deg); }
+}
+.pocket-immersive:has(img[src$="/journal/window.webp"]) .imm-bot-grad {
+  background: linear-gradient(transparent, var(--pocket-peach) 47%);
+}
+body[data-pocket-standalone] .pocket-immersive:has(img[src$="/journal/window.webp"]) .imm-source-note {
+  color: #674322;
+  text-shadow: none;
+}
+
+/* Scroll the illustration with the sheet so the keyboard never traps controls. */
+[data-sheet="scene"], [data-sheet="upload"] { --sheet-hero: url("assets/journal/desk.webp"); }
+[data-sheet="focus"] { --sheet-hero: url("assets/journal/rest.webp"); }
+[data-sheet="chat"] { --sheet-hero: url("assets/journal/talk.webp"); }
+[data-sheet="letters"], [data-sheet="confirm"], [data-sheet="sources"] { --sheet-hero: url("assets/journal/curtains.webp"); }
+@media (min-height: 540px) {
+  body[data-pocket-standalone] :is([data-sheet="scene"], [data-sheet="focus"], [data-sheet="chat"], [data-sheet="upload"], [data-sheet="letters"], [data-sheet="confirm"], [data-sheet="sources"]) .sheet {
+    --hero-height: min(44vw, 23dvh, 245px);
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px));
+    min-height: min(96dvh, calc(100dvh - env(safe-area-inset-top, 0px)));
+    border: none;
+    padding-top: 0;
+    background: var(--pocket-paper);
+  }
+  body[data-pocket-standalone] [data-sheet] .sheet::before {
+    content: "";
+    display: block;
+    width: auto;
+    height: var(--hero-height, 0);
+    border-radius: 0;
+    margin: 0 -18px;
+    background: var(--sheet-hero, none) center / cover no-repeat;
+    mask-image: linear-gradient(black 91%, transparent);
+  }
+  body[data-pocket-standalone] [data-sheet] .sheet .sheet-head {
+    padding-block: 10px;
+    margin-block: 0 6px;
+    background: transparent;
+  }
+  body[data-pocket-standalone] [data-sheet] .sheet .sheet-head h2 {
+    flex: 1;
+    text-align: center;
+    font-size: clamp(22px, 6.8vw, 32px);
+    text-decoration: underline #d2763c 2px;
+    text-underline-offset: 7px;
+  }
+  body[data-pocket-standalone] [data-sheet] .sheet :is(.primary, .secondary) {
+    border-radius: 28px;
+    min-height: 46px;
+    font: 400 clamp(16px, 4.5vw, 21px)/1.35 var(--pocket-hand);
+  }
+  body[data-pocket-standalone] .focus-dial { width: min(70vw, 32dvh, 295px); }
+  body[data-pocket-standalone] .focus-dial-face {
+    width: 79%;
+    background: radial-gradient(circle, #fff1dd 61%, transparent 62%), repeating-conic-gradient(#bc6a2844 0 1deg, transparent 1deg 6deg);
+  }
+  body[data-pocket-standalone] .focus-actions { max-width: 300px; }
+  body[data-pocket-standalone] .sheet-chat .chat-list { min-height: min(43dvh, 440px); }
+  body[data-pocket-standalone] .sheet-chat .bubble { font-size: 16px; box-shadow: var(--pocket-lift); }
+  body[data-pocket-standalone] .sheet .scene-option img { height: min(15dvh, 155px); }
 }

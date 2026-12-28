@@ -217,7 +217,7 @@
             <input type="text" maxlength="400" placeholder="填写具体说明" value="${h(row.value)}" oninput="ownerUpdateCustomRow(${idx}, 'value', this.value)">
             <button type="button" aria-label="删除此自定义项" onclick="ownerRemoveCustomRow(${idx})" class="v5-custom-del">×</button>
           </div>`).join("")}</div>`
-        : `<p class="text-[11px] text-[#8B7668]">暂无自定义项，可点击右上角添加常用医院、喂药说明、芯片号、最爱玩具等，AI 对话与宠托师均可读到。</p>`}
+        : `<p class="text-[11px] text-[#8B7668]">自定义内容可供 AI 对话和宠托师查看。</p>`}
     </div>`;
   }
 
@@ -263,7 +263,7 @@
           </div>
           <div class="archive-create-hero" aria-hidden="true">
             <div class="archive-create-hero-photo">${petIcon({ species: "猫" }, 42)}</div>
-            ${archiveArt("624 179 291 251", "archive-create-hero-books")}
+            ${archiveArt("423 194 485 239", "archive-create-hero-books")}
           </div>
           <form onsubmit="ownerCreatePetManual(event)" class="v2-field-stack archive-journal-form">
             <fieldset class="archive-fieldset">
@@ -460,7 +460,7 @@
             服务历史${petOrders.length ? ` ${petOrders.length}` : ""} ${ICONS.next}
           </button>
         </div>
-        ${archiveArt("624 179 291 251", "archive-pet-books")}
+        <span class="archive-pet-books" aria-hidden="true"></span>
       </div>
       ${careFacts(profile)}
       <div class="archive-pet-actions">
@@ -489,7 +489,7 @@
         <input type="text" role="searchbox" inputmode="search" id="archive-search-input" data-testid="archive-search-input" value="${h(listState.query)}"
           aria-label="搜索档案" placeholder="搜索名字、种类或禁忌"
           oninput="if(!event.isComposing)ownerSearchArchivePets(this.value)" oncompositionend="ownerSearchArchivePets(this.value)" autocomplete="off">
-        ${listState.query ? '<button type="button" onclick="ownerClearArchiveSearch()" class="archive-search-clear">清空</button>' : archiveArt("209 0 201 93", "archive-search-sprig")}
+        ${listState.query ? '<button type="button" onclick="ownerClearArchiveSearch()" class="archive-search-clear">清空</button>' : '<span class="archive-search-sprig" aria-hidden="true"></span>'}
       </div>
       <div class="v5-archive-subbar">
         <button type="button" data-testid="archive-tab-active" aria-pressed="${listState.status === "active"}" onclick="ownerSwitchArchiveStatus('active')" class="v5-status-pill${listState.status === "active" ? " active" : ""}">当前档案（${listState.activeCount}）</button>
@@ -520,11 +520,7 @@
       </div>` : ""}
 
       ${listState.status === "active" && listState.items.length && !listState.hasMore ? `<footer class="archive-journal-foot">
-        <div class="archive-vignette" aria-hidden="true">
-          ${archiveArt("0 0 393 99", "archive-vignette-branch")}
-          ${archiveArt("428 180 216 262", "archive-vignette-cat")}
-          ${archiveArt("491 994 153 141", "archive-vignette-bag")}
-        </div>
+        <div class="archive-vignette" aria-hidden="true"></div>
       </footer>` : ""}
       ${modalFallback}
     </div>`;
