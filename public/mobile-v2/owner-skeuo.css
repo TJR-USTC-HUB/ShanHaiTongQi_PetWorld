@@ -83,7 +83,7 @@ body[data-role="owner"] #app-frame[data-page^="owner:"] {
   color: #775238;
 }
 
-#app-frame[data-page^="owner:"] #app-nav :is(.tab-btn > span, [aria-label="发需求"] + span) {
+#app-frame[data-page^="owner:"] #app-nav .tab-btn > span {
   font: 400 13px/1.35 var(--journal-hand);
 }
 
@@ -92,23 +92,23 @@ body[data-role="owner"] #app-frame[data-page^="owner:"] {
 }
 
 #app-frame[data-page^="owner:"] #app-nav > div:has([aria-label="发需求"]) {
-  top: -7px;
+  top: -5px;
   align-self: center;
 }
 
 #app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] {
-  width: clamp(48px, 14vw, 58px);
-  height: clamp(48px, 14vw, 58px);
+  width: clamp(52px, 16vw, 64px);
+  height: clamp(52px, 16vw, 64px);
   border: 3px solid #fff7e8;
   color: #fffdf6;
   background: var(--journal-action);
   box-shadow: inset 0 0 0 1px #fff4db7f, 0 3px 0 #ad450e, 0 6px 10px #743a254a;
 }
 
-#app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] + span {
-  display: block;
-  margin-top: 1px;
-  line-height: 1.1;
+#app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] > :is(svg, img) {
+  width: 90%;
+  height: 90%;
+  filter: brightness(0) invert(1) drop-shadow(0 2px 1px #7c381b77) !important;
 }
 
 #app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"][aria-current="page"] {
@@ -725,7 +725,6 @@ body[data-role="owner"] .pwoas-dialog .pwoas-field :is(select, input:not([type="
 @media (orientation: landscape) and (max-height: 500px) {
   body[data-role="owner"] { --journal-nav: 52px; }
   #app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] { width: 44px; height: 44px; }
-  #app-frame[data-page^="owner:"] #app-nav [aria-label="发需求"] + span { display: none; }
 }
 
 @media (max-width: 350px) {

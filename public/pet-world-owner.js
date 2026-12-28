@@ -1658,21 +1658,23 @@
   };
   const ACTIVE_ORDER_STATUSES = ["PLAN_REVIEW", "PROVIDER_PENDING", "CONFIRMED", "IN_PROGRESS", "SUBMITTED", "ACCEPTANCE_PENDING"];
   /** 订单进度下方的主人操作：验收、付款（模拟余额）。主人没有任何“提交信息”的按钮。 */
-  function ownerOrderActions(order) {
+  function ownerOrderActions(order, ledger = false) {
+    const buttonClass = ledger ? "ledger-action-btn" : "coral-sticker-btn";
+    const buttonArt = ledger ? progressArt("action") : "";
     const payment = order.payment || { paid: false };
     const balance = typeof owner.wallet?.balanceCents === "number" ? owner.wallet.balanceCents : null;
     const quote = order.contractReview?.quoteCents ?? order.priceCents ?? 0;
     const purseArt = `<div class="pw-pay-art" aria-hidden="true"></div>`;
     if (payment.paid) {
-      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="paid" data-testid="owner-pay-panel">${purseArt}<h3 class="font-hand text-lg">模拟付款已完成</h3><p class="pw-pay-amount">${money(payment.amountCents)}</p><dl><div><dt>已从演示余额扣除</dt> <dd>${money(payment.amountCents)}</dd></div><div><dt>付款后演示余额</dt> <dd>${money(payment.balanceAfterCents)}</dd></div></dl><p>模拟余额只在站内记账，不涉及真实支付。本次照护对话已存入历史。</p><button type="button" onclick="navigateTo('publish')" class="coral-sticker-btn">发下一个需求</button></section>`;
+      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="paid" data-testid="owner-pay-panel">${purseArt}<h3 class="font-hand text-lg">模拟付款已完成</h3><p class="pw-pay-amount">${money(payment.amountCents)}</p><dl><div><dt>已从演示余额扣除</dt> <dd>${money(payment.amountCents)}</dd></div><div><dt>付款后演示余额</dt> <dd>${money(payment.balanceAfterCents)}</dd></div></dl><p>模拟余额只在站内记账，不涉及真实支付。本次照护对话已存入历史。</p><button type="button" onclick="navigateTo('publish')" class="${buttonClass}">${buttonArt}发下一个需求</button></section>`;
     }
     if (order.status === "COMPLETED") {
       const enough = balance === null || balance >= quote;
       const after = balance === null ? null : balance - quote;
-      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="due" data-testid="owner-pay-panel">${purseArt}<h3 class="font-hand text-lg">服务完成，去付款</h3><p class="pw-pay-amount">${money(quote)}</p><dl><div><dt>演示余额</dt> <dd>${balance === null ? "读取中" : money(balance)}</dd></div><div><dt>付款后余额</dt> <dd>${after === null ? "—" : money(after)}</dd></div></dl>${enough ? '<p>模拟余额只在站内记账，不涉及真实支付</p>' : '<p class="pw-care-balance-error">演示余额不足，无法付款。</p>'}<button type="button" onclick="ownerPay()" ${owner.busy || !enough ? "disabled" : ""} class="coral-sticker-btn" data-testid="owner-pay-btn">模拟付款（扣除演示余额）</button></section>`;
+      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="due" data-testid="owner-pay-panel">${purseArt}<h3 class="font-hand text-lg">服务完成，去付款</h3><p class="pw-pay-amount">${money(quote)}</p><dl><div><dt>演示余额</dt> <dd>${balance === null ? "读取中" : money(balance)}</dd></div><div><dt>付款后余额</dt> <dd>${after === null ? "—" : money(after)}</dd></div></dl>${enough ? '<p>模拟余额只在站内记账，不涉及真实支付</p>' : '<p class="pw-care-balance-error">演示余额不足，无法付款。</p>'}<button type="button" onclick="ownerPay()" ${owner.busy || !enough ? "disabled" : ""} class="${buttonClass}" data-testid="owner-pay-btn">${buttonArt}模拟付款（扣除演示余额）</button></section>`;
     }
     if (["SUBMITTED", "ACCEPTANCE_PENDING"].includes(order.status)) {
-      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="review" data-testid="owner-pay-panel"><h3 class="font-hand text-lg">服务已提交，等你验收</h3><p>查看服务报告与现场材料，确认后可模拟付款。</p><button type="button" onclick="navigateTo('report')" class="coral-sticker-btn">查看报告并验收</button></section>`;
+      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="review" data-testid="owner-pay-panel"><h3 class="font-hand text-lg">服务已提交，等你验收</h3><p>查看服务报告与现场材料，确认后可模拟付款。</p><button type="button" onclick="navigateTo('report')" class="${buttonClass}">${buttonArt}查看报告并验收</button></section>`;
     }
     return "";
   }
@@ -2179,6 +2181,68 @@
       ${careIllustration()}
     </header>`;
   }
+  // Share the standalone SVG layers across orders without baking live content into the artwork.
+  const progressLayers = {
+    scene: "0 61 941 404", "header-button": "0 0 220 68", waiting: "0 0 234 88",
+    flourish: "0 0 185 35", paw: "0 0 55 50", switch: "0 0 240 64",
+    ticket: "0 0 880 170", status: "0 0 234 88", step: "0 0 800 84", evidence: "0 0 800 400", action: "0 0 800 106",
+    connector: "0 0 10 100", done: "0 0 56 56", pending: "0 0 56 56", flower: "0 0 63 46",
+  };
+  function progressArt(layer) {
+    return `<svg class="ledger-art ledger-${layer}" viewBox="${progressLayers[layer]}" preserveAspectRatio="none" aria-hidden="true"><use href="/mobile-v2/progress-art/progress.svg#${layer}"/></svg>`;
+  }
+  function progressMasthead(order, label) {
+    const name = SERVICE_NAMES[order.serviceType] || "宠物照护";
+    const green = ["IN_PROGRESS", "COMPLETED"].includes(order.status);
+    const ready = ["SUBMITTED", "ACCEPTANCE_PENDING"].includes(order.status) && order.reportsV13?.length;
+    const status = order.status === "IN_PROGRESS" ? "上门中" : ready ? "待验收" : label;
+    return `<header class="ledger-head">
+      ${progressArt("scene")}
+      <button class="pw-care-back" type="button" onclick="ownerBackToOrders()">${progressArt("header-button")}‹ 我的订单</button>
+      <h1>任务进度${progressArt("paw")}${progressArt("flourish")}</h1>
+      <button class="pw-care-panel-link" type="button" onclick="ownerOrderPanel('details')">${progressArt("header-button")}订单详情 ›</button>
+      ${owner.orders.length > 1 ? `<div class="ledger-picker">${progressArt("switch")}<span aria-hidden="true">切换订单</span>${ownerOrderPicker(order)}</div>` : ""}
+    </header>
+    <section class="ledger-summary" data-status="${h(order.status)}">
+      ${progressArt("ticket")}
+      <div><h2>${h(petName(order))} · ${h(name)}</h2><p>订单 ${h(order.id.length > 12 ? order.id.slice(-8) : order.id)}</p></div>
+      <span class="ledger-badge">${progressArt(green ? "status" : "waiting")}${h(status)}</span>
+    </section>`;
+  }
+  function progressTimeline(track) {
+    if (!track) return `<div class="pw-inline-error">进度暂时未加载，请重试。<button onclick="ownerReload()">重新加载</button></div>`;
+    // The check-in has its own timestamp and dialog. Keep task evidence on the visit.
+    const events = track.nodes.flatMap((node) => {
+      const checkin = node.phase === "visit" && node.children?.find(child => child.id.endsWith(":checkin") && child.at);
+      return checkin ? [checkin, node] : [node];
+    });
+    return `<ol class="ledger-track" aria-label="照护时间线">${events.map(node => {
+      const accepted = node.phase === "plan" && node.state === "done" && node.children?.some(c => c.id === "plan:provider-accept" && c.state === "done");
+      const title = accepted ? "宠托师已接单" : node.id.endsWith(":checkin") ? "到家签到" : node.title;
+      const photos = progressEvidenceThumbs(node).slice(0, 2);
+      const tasks = node.children?.filter(c => c.phase === "task" && progressEvidenceThumbs(c).some(ref => photos.some(photo => photo.id === ref.id)));
+      const summary = tasks?.length ? tasks.slice(0, 2).map(task => task.title).join("、") : node.summary;
+      const label = progressStates[node.state] || "待确认";
+      const at = node.at ? new Date(node.at).toLocaleTimeString("zh-CN", { timeZone: "Asia/Shanghai", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+      const meta = [node.actorLabel, node.at && date(node.at), label, node.summary, node.nextAction].filter(Boolean).join(" · ");
+      return `<li class="ledger-event" data-state="${h(node.state)}">
+        ${progressArt("connector")}${progressArt(node.state === "done" ? "done" : "pending")}
+        <button type="button" class="ledger-entry" data-testid="progress-node" data-node-id="${h(node.id)}" title="${h(meta)}" aria-description="${h(meta)}" aria-haspopup="dialog" onclick="ownerOpenProgressNode('${h(node.id)}')">
+          ${progressArt(photos.length ? "evidence" : "step")}
+          <span class="ledger-event-title">
+            ${node.state !== "done" ? `<small>${h(label)}</small>` : ""}
+            ${at ? `<time datetime="${h(node.at)}">${h(at)}</time>` : ""}
+            <strong>${h(title)}</strong>
+          </span>
+          ${photos.length ? `<span class="ledger-proof">
+            <span>${h(summary)}</span>
+            <span class="ledger-thumbs">${photos.map(ref => `<img class="pw-timeline-thumb" src="/api/evidences/${pathId(ref.id)}/preview" alt="${h(ref.label)}" loading="lazy" onerror="this.remove()">`).join("")}</span>
+            <span>查看详情 ›</span>
+          </span>` : ""}
+        </button>
+      </li>`;
+    }).join("")}</ol>`;
+  }
   renderProgressPage = function () {
     if (owner.loading) return loadingCard("正在加载订单");
     const order = activeOrder();
@@ -2198,21 +2262,6 @@
     </div>`;
     const detail = (owner.orderPanel || new URL(location.href).searchParams.get("panel")) === "details";
     const track = progressTrackForOrder(order);
-    const thumbFor = (node) => { const evs = progressEvidenceThumbs(node); const first = evs[0]; return first ? `<img class="pw-timeline-thumb" src="/api/evidences/${pathId(first.id)}/preview" alt="${h(node.title)} 材料" loading="lazy" onerror="this.remove()">` : ""; };
-    const timeline = track ? `<section class="pw-care-timeline" aria-labelledby="pw-care-timeline-title"><h2 id="pw-care-timeline-title">照护时间线</h2><ol class="pw-progress-list">${track.nodes.map(node => `
-      <li class="pw-progress-node" data-state="${h(node.state)}">
-        <i class="pw-progress-dot" aria-hidden="true"></i>
-        <button type="button" class="pw-progress-card pw-timeline-card" data-testid="progress-node" data-node-id="${h(node.id)}" aria-haspopup="dialog" onclick="ownerOpenProgressNode('${h(node.id)}')">
-          <span class="pw-timeline-copy">
-            <span class="pw-progress-title"><strong>${h(node.title)}</strong><span class="pw-progress-label">${h(progressStates[node.state] || "待确认")}</span></span>
-            <span class="pw-progress-meta"><span>${h(node.actorLabel)}</span>${node.at ? `<time>${h(date(node.at))}</time>` : ""}</span>
-            <span class="pw-progress-text pw-progress-clamp">${h(node.summary)}</span>
-            ${node.nextAction ? `<span class="pw-progress-action">${h(node.nextAction)}</span>` : ""}
-          </span>
-          ${thumbFor(node)}
-          <svg class="pw-timeline-arrow" width="13" height="16" viewBox="0 0 13 16" fill="none" aria-hidden="true"><path d="m4 3 5 5-5 5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        </button>
-      </li>`).join("")}</ol></section>` : `<div class="pw-inline-error">进度暂时未加载，请重试。<button onclick="ownerReload()">重新加载</button></div>`;
     // 只在弹窗仍属于本单且节点可解析时重绘；否则关闭残留弹窗，绝不跨订单复用旧节点数据。
     if (progressModalState.open) {
       const open = owner.progressNodeOpen;
@@ -2224,8 +2273,14 @@
     const reenter = needDetails
       ? `<button type="button" class="pw-reenter-details" data-testid="reenter-details" onclick="navigateTo('agreement');setTimeout(()=>ownerGoto('owner-details-form'),80)">继续填写照护资料 ›</button>`
       : "";
-    const body = detail ? renderOrderDetail(order) : timeline + ownerOrderActions(order) + renderUserOrderControls(order);
     const currentLabel = track?.currentLabel || orderStatus[order.status] || order.status;
+    if (!detail) return `<div class="pw-progress pw-ledger-progress" data-testid="owner-order-progress" data-progress-scope="${h(progressScope())}">
+      ${progressMasthead(order, currentLabel)}
+      ${errorCard()}${progressTimeline(track)}
+      ${track?.nextAction && !["COMPLETED", "SUBMITTED", "ACCEPTANCE_PENDING"].includes(order.status) ? `<p class="ledger-next">${h(track.nextAction)}</p>` : ""}
+      ${ownerOrderActions(order, true)}${renderUserOrderControls(order)}${reenter}
+      <button type="button" onclick="ownerReload()" class="pw-reload-link">${progressArt("flower")}刷新本单记录</button>
+    </div>`;
     const pick = owner.orders.find((item) => item.id === order.id);
     const pet = owner.pets.find((item) => item.id === (order.pet?.id || order.petId)) || order.pet || pick?.pet;
     return `<div class="pw-progress" data-testid="owner-order-progress" data-progress-scope="${h(progressScope())}">
@@ -2240,11 +2295,9 @@
           </div>
           <span class="pw-progress-status-pill">${h(currentLabel)}</span>
         </div>
-        ${!detail && track?.nextAction ? `<p class="pw-progress-action">${h(track.nextAction)}</p>` : ""}
-        ${detail ? "" : orderSwitcher(order)}
       </section>
-      ${body}${reenter}
-      ${detail ? orderSwitcher(order) : ""}
+      ${renderOrderDetail(order)}${reenter}
+      ${orderSwitcher(order)}
       <button type="button" onclick="ownerReload()" class="pw-reload-link">刷新本单记录</button>
     </div>`;
   };

@@ -674,9 +674,9 @@
   <link rel="stylesheet" href="/mobile-v2/service-cards.css?v=20261225mehub">
   <link rel="stylesheet" href="/mobile-v2/companion-home.css?v=20261213-home-restored">
   <link rel="stylesheet" href="/mobile-v2/me-skeuo.css?v=20261226me">
-  <link rel="stylesheet" href="/mobile-v2/owner-skeuo.css?v=owner-tabs-3">
+  <link rel="stylesheet" href="/mobile-v2/owner-skeuo.css?v=20261228progress">
   <link rel="stylesheet" href="/mobile-v2/owner-tab-home.css?v=20261228tour">
-  <link rel="stylesheet" href="/mobile-v2/owner-tab-service.css?v=20261228w08">
+  <link rel="stylesheet" href="/mobile-v2/owner-tab-service.css?v=20261228progress">
   <link rel="stylesheet" href="/mobile-v2/owner-tab-publish.css?v=20261227body">
   <link rel="stylesheet" href="/mobile-v2/owner-tab-archive.css?v=20261228tour">
 </head>
@@ -2176,7 +2176,6 @@
               <ellipse cx="23.8" cy="13.5" rx="2.3" ry="3.1" transform="rotate(18 23.8 13.5)"/>
             </svg>
           </button>
-          <span class="text-[10px] font-bold text-[#C94F35] mt-1">发需求</span>
         </div>
 
         <button onclick="navigateTo('archive')" data-tab="archive" class="tab-btn flex flex-col items-center justify-center w-14 py-1 text-[#9A8578] transition-transform active:scale-90">
@@ -2427,7 +2426,7 @@
   <script src="/pet-world-verification.js" defer></script>
   <script src="/pet-world-history.js" defer></script>
   <script src="/mobile-v2/progress-disclosure.js" defer></script>
-  <script src="/pet-world-owner.js?v=20261228tour" defer></script>
+  <script src="/pet-world-owner.js?v=20261228progress" defer></script>
   <script src="/pet-world-archive.js?v=20261228tour" defer></script>
   <script src="/pet-world-sitter.js?v=20261224wp" defer></script>
   <style id="pw-warm-paper-polish">
@@ -2472,7 +2471,7 @@
     button.pw-reload-link{color:#795d49}
     .pw-reenter-details{color:#ac5535}
     .pw-progress-links{gap:4px 16px}
-    .pw-progress-links button{border:0 !important;background:transparent !important;border-radius:0 !important;padding:8px 2px;min-height:40px;color:#a65a36;font-size:13px;font-weight:650;box-shadow:none !important}
+    :where(:not(.pw-ledger-progress)) > .pw-progress-links button{border:0 !important;background:transparent !important;border-radius:0 !important;padding:8px 2px;min-height:40px;color:#a65a36;font-size:13px;font-weight:650;box-shadow:none !important}
     .pw-progress-summary{position:relative;border:1px solid #ead8c4;border-radius:18px;background:linear-gradient(155deg,#fffdf9 0%,#fff4ea 100%);padding:15px 14px 13px;box-shadow:0 5px 0 rgba(219,199,178,.22)}
     .pw-progress-summary::before{content:"";position:absolute;top:-6px;left:20px;width:44px;height:12px;border-radius:2px;background:repeating-linear-gradient(45deg,rgba(232,114,42,.26),rgba(232,114,42,.26) 4px,rgba(255,244,236,.72) 4px,rgba(255,244,236,.72) 8px);transform:rotate(-2.5deg)}
     .pw-progress-summary-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
@@ -2494,7 +2493,7 @@
     body[data-role="sitter"] .sitter-section-title{margin:10px 2px 0;font-family:inherit;font-size:14px;font-weight:700;color:#3e5568}
   </style>
   <script src="/pet-world-companion-state.js" defer></script>
-  <script src="/pet-world-companion.js" defer></script>
+  <script src="/pet-world-companion.js?v=20261228progress" defer></script>
   <script src="/pet-world-navigation.js" defer></script>
 <script src="/mobile-v2/onboarding-tour.js?v=20261228tour" defer></script>
 </body>
