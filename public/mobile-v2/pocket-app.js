@@ -75,23 +75,51 @@
       cache.set(id, value); if (value.twin) petModes.set(id, value.twin);
       render(); if (ui.sheet) renderSheet();
     } catch (e) {
+      if (ui.petId !== id) return;
       // 只有 403/404 才说明档案已移除；其它网络错误保留现状，等下一次刷新。
       if (!petGone(e)) { if (!quiet) toast(e?.message || '刷新暂时失败，请稍后重试'); return; }
       dropPetEverywhere();
       try { const pets = await api('/api/pets'); ui.pets = pets.pets || []; } catch {}
+      if (ui.petId) return;
       history.replaceState({}, '', BASE);
       ui.screen = ''; ui.cardId = '';
       render();
     }
   }
+  function selectPet(id) {
+    if (ui.petId === id) return;
+    closeSheet();
+    audio.stop();
+    recognition?.abort();
+    clearTimeout(toastTimer);
+    document.getElementById('pocket-toast')?.classList.remove('visible');
+    clearTimeout(poll);
+    interactionSeq++;
+    Object.assign(ui, {
+      petId: id, mood: 'calm', speech: '', hidden: false, draft: '', note: '',
+      source: 'upload', uploadId: '', orderId: '', extract: false, start: 0, newCard: '',
+      previewId: '', voiceId: '', voiceLabel: '', voiceDelete: false, gsource: '',
+      confirmStep: 0, focusEnd: 0, focusPaused: 0,
+    });
+    if (id) readFocus();
+  }
   function readLocation() {
     const u = new URL(location.href), parts = u.pathname.slice(BASE.length).split('/').filter(Boolean);
     ui.screen = parts[0] === 'postcards' ? 'postcard' : ['scrapbook','keepsake'].includes(parts[0]) ? parts[0] : '';
     ui.cardId = parts[0] === 'postcards' ? decodeURIComponent(parts[1] || '') : '';
-    ui.petId = ui.pets.find((p) => p.id === u.searchParams.get('petId'))?.id || ui.pets[0]?.id || '';
+    const requested = u.searchParams.get('petId');
+    selectPet((requested ? ui.pets.find(p => p.id === requested) : ui.pets[0])?.id || '');
   }
   function urlFor(screen = ui.screen, cardId = ui.cardId) { return `${BASE}${screen === 'postcard' ? `/postcards/${encodeURIComponent(cardId)}` : screen ? `/${screen}` : ''}?petId=${encodeURIComponent(ui.petId)}`; }
-  function navigate(screen = '', cardId = '', replace = false) { closeSheet(); ui.screen = screen; ui.cardId = cardId; history[replace ? 'replaceState' : 'pushState']({}, '', urlFor()); render(); window.scrollTo({ top:0, behavior:'instant' }); }
+  function navigate(screen = '', cardId = '', replace = false) {
+    closeSheet();
+    const fromScrapbook = ui.screen === 'scrapbook' && screen === 'postcard';
+    ui.screen = screen;
+    ui.cardId = cardId;
+    history[replace ? 'replaceState' : 'pushState']({fromScrapbook}, '', urlFor());
+    render();
+    window.scrollTo(0,0);
+  }
   async function act(task, message = '') {
     if (ui.busy) return;
     const id = ui.petId; ui.busy = true; ui.error = ''; if (ui.sheet) renderSheet();
@@ -99,16 +127,19 @@
     catch (e) { if (ui.petId === id) { ui.error = e.message; toast(e.message); } }
     finally { ui.busy = false; render(); if (ui.sheet) renderSheet(); }
   }
-  function top(title, right = '') { return `<header class="sub-top">${btn('back', icon('back'), 'icon-btn', 'aria-label="返回口袋空间"')}<h1>${h(title)}</h1>${right}</header>`; }
+  function top(title, right = '') { return `<header class="sub-top">${btn('back', icon('back'), 'icon-btn', ui.screen==='postcard' && history.state?.fromScrapbook ? 'aria-label="返回手账"' : data().twin.mode==='KEEPSAKE' ? 'aria-label="返回星海时光馆"' : 'aria-label="返回口袋空间"')}<h1>${h(title)}</h1>${right}</header>`; }
   function nav() { return `<nav class="bottom-nav" aria-label="手机端导航">${[['home','home','首页'],['service','mail','服务'],['publish','paw','发需求'],['archive','fish','档案'],['me','home','我的']].map(([section,i,label]) => `<a href="/mobile/${section}${ui.petId ? `?petId=${encodeURIComponent(ui.petId)}` : ''}" class="${section === 'archive' ? 'current' : section === 'publish' ? 'publish' : ''}">${icon(i)}<span>${label}</span></a>`).join('')}</nav>`; }
-  function sourceText() { const s = stickers().find((s) => s.id === data()?.twin.activeStickerId); return s ? (asset(s.posterAssetId)?.sourceType === 'GENERATED' ? 'AI 专属形象 · 原影像可回查' : '来自已收藏的真实影像') : '陪伴场景示意 · 可设置自己的专属片刻'; }
+  function sourceText() {
+    if (data()?.activeSceneUrl) return `当前场景 · ${data().activeSceneLabel || '自定义图片'}`;
+    const s = stickers().find((s) => s.id === data()?.twin.activeStickerId); return s ? (asset(s.posterAssetId)?.sourceType === 'GENERATED' ? 'AI 专属形象 · 原影像可回查' : '来自已收藏的真实影像') : '陪伴场景示意 · 可设置自己的专属片刻'; }
   function stageSpec(night = false, motionId = '') {
     const customSceneUrl = data()?.activeSceneUrl;
     if (!night && !motionId && customSceneUrl) {
       return { url: customSceneUrl, kind: 'image', label: data()?.activeSceneLabel || '自定义陪伴场景', emotion: ui.mood };
     }
     const exact = stickers().find((s) => { const a = asset(s.motionAssetId || s.posterAssetId); return a?.emotion === ui.mood && a?.renderStyle === (night ? 'KEEPSAKE' : 'POCKET'); });
-    const selected = exact || stickers().find((s) => s.id === data()?.twin.activeStickerId && (!night || asset(s.motionAssetId || s.posterAssetId)?.renderStyle === 'KEEPSAKE'));
+    const chosen = stickers().find(s => s.id === data()?.twin.activeStickerId && (!night || asset(s.motionAssetId || s.posterAssetId)?.renderStyle === 'KEEPSAKE'));
+    const selected = ui.mood === 'calm' ? chosen || exact : exact || chosen;
     const framed = asset(selected?.posterAssetId), actual = asset(motionId) || asset(selected?.motionAssetId) || asset(framed?.stageAssetId) || framed;
     if (actual) return { url: actual.url, kind: ['VIDEO','MOTION'].includes(actual.kind) ? 'video' : 'image', label: selected?.title || pet().name, emotion:ui.mood };
     const file = night ? 'journal/night.webp' : ui.mood === 'sleepy' ? 'avatar-desk-sleep.jpg' : ui.mood === 'affectionate' ? 'avatar-desk-happy.jpg' : 'journal/window.webp';
@@ -119,7 +150,7 @@
   function pocketPage() {
     const d = data(), card = d.postcards[0];
     const cardThumb = card
-      ? (asset(card.assetIds?.[0]) || asset(stickers().find((s) => s.postcardId === card.id)?.posterAssetId))
+      ? (card.assetIds?.map(asset).find(a => a?.kind === 'IMAGE') || asset(d.stickers.find(s => s.postcardId === card.id)?.posterAssetId))
       : null;
     const scrapLabel = d.stats.voices
       ? `已收藏 ${d.stats.stickers} 名场面 · ${d.stats.voices} 原声 ›`
@@ -154,7 +185,7 @@
           ${jobRows()}
           <div class="imm-meta-row">
             ${btn('scrapbook', scrapLabel, 'imm-dark-chip')}
-            ${btn('focus', ui.focusEnd ? '专注中 <span data-timer></span>' : '陪你专注 25:00 ▸', 'imm-dark-chip imm-focus-chip')}
+            ${btn('focus', ui.focusEnd ? '专注中 <span data-timer></span>' : ui.focusPaused ? '继续专注 <span data-timer></span>' : '陪你专注 25:00 ▸', 'imm-dark-chip imm-focus-chip')}
           </div>
           <p class="imm-source-note" data-testid="pocket-source-note">${h(sourceText())}</p>
           <div class="imm-dock-5" data-testid="pocket-dock">${[['pat','paw','摸摸头'],['focus','clock','一起专注'],['sounds','sound','听它撒娇'],['chat','chat','跟它吐槽'],['scene','image','换场景']].map(([a,i,t]) => btn(a, icon(i)+`<span>${t}</span>`, 'imm-tool'+(a==='scene'?' accent':''))).join('')}</div>
@@ -172,9 +203,9 @@
   function postcardPage() {
     const d = data(), card = d.postcards.find((p) => p.id === ui.cardId);
     if (!card) return `<div class="page pw-postcard-page">${top('照护明信片')}<div class="empty">这封明信片暂时不可用。<br>${btn('back','返回口袋空间','text-btn')}</div></div>`;
-    const ss=d.stickers.filter((s)=>s.postcardId===card.id), vv=d.voices.filter((v)=>v.postcardId===card.id), original=asset(card.assetIds[0]), poster=asset(ss[0]?.posterAssetId), stageArt=asset(poster?.stageAssetId)||d.assets.find((a)=>a.sourceType==='GENERATED'&&a.renderStyle==='POCKET'&&a.kind==='IMAGE');
+    const ss=d.stickers.filter((s)=>s.postcardId===card.id), vv=d.voices.filter((v)=>v.postcardId===card.id), original=asset(card.assetIds[0]), poster=asset(ss[0]?.posterAssetId), stageArt=asset(poster?.stageAssetId);
     return `<div class="page pw-postcard-page">${top(`${pet().name}的照护明信片`,`<span>${date(card.createdAt)} ${card.orderId?'照护':'日常'}</span>`)}<div class="stack"><article class="card pw-postcard-card"><div class="postcard-art"><img src="${h(stageArt?.url || (original?.kind === 'IMAGE' ? original.url : poster?.url) || ART+'avatar-postcard-box.jpg')}" alt="${h(card.title)}"><span class="postmark">相伴<br>小记</span>${original ? btn('preview',`<img src="${h(original.kind==='IMAGE' ? original.url : poster?.url || original.url)}" alt="原影像预览"><span>看原图 / 视频</span>`,'polaroid',`data-id="${h(original.id)}"`) : ''}</div><p class="story pw-postcard-story">${h(card.storyText)}</p><p class="story-meta">${modeLabel(card.modelMode)} · 原始影像可回查</p></article><div class="between"><h2 style="font-size:14px">叮！本次留下的名场面与原声</h2>${btn('scrapbook',`全部 ${d.stats.stickers} 表情 ›`,'text-btn')}</div>
-    ${ss.map((s)=>`<div class="harvest"><img src="${h(asset(s.posterAssetId)?.url)}" alt="${h(s.title)}"><div class="copy"><h3>${h(s.title)}</h3><small>${s.isAccepted?'已收入手账':'待你收藏'} · ${asset(s.posterAssetId)?.sourceType==='GENERATED'?'AI 生成':'实拍衍生贴纸'}</small></div>${s.isAccepted?`<a class="text-btn" href="${endpoint(`/stickers/${s.id}/export`)}" download>保存表情</a>`:btn('preview','预览 ›','text-btn',`data-id="${h(s.motionAssetId||s.posterAssetId)}"`)}</div>`).join('')}
+    ${ss.map((s)=>`<div class="harvest"><img src="${h(asset(s.posterAssetId)?.url)}" alt="${h(s.title)}" loading="lazy"><div class="copy"><h3>${h(s.title)}</h3><small>${s.isAccepted?'已收入手账':'待你收藏'} · ${asset(s.posterAssetId)?.sourceType==='GENERATED'?'AI 生成':'实拍衍生贴纸'}</small></div>${s.isAccepted?`<a class="text-btn" href="${endpoint(`/stickers/${s.id}/export`)}" download>保存表情</a>`:btn('preview','预览 ›','text-btn',`data-id="${h(s.motionAssetId||s.posterAssetId)}"`)}</div>`).join('')}
     ${vv.length?vv.map((v)=>`<section class="card pw-postcard-voice"><h3>本次原声 · ${h(v.label)}</h3><p class="muted">从原视频截取，请试听后确认是它的声音。</p>${voicePlayer(v)}<label class="check"><input type="checkbox" data-confirm-voice value="${h(v.id)}" ${v.isAccepted?'checked':''}>我已试听，确认这是它的原声</label></section>`).join(''):'<p class="muted">本次没有收录可确认的原声，照片记忆同样会被好好留下。</p>'}</div><div class="page-actions">${btn('collect',card.status==='COLLECTED'?'查看已收藏表情与原声 →':'收入手账','primary wide',`data-id="${h(card.id)}"`)}${card.orderId?`<a class="return-link" href="/mobile/service?view=report&orderId=${encodeURIComponent(card.orderId)}">查看本次实拍服务报告</a>`:''}</div></div>`;
   }
   function scrapbookPage() {
@@ -203,7 +234,7 @@
         </header>
 
         <div class="imm-bottom ks-bottom">
-          <p class="ks-speech" id="stage-speech" data-action="hide" title="轻点可隐藏/显示心声" ${ui.hidden ? 'hidden' : ''}>${h(ui.speech || '想念的时候，来窗台坐一会儿。')}</p>
+          <button type="button" class="ks-speech" id="stage-speech" data-action="hide" aria-label="隐藏心声" ${ui.hidden ? 'hidden' : ''}>${h(ui.speech || '想念的时候，来窗台坐一会儿。')}</button>
           ${ui.hidden ? btn('hide', '显示心声', 'ks-glass ks-show-speech', 'style="align-self:center"') : ''}
           <button type="button" class="ks-talk-btn" data-hold><span class="ks-mic-badge" aria-hidden="true">${icon('mic')}</span><span>${speechSupported() ? `按住和${h(pet().name)}说说话` : `和${h(pet().name)}说说话`}</span></button>
           <div class="ks-dock-3">
@@ -211,7 +242,7 @@
             ${btn('timeline', `<span class="ks-cloud-ico" aria-hidden="true">${icon('book')}</span><span>时光手账</span>`, 'ks-tool')}
             ${btn('letters', `<span class="ks-cloud-ico" aria-hidden="true">${icon('mail')}</span><span>写封信</span>`, 'ks-tool')}
           </div>
-          <p class="ks-caption">—— 数字陪伴 · 全部回忆均源于真实照片与原声 ——</p>
+          <p class="ks-caption">数字陪伴 · 影像与原声可在记忆溯源中查看</p>
         </div>
       </div>
     </div>`;
@@ -227,7 +258,8 @@
   }
   function schedulePoll() {clearTimeout(poll);if(data()?.jobs.some((j)=>['QUEUED','RUNNING'].includes(j.status)))poll=setTimeout(async()=>{try{if(document.visibilityState==='visible'){await load(ui.petId,true);render();}}catch(e){toast(e.message);}schedulePoll();},2200);}
   function drawWaves(){document.querySelectorAll('[data-wave]').forEach((c)=>{const a=asset(c.dataset.wave);if(a)void audio.drawWaveform(c,a.url);});}
-  function closeSheet(){ui.sheet='';ui.error='';document.getElementById('pocket-dialog-root').replaceChildren();root.inert=false;document.body.style.overflow='';if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});}
+  let previewParent = '';
+  function closeSheet(){previewParent='';ui.sheet='';ui.error='';document.getElementById('pocket-dialog-root').replaceChildren();root.inert=false;document.body.style.overflow='';if(previousFocus?.isConnected)previousFocus.focus({preventScroll:true});}
   function openSheet(name){previousFocus=document.activeElement;ui.sheet=name;ui.error='';renderSheet();document.querySelector('[role=dialog]')?.focus({preventScroll:true});}
   function renderSheet(){
     if(!ui.sheet||!data())return;
@@ -281,7 +313,7 @@
     if(ui.sheet==='generation'){
       const originals=d.assets.filter((a)=>a.kind==='IMAGE'&&['OWNER_UPLOAD','SERVICE_EVIDENCE'].includes(a.sourceType)&&d.postcards.some((c)=>c.assetIds.includes(a.id))),enabled=Boolean(d.capabilities.media?.[ui.gkind==='PORTRAIT'?'image':'video']);
       const select=(name,label,items)=>`<label class="label pw-gen-field">${label}<select class="field" data-gfield="${name}">${items.map(([v,t])=>`<option value="${v}" ${ui[name]===v?'selected':''}>${h(t)}</option>`).join('')}</select></label>`;
-      const preview=originals.find((a)=>a.id===ui.gsource)||originals[0];
+      const preview=originals.find((a)=>a.id===ui.gsource);
       return `<form class="stack pw-generation-sheet" data-form="generation" data-testid="pocket-sheet-generation"><p class="intro">以原图锁定外观，生成日常绘本或星海夜灯形象；生成后先由你预览、收藏。</p>${preview?`<div class="pw-gen-preview" aria-hidden="true"><img src="${h(preview.url)}" alt=""></div>`:''}${!enabled?'<div class="note">媒体服务尚未配置，可先收藏原片。</div>':'<div class="note">生成将调用媒体服务并消耗供应商额度。</div>'}${select('gsource','参考照片',[['','请选择已做过小记的照片'],...originals.map((a)=>[a.id,`${date(a.createdAt)} · ${a.label}`])])}${select('gstyle','空间风格',[['POCKET','暖色手账绘本'],['KEEPSAKE','星夜窗台写实']])}${select('gkind','生成内容',[['PORTRAIT','专属形象'],['MOTION','循环动作']])}${select('gemotion','动作与表情',[['calm','呼吸与注视'],['curious','歪头看碗'],['affectionate','慢热蹭手'],['shy','轻轻转耳'],['sleepy','趴灯打盹']])}<label class="check pw-gen-consent"><input type="checkbox" checked disabled aria-hidden="true"><span>生成后由我预览确认</span></label><button type="submit" class="primary wide" ${!enabled||!ui.gsource?'disabled':''}>生成</button>${originals.length?'':btn('upload','先上传一张它的照片','secondary wide')}</form>`;
     }
     return '';
@@ -339,19 +371,37 @@
   async function storyCard(){const card=data().postcards.find((c)=>c.status==='COLLECTED');if(!card){toast('先收藏一封明信片，再生成故事卡');return;}const c=document.createElement('canvas');c.width=900;c.height=1250;const ctx=c.getContext('2d');if(!ctx)throw Error('当前浏览器不支持故事卡导出');ctx.fillStyle='#FAF6EF';ctx.fillRect(0,0,900,1250);ctx.fillStyle='#2E6F62';ctx.font='24px sans-serif';ctx.fillText('山海同栖 · 真实相伴手账',65,75);const picture=asset(data().stickers.find((s)=>s.postcardId===card.id)?.posterAssetId);if(picture){const img=new Image();img.src=picture.url;await img.decode();ctx.drawImage(img,155,125,590,625);}ctx.fillStyle='#2A2420';ctx.font='bold 38px sans-serif';ctx.fillText(`${pet().name}的相伴小记`,65,825);ctx.font='27px sans-serif';let line='',y=890;for(const ch of card.storyText){if(ctx.measureText(line+ch).width>760){ctx.fillText(line,65,y);y+=43;line='';if(y>1130)break;}line+=ch;}if(line&&y<=1130)ctx.fillText(line,65,y);ctx.font='21px sans-serif';ctx.fillStyle='#7A6F66';ctx.fillText(`${date(card.createdAt)} · 根据真实记录整理`,65,1190);const blob=await new Promise((resolve)=>c.toBlob(resolve,'image/png'));if(!blob)throw Error('故事卡未能导出，请重试');const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${pet().name}-相伴故事卡.png`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),20000);toast('故事卡已生成，可以保存分享');}
   document.addEventListener('click',(event)=>{
     const control=event.target.closest('[data-action]');if(!control)return;event.preventDefault();const a=control.dataset.action,id=control.dataset.id;
-    if(a==='close')return closeSheet();if(a==='back')return navigate();if(a==='scrapbook')return navigate('scrapbook');if(a==='latest'||a==='open-card')return navigate('postcard',id||data().postcards[0]?.id||'');
+    if(a==='close'){
+      if(ui.sheet==='preview' && previewParent){const parent=previewParent;previewParent='';return openSheet(parent);}
+      if(ui.sheet==='confirm' && data()?.twin.mode!=='KEEPSAKE')return navigate('', '', true);
+      return closeSheet();
+    }
+    if(a==='back')return navigate(ui.screen==='postcard' && history.state?.fromScrapbook ? 'scrapbook' : data().twin.mode==='KEEPSAKE'?'keepsake':'', '', true);
+    if(a==='scrapbook')return navigate('scrapbook');if(a==='latest'||a==='open-card')return navigate('postcard',id||data().postcards[0]?.id||'');
     if(['chat','scene','upload','sounds','focus','menu','sources','timeline','letters'].includes(a)){if(a==='letters')ui.draft='';return openSheet(a);}
     if(a==='pick-scene'){const presetUrl=control.dataset.url,label=control.dataset.label||'预设场景';return void act(async()=>{await write('/scene',{presetUrl,label});closeSheet();},`已切换为「${label}」场景`);}
     if(a==='reset-scene'){return void act(async()=>{await write('/scene',{presetUrl:'',label:''});closeSheet();},'已恢复默认陪伴形象');}
     if(a==='pat'){if(navigator.vibrate)navigator.vibrate(15);return void interact('pat',{zone:control.dataset.zone||'head'});}
     if(a==='motion')return void interact('motion',{motion:id});
-    if(a==='hide'){ui.hidden=!ui.hidden;const bubble=document.getElementById('stage-speech');if(bubble)bubble.hidden=ui.hidden;control.textContent=ui.hidden?'显示心声':'隐藏心声';return;}
-    if(a==='preview'){ui.previewId=id;return openSheet('preview');}
+    if(a==='hide'){
+      ui.hidden=!ui.hidden;
+      render();
+      document.querySelector(ui.hidden ? '.ks-show-speech' : '#stage-speech')?.focus({preventScroll:true});
+      return;
+    }
+    if(a==='preview'){previewParent=ui.sheet;ui.previewId=id;return openSheet('preview');}
     if(a==='play-voice'){const v=data().voices.find((v)=>v.id===id),clip=asset(v?.assetId);if(clip){void audio.unlock();void audio.play(clip.url);}return;}
     if(a==='manage-voice'){const v=data().voices.find((v)=>v.id===id);if(!v)return;ui.voiceId=id;ui.voiceLabel=v.label;ui.voiceDelete=false;return openSheet('voice');}
     if(a==='ask-delete'){ui.voiceDelete=true;return renderSheet();}
     if(a==='delete-voice')return void act(async()=>{await write(`/voices/${ui.voiceId}`,{},'DELETE');closeSheet();},'已移除这段原声，原视频仍保留');
-    if(a==='active')return void act(()=>write(`/stickers/${id}/set-active`,{},'PATCH'),'已设为这只宠物的待机片刻');
+    if(a==='active')return void act(async()=>{
+      await write(`/stickers/${id}/set-active`,{},'PATCH');
+      ui.mood='calm';
+    },data().activeSceneUrl?'已设为待机片刻，恢复默认场景后显示':'已设为这只宠物的待机片刻');
+    if(a==='collect' && data().postcards.some(card=>card.id===id && card.status==='COLLECTED')){
+      const confirmed = [...document.querySelectorAll('[data-confirm-voice]:checked')];
+      if(!confirmed.some(input=>data().voices.some(v=>v.id===input.value&&!v.isAccepted)))return navigate('scrapbook');
+    }
     if(a==='collect'){const card=data().postcards.find((c)=>c.id===id),allowed=new Set(data().voices.filter((v)=>v.postcardId===id).map((v)=>v.id));if(!card)return;const ids=[...document.querySelectorAll('[data-confirm-voice]:checked')].map((v)=>v.value).filter((v)=>allowed.has(v));return void act(async()=>{await write(`/postcards/${id}/collect`,{confirmedVoiceIds:ids});ui.newCard=id;ui.screen='scrapbook';history.pushState({},'',urlFor());},'已收入这只宠物的手账');}
     if(a==='source-upload'||a==='source-order'){ui.source=a==='source-order'?'order':'upload';return renderSheet();}
     if(a==='confirm-next'){ui.confirmStep=1;return renderSheet();}
@@ -362,19 +412,46 @@
     if(a==='story')return void act(storyCard);
     if(a==='rebuild')return void act(()=>api(`/api/pets/${encodeURIComponent(ui.petId)}/keepsake/rebuild`,{method:'POST',headers:{'content-type':'application/json','idempotency-key':crypto.randomUUID()},body:JSON.stringify({consent:true})}),'已重新整理本宠物的来源，原件和收藏继续保留');
     if(a==='focus-toggle'){void audio.unlock();if(ui.focusEnd){ui.focusPaused=Math.max(0,ui.focusEnd-Date.now());ui.focusEnd=0;audio.pause();}else{ui.focusEnd=Date.now()+(ui.focusPaused||1500000);ui.focusPaused=0;const v=voices().find((v)=>/呼噜|purr/i.test(v.label));if(v&&asset(v.assetId))void audio.play(asset(v.assetId).url,{loop:true});void interact('focus_start');}saveFocus();render();renderSheet();return;}
-    if(a==='focus-stop'){ui.focusEnd=0;ui.focusPaused=0;saveFocus();audio.pause();render();renderSheet();}
+    if(a==='focus-stop'){interactionSeq++;ui.mood='calm';ui.focusEnd=0;ui.focusPaused=0;saveFocus();audio.pause();render();renderSheet();}
   });
   document.addEventListener('input',(e)=>{if(e.target.matches('[data-draft]'))ui.draft=e.target.value;if(e.target.matches('[data-note]'))ui.note=e.target.value;if(e.target.matches('[data-start]'))ui.start=Number(e.target.value)||0;if(e.target.matches('[data-voice-label]'))ui.voiceLabel=e.target.value;});
   document.addEventListener('change',(e)=>{
     const t=e.target;
-    if(t.matches('[data-pet]')){closeSheet();audio.stop();recognition?.abort();ui.petId=t.value;ui.screen='';ui.cardId='';ui.mood='calm';ui.speech='';ui.draft='';ui.uploadId='';ui.orderId='';ui.newCard='';readFocus();history.replaceState({},'',urlFor());render();const id=ui.petId;void load(id).then(()=>{if(ui.petId!==id)return;if(data().twin.mode==='KEEPSAKE')ui.screen='keepsake';history.replaceState({},'',urlFor());render();}).catch((e)=>toast(e.message));}
-    if(t.matches('[data-upload]')){ui.uploadId=t.value;renderSheet();}if(t.matches('[data-order]'))ui.orderId=t.value;if(t.matches('[data-extract]')){ui.extract=t.checked;renderSheet();}if(t.matches('[data-gfield]')){ui[t.dataset.gfield]=t.value;renderSheet();}
-    if(t.matches('[data-file]')&&t.files?.[0]){const file=t.files[0];void act(async(id)=>{const form=new FormData();form.append('file',file);const result=await api(endpoint('/upload',id),{method:'POST',headers:{'idempotency-key':crypto.randomUUID()},body:form});if(ui.petId===id)ui.uploadId=result.asset.id;},'原素材已私有保存，可以制作小记');}
+    if(t.matches('[data-pet]')){
+      if(ui.busy){t.value=ui.petId;toast('请等当前操作完成再切换宠物');return;}
+      selectPet(t.value);
+      navigate('', '', true);
+      const id=ui.petId;
+      void load(id).then(()=>{
+        if(ui.petId!==id)return;
+        if(data().twin.mode==='KEEPSAKE')ui.screen='keepsake';
+        history.replaceState({},'',urlFor());
+        render();
+      }).catch(e=>{if(ui.petId===id)toast(e.message);});
+    }
+    if(t.matches('[data-upload]')){ui.uploadId=t.value;ui.extract=false;ui.start=0;renderSheet();}
+    if(t.matches('[data-order]')){
+      ui.orderId=t.value;
+      const submit=document.querySelector('[data-form=capture] button[type=submit]');
+      if(submit)submit.disabled=ui.busy||!ui.orderId;
+    }
+    if(t.matches('[data-extract]')){ui.extract=t.checked;renderSheet();}
+    if(t.matches('[data-gfield]')){ui[t.dataset.gfield]=t.value;renderSheet();}
+    if(t.matches('[data-file]')&&t.files?.[0]){const file=t.files[0];void act(async(id)=>{const form=new FormData();form.append('file',file);const result=await api(endpoint('/upload',id),{method:'POST',headers:{'idempotency-key':crypto.randomUUID()},body:form});if(ui.petId===id){ui.uploadId=result.asset.id;ui.extract=false;ui.start=0;}},'原素材已私有保存，可以制作小记');}
     if(t.matches('[data-scene-file]')&&t.files?.[0]){const file=t.files[0];void act(async(id)=>{const form=new FormData();form.append('file',file);form.append('label','我的场景');await api(endpoint('/scene',id),{method:'POST',headers:{'idempotency-key':crypto.randomUUID()},body:form});closeSheet();},'专属场景图片已更新');}
   });
   document.addEventListener('submit',(e)=>{const form=e.target.closest('[data-form]');if(!form)return;e.preventDefault();const name=form.dataset.form;
     if(name==='chat')return void sendChat(ui.draft);
-    if(name==='capture')return void act(async()=>{await write('/capture',{...(ui.source==='order'?{orderId:ui.orderId}:{assetId:ui.uploadId}),note:ui.note,consent:true,extractVoice:ui.extract,voiceStartMs:Math.round(ui.start*1000)});ui.note='';closeSheet();},'正在整理，完成后可以拆开明信片');
+    if(name==='capture'){
+      const fromOrder=ui.source==='order';
+      const selected=fromOrder ? data().orders.find(o=>o.id===ui.orderId) : asset(ui.uploadId);
+      if(!selected){toast('请先选择本次记录的来源');return;}
+      const extractVoice=!fromOrder && selected.kind==='VIDEO' && ui.extract;
+      return void act(async(id)=>{
+        await write('/capture',{...(fromOrder?{orderId:selected.id}:{assetId:selected.id}),note:ui.note,consent:true,extractVoice,voiceStartMs:extractVoice?Math.round(ui.start*1000):0});
+        if(ui.petId===id){ui.note='';ui.extract=false;ui.start=0;closeSheet();}
+      },'正在整理，完成后可以拆开明信片');
+    }
     if(name==='letter')return void act(async()=>{await write('/letters',{content:ui.draft});ui.draft='';},'信和回信已收入私有信箱');
     if(name==='voice')return void act(async()=>{await write(`/voices/${ui.voiceId}`,{label:ui.voiceLabel},'PATCH');closeSheet();},'已保存原声名称');
     if(name==='generation')return void act(async()=>{await write('/generation',{sourceAssetId:ui.gsource,kind:ui.gkind,style:ui.gstyle,emotion:ui.gemotion,consent:true});closeSheet();},'生成任务已开始，完成后请预览收藏');
@@ -394,7 +471,7 @@
   window.addEventListener('focus', () => { void maybeFocusRefresh(); });
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void maybeFocusRefresh(); });
   window.addEventListener('pocket-audio-error',()=>toast('声音暂时无法播放，请稍后在声音小盒重试'));window.addEventListener('pocket-stage-error',()=>toast('这份影像暂时无法加载，原始记录仍可回查'));
-  window.addEventListener('popstate',async()=>{closeSheet();audio.stop();readLocation();try{await load();readFocus();render();}catch(e){toast(e.message);}});
+  window.addEventListener('popstate',async()=>{closeSheet();audio.stop();readLocation();render();if(!ui.petId)return;try{await load();readFocus();render();}catch(e){toast(e.message);}});
   setInterval(()=>{if(ui.focusEnd&&Date.now()>=ui.focusEnd){ui.focusEnd=0;ui.focusPaused=0;saveFocus();audio.pause();ui.speech='这一段专注结束啦，起来喝口水、休息一下。';toast(ui.speech);void interact('focus_done');render();if(ui.sheet)renderSheet();}updateTimer();},1000);
   window.addEventListener('pagehide',()=>{audio.destroy();stage?.destroy();clearTimeout(poll);recognition?.abort();});
   (async()=>{try{const [me,pets]=await Promise.all([api('/api/auth/me'),api('/api/pets')]);ui.user=me.user;ui.pets=pets.pets;readLocation();if(!ui.petId){render();return;}await load();readFocus();const query=new URL(location.href).searchParams;if(!ui.screen&&data()?.twin.mode==='KEEPSAKE')ui.screen='keepsake';history.replaceState({},'',urlFor());render();if(query.has('confirm')||(ui.screen==='keepsake'&&data().twin.mode!=='KEEPSAKE')){ui.confirmStep=0;openSheet('confirm');}if(query.has('reopen')&&data()?.twin.keepsakeEnabledAt){ui.confirmStep=1;openSheet('confirm');}if(query.get('orderId')){ui.source='order';ui.orderId=query.get('orderId');openSheet('upload');}}catch(e){root.innerHTML=`<div class="page empty"><h1>口袋空间暂时没能打开</h1><p>${h(e.message)}</p><br><a href="${h(location.pathname+location.search)}" class="primary">重新打开</a></div>`;}})();

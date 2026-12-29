@@ -371,12 +371,12 @@
   border-radius: 5cqw;
   box-shadow: var(--journal-raised);
 }
-#app-frame[data-page="owner:progress"] .pw-ledger-progress .pw-pay-panel > .ledger-action-btn {
+#app-frame[data-page^="owner:"] .pw-pay-panel > .ledger-action-btn {
   position: relative;
   isolation: isolate;
   border: none;
   background: none;
-  font: 400 clamp(15px, 4.8cqw, 22px)/1.25 var(--journal-hand);
+  font: 400 clamp(15px, 4.8vw, 22px)/1.25 var(--journal-hand);
   text-shadow: 0 1px 1px #7b3208;
   color: #fff9e6;
   padding: 9px;
@@ -1390,4 +1390,186 @@
   width: 96%;
   font-size: clamp(19px, 5.8cqw, 26px);
   min-height: clamp(50px, 14.6cqw, 66px);
+}
+
+/* Shared journal artwork for list, file and report. */
+.care-brand {
+  height: clamp(67px, 21vw, 95px);
+  margin: -5px -10px 0;
+  background: url("assets/journal/wordmark.webp") 38% 48% / 39% auto no-repeat,
+    url("assets/journal/pendant.webp") 0 0 / auto 96% no-repeat,
+    url("assets/journal/blossom.webp") 0 0 / 32% auto no-repeat,
+    url("assets/journal/writing.webp") right bottom / 43% auto no-repeat;
+}
+#app-frame[data-page="owner:orders"] .pw-orders-head {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+  overflow: visible;
+  gap: 7px;
+}
+#app-frame[data-page="owner:orders"] .pw-orders-head .pw-care-heading {
+  max-width: none;
+  margin: 0;
+  align-self: center;
+}
+#app-frame[data-page="owner:orders"] .pw-care-heading h1 {
+  font: 400 clamp(19px, 5.8vw, 26px)/1.2 var(--journal-hand);
+}
+#app-frame[data-page="owner:orders"] .pw-orders-head .pw-orders-publish {
+  margin-left: auto;
+  background: var(--journal-paper);
+  color: var(--journal-ink);
+  border: 1px solid #fff3e5;
+  box-shadow: var(--journal-raised);
+  font: 400 14px/1.3 var(--journal-hand);
+  padding: 7px 11px;
+}
+.pw-orders-publish::before {
+  content: "";
+  display: inline-block;
+  width: 17px;
+  height: 16px;
+  vertical-align: -3px;
+  margin-right: 4px;
+  background:var(--journal-action);
+  mask: url("assets/journal/print.svg") center/contain no-repeat;
+}
+.care-find { display: flex; align-items: center; gap: 10px; margin: 9px 0; }
+#app-frame[data-page="owner:orders"] .care-find .pw-order-search { flex: 1; min-width: 0; margin: 0; }
+#app-frame[data-page="owner:orders"] .care-find .pw-refresh-btn {
+  display: grid;
+  place-items: center;
+  width: 42px; height: 42px;
+  padding: 8px;
+  border-radius: 50%;
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+.care-find svg { stroke: currentColor; stroke-width: 2; fill: none; }
+#app-frame[data-page="owner:orders"] .pw-orders-count { margin: 5px 0 8px; }
+#app-frame[data-page="owner:orders"] .pw-order-list { gap: 12px; }
+#app-frame[data-page="owner:orders"] .pw-order-card {
+  padding: 7px 12px 6px;
+  gap: 5px;
+  background: linear-gradient(130deg, #fff3e4ed, #ffe6d1df), url("assets/journal/paper.webp") center / cover;
+}
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-top { padding-bottom: 5px; }
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-care { gap: 10px; margin-block: 0; padding: 0; }
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-event:empty { display: none; }
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-foot { margin-top: 0; padding-top: 2px; }
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-actions-main button {
+  min-height: 34px;
+  padding: 5px 6px;
+  font: 400 14px/1.25 var(--journal-hand);
+}
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-actions-main .pw-oc-btn-primary {
+  color: var(--journal-ink);
+  background: var(--journal-paper);
+  box-shadow: var(--journal-raised);
+}
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-actions-more { flex-wrap: wrap; justify-content: flex-end; }
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-actions-more button { padding: 2px; }
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-orderId { font-size: 11px; }
+#app-frame[data-page="owner:orders"] .pw-order-card .pw-oc-money { font: 700 clamp(17px,5.5vw,26px)/1.1 Georgia,serif; }
+#app-frame[data-page="owner:progress"] .care-file {
+  gap: 9px;
+  grid-template-columns: minmax(0,1fr);
+  container-type: inline-size;
+  background: url("assets/journal/blossom.webp") -28px -14px / 40% auto no-repeat;
+}
+#app-frame[data-page="owner:progress"] .care-file .pw-progress-head.pw-care-head-compact {
+  padding: 12px 0 5px;
+  margin: 0;
+  min-height: 58px;
+  border-radius: 0;
+  background:transparent;
+}
+#app-frame[data-page="owner:progress"] .care-file .pw-care-heading h1 { font: 400 7.6cqw/1.15 "Ma Shan Zheng",var(--journal-hand); }
+.care-ticket {
+  display: grid;
+  position: relative;
+  isolation: isolate;
+  align-items: center;
+  grid-template-columns: 19cqw minmax(0,1fr) 29cqw;
+  gap: 2cqw;
+  font: 400 4cqw/1.25 var(--journal-hand);
+  padding: 1.4cqw 4cqw 1.4cqw 6cqw;
+  margin-bottom: 1cqw;
+}
+.care-ticket > .ledger-ticket { position:absolute; inset:0; width:100%; height:100%; z-index:-1; filter:var(--ledger-shadow); }
+.care-file { --ledger-shadow: drop-shadow(0 4px 4px #91400f52); }
+.care-ticket h2 { margin:0 1cqw 1cqw 0; font: 400 max(14px,4.15cqw)/1.2 var(--journal-hand); text-wrap:balance; overflow-wrap:anywhere; }
+.care-ticket p { margin:0; font:400 3.7cqw/1.2 Georgia,var(--journal-hand); }
+.care-ticket .ledger-badge { font-size:4.3cqw; }
+#app-frame[data-page="owner:progress"] .care-file .pw-care-detail-tabs {
+  border: 0;
+  background: none;
+  box-shadow: none;
+  padding: 0;
+  border-bottom: 1px solid var(--journal-line);
+  border-radius: 0;
+}
+#app-frame[data-page="owner:progress"] .care-file .pw-care-detail-tabs button { min-height: 34px; font:400 max(13px,4cqw)/1.25 var(--journal-hand); }
+#app-frame[data-page="owner:progress"] .care-file .pw-care-detail-tabs button[aria-selected="true"] {
+  color:var(--journal-accent);
+  box-shadow: var(--journal-raised);
+  background:var(--journal-paper);
+  border-radius: 20px;
+  border:0;
+}
+#app-frame[data-page="owner:progress"] .care-file .pw-care-detail-panel:not(:has(.pw-pay-panel)) {
+  padding: 21px 15px 14px;
+  background: var(--journal-paper);
+}
+#app-frame[data-page="owner:progress"] .care-file .pw-order-field-row {
+  padding: 6px 0;
+  border-bottom: 1px solid #e5bd986e;
+  font-size: 13px;
+  line-height: 1.45;
+}
+.care-file .pw-order-field-row dt { font: 400 14px/1.4 var(--journal-hand); }
+#app-frame[data-page="owner:progress"] .care-file .pw-care-need-box {
+  margin-top: 8px;
+  background: url("assets/journal/clay-paw.webp") 10px center / 29px auto no-repeat, var(--journal-paper);
+  padding-left: 48px;
+}
+#app-frame[data-page="owner:report"] .pw-report-page .care-brand { margin-bottom: -12px; }
+#app-frame[data-page="owner:report"] .pw-report-page .pw-report-head {
+  padding: 3px 0 8px;
+  border:0;
+  background:transparent;
+  box-shadow:none;
+  min-height: 50px;
+}
+#app-frame[data-page="owner:report"] .pw-report-dossier-top {
+  position: relative;
+  padding-right: 27%;
+}
+#app-frame[data-page="owner:report"] .pw-report-dossier-top::after {
+  content:""; position:absolute; inset:0 0 0 auto; width:28%; pointer-events:none;
+  background:url("assets/journal/purse.webp") center / contain no-repeat;
+  mask-image: radial-gradient(ellipse,black 42%,transparent 74%);
+}
+#app-frame[data-page="owner:report"] .pw-report-dossier .pw-report-task {
+  display: block;
+  padding: 6px 0;
+  border-bottom: 1px solid #dbb39085;
+}
+#app-frame[data-page="owner:report"] .pw-report-dossier .pw-report-task-copy { display:flex; align-items:baseline; flex-wrap:wrap; gap:2px 6px; }
+#app-frame[data-page="owner:report"] .pw-report-dossier .pw-report-task-title { font: 400 16px/1.35 var(--journal-hand); }
+#app-frame[data-page="owner:report"] .pw-report-dossier .pw-report-issue { font-size: 12px; margin: 5px 0; }
+#app-frame[data-page="owner:report"] .pw-report-task details:not([open]) .pw-report-issue { color: var(--journal-muted); }
+#app-frame[data-page="owner:report"] .pw-report-block h3::before { content:""; display:inline-block; width:20px; height:18px; margin-right:6px; vertical-align:-2px; background:var(--journal-action); mask:url("assets/journal/print.svg") center/contain no-repeat; }
+#app-frame[data-page="owner:report"] .pw-report-task .pw-verification-detail summary { min-height: 26px; padding: 4px 0; }
+@media(max-width:359px) {
+  #app-frame[data-page="owner:orders"] .pw-orders-head { gap: 4px; }
+  #app-frame[data-page="owner:orders"] .pw-orders-head .pw-orders-publish { padding-inline: 8px; }
+  #app-frame[data-page="owner:orders"] .pw-orders-head .pw-orders-back { padding-inline: 6px; }
+  #app-frame[data-page="owner:progress"] .care-file .pw-care-head-compact > button { padding-inline: 6px; }
 }

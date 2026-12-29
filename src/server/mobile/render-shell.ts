@@ -69,7 +69,7 @@ export async function renderMobileShell(request: NextRequest, section: MobileSec
       "</head>",
       `<script>window.PetWorldEntry="/mobile";window.__MOBILE_ROUTE_CONFIG__=${boot};</script></head>`,
     )
-    .replace("</body>", '<script src="/mobile-v2/archive-bridge.js?v=20261228tour" defer></script><script src="/mobile-v2/floating-controls.js?v=20261228archive" defer></script><script src="/mobile-v2/order-aftersales.js?v=20261213j" defer></script></body>');
+    .replace("</body>", '<script src="/mobile-v2/archive-bridge.js?v=20261229owner" defer></script><script src="/mobile-v2/floating-controls.js?v=20261228archive" defer></script><script src="/mobile-v2/order-aftersales.js?v=20261213j" defer></script></body>');
 
   return new Response(html, {
     headers: {

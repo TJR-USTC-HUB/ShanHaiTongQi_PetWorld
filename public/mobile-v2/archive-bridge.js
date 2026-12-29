@@ -73,19 +73,29 @@
     }
     url.searchParams.delete('confirm');
     url.searchParams.delete('reopen');
-    if (section !== 'service' && section !== 'sitter') {
-      // The agreement lives under publish but still belongs to one specific order.
-      if (appState.currentPage !== 'agreement') {
-        url.searchParams.delete('orderId');
-      } else if (!url.searchParams.has('orderId') && owner.selectedOrderId) {
-        url.searchParams.set('orderId', owner.selectedOrderId);
+    if (appState.role === 'owner') {
+      const view = appState.currentPage;
+      if (['agreement', 'progress', 'report'].includes(view)) {
+        if (owner.selectedOrderId) url.searchParams.set('orderId', owner.selectedOrderId);
+      } else url.searchParams.delete('orderId');
+      if (view !== 'progress' || owner.orderPanel !== 'details') {
+        url.searchParams.delete('panel');
+        url.searchParams.delete('section');
       }
-      url.searchParams.delete('tab');
-      if (section !== 'archive') url.searchParams.delete('petId');
+      if (view !== 'publish') url.searchParams.delete('conversationId');
+      if (view === 'orders' && owner.orderFilter && owner.orderFilter !== 'ALL') url.searchParams.set('filter', owner.orderFilter);
+      else url.searchParams.delete('filter');
+      if (view !== 'archive') {
+        url.searchParams.delete('tab');
+        url.searchParams.delete('petId');
+      }
     }
     const target = `${url.pathname}${url.search}`;
     if (`${location.pathname}${location.search}` !== target) {
-      history[replace ? 'replaceState' : 'pushState']({ section }, '', target);
+      const state = ['agreement', 'progress', 'report'].includes(appState.currentPage)
+        ? { section, orderListReturn: history.state?.orderListReturn }
+        : { section };
+      history[replace ? 'replaceState' : 'pushState'](state, '', target);
     }
   }
 
@@ -98,6 +108,19 @@
     } else if (cfg.role === 'owner') {
       appState.role = 'owner';
       appState.currentPage = cfg.view || 'home';
+      const params = new URLSearchParams(location.search);
+      if (cfg.view === 'orders') {
+        const filter = params.get('filter');
+        owner.orderFilter = ['ACTIVE','VERIFY','PAY','DONE','CANCELLED','HIDDEN'].includes(filter) ? filter : 'ALL';
+      }
+      const hidden = cfg.view === 'orders' && owner.orderFilter === 'HIDDEN';
+      if (Boolean(owner.showHiddenOrders) !== hidden) {
+        owner.showHiddenOrders = hidden;
+        owner.orders = [];
+        if (!owner.loading) window.ownerRefreshData();
+      }
+      owner.orderPanel = params.get('panel') === 'details' ? 'details' : 'progress';
+      owner.detailTab = params.get('section') || 'overview';
     }
   }
 
@@ -216,8 +239,10 @@
 
   const origNavigate = navigateTo;
   navigateTo = function (page) {
+    const restoring = owner.loading && routeConfigFromLocation()?.view === page;
     origNavigate(page);
-    syncUrl(false);
+    // The first render precedes the order and pet requests. Preserve deep-link IDs.
+    if (!restoring) syncUrl(false);
   };
 
   if (typeof setRole === 'function') {

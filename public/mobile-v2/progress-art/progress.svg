@@ -36,9 +36,12 @@
       <rect x="2" y="2" width="236" height="60" rx="30" fill="url(#cream)" stroke="#fffbef" stroke-width="3"/>
       <path d="M191 26h18l-9 10Z" stroke="#663214" stroke-linejoin="round" stroke-width="4" fill="#663214"/>
     </g>
-    <g id="ticket">
+    <g id="blank-ticket">
       <path d="M30 3H850L877 28V58A27 27 0 0 0 877 112V142L850 167H30L3 142V112A27 27 0 0 0 3 58V28Z" fill="url(#cream)" stroke="#fffaed" stroke-width="4"/>
       <path d="M33 10H847L869 31V52A35 35 0 0 0 869 118V139L847 159H33L11 139V118A35 35 0 0 0 11 52V31Z" stroke="#e7ae7b" opacity=".55" stroke-width="2" fill="none"/>
+    </g>
+    <g id="ticket">
+      <use xlink:href="#blank-ticket"/>
       <path d="M546 36V135" stroke="#d59c6c" stroke-width="4" stroke-linecap="round" stroke-dasharray="4 10"/>
     </g>
     <g id="waiting"><rect x="2" y="2" width="230" height="84" rx="42" fill="url(#cream)" stroke="#fff5d7" stroke-width="4"/></g>

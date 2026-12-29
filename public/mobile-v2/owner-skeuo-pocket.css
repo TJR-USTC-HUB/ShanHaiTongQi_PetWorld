@@ -505,3 +505,84 @@ body[data-pocket-standalone] .pocket-immersive:has(img[src$="/journal/window.web
   body[data-pocket-standalone] .sheet-chat .bubble { font-size: 16px; box-shadow: var(--pocket-lift); }
   body[data-pocket-standalone] .sheet .scene-option img { height: min(15dvh, 155px); }
 }
+
+/* Use the journal's dimensional controls on all day and keepsake sheets. */
+body[data-pocket-standalone] {
+  --pocket-action: linear-gradient(165deg,#ff9f48,#ef731e 45%,#c34a0a);
+}
+body[data-pocket-standalone] .pocket-shell :is(.sheet,.page) button.primary {
+  background: var(--pocket-action);
+  box-shadow: inset 0 2px 3px #ffecbcac,inset 0 -2px 1px #a9440e,0 3px 0 #fff0cb,0 6px 10px #994e254f;
+  color:#fff6e0;
+  font:400 clamp(16px,4.8vw,22px)/1.3 var(--pocket-hand);
+  text-shadow:0 1px 1px #91380a;
+}
+body[data-pocket-standalone] .pocket-shell :is(.sheet,.page) button.primary:disabled { opacity:.55; }
+body[data-pocket-standalone] .imm-dock-5 .imm-tool {
+  box-shadow:var(--pocket-lift);
+  font-size:clamp(11px,3.25vw,16px);
+  border-radius: 22px;
+}
+body[data-pocket-standalone] .imm-tool svg { width:25px; height:25px; color:#a94912; }
+body[data-pocket-standalone] .imm-meta-row .imm-focus-chip {
+  background:linear-gradient(145deg,#ff9643,#ce550a);
+  color:white;
+  border:1px solid #ffdda2;
+}
+body[data-pocket-standalone] .imm-meta-row .imm-dark-chip { min-height:34px; font-size:clamp(11px,3.2vw,14px); }
+body[data-pocket-standalone] .sheet .sheet-head h2 { color:#452408; }
+body[data-pocket-standalone] .sheet .intro { line-height:1.6; color:#785036; }
+body[data-pocket-standalone] .sheet .scene-grid { gap:12px; }
+body[data-pocket-standalone] .sheet .scene-option {
+  overflow:hidden;
+  padding:4px;
+  border-radius:19px;
+  font:400 clamp(16px,4.6vw,21px)/1.4 var(--pocket-hand);
+}
+body[data-pocket-standalone] .sheet .scene-option img { width:100%; height:clamp(96px,16dvh,165px); border-radius:16px; object-fit:cover; }
+body[data-pocket-standalone] .sheet .scene-option.active { border:2px solid #ec7728; }
+body[data-pocket-standalone] .sheet .focus-dial {
+  box-shadow: inset 0 2px 4px #fffbeb,0 0 0 5px #fff4dc,0 7px 16px #ae521757;
+  background: radial-gradient(circle,#fff4df 60%,transparent 62%),
+    conic-gradient(#ee721e calc(var(--focus-p) * 1turn),#f0d7be 0);
+}
+body[data-pocket-standalone] .sheet .focus-dial-face { width:83%; }
+body[data-pocket-standalone] .sheet .focus-dial-face .timer {
+  color:#492404;
+  font:700 clamp(44px,13vw,68px)/1.1 Georgia,serif;
+  font-variant-numeric:tabular-nums;
+}
+body[data-pocket-standalone] .sheet .sheet-focus { gap: 19px; }
+body[data-pocket-standalone] [data-sheet="chat"] .bubble { position:relative; font-size:15px; line-height:1.6; }
+body[data-pocket-standalone] [data-sheet="chat"] .bubble.pet { margin-left:48px; }
+body[data-pocket-standalone] [data-sheet="chat"] .bubble.mine { margin-right:48px; }
+body[data-pocket-standalone] [data-sheet="chat"] .bubble::before {
+  content:"";
+  position:absolute;
+  top:2px;
+  width:38px; height:38px;
+  border-radius:50%;
+  border:2px solid #fff1db;
+  box-shadow:var(--pocket-lift);
+  background:#ffe6bf url("assets/journal/clay-paw.webp") center / 70% auto no-repeat;
+}
+body[data-pocket-standalone] [data-sheet="chat"] .bubble.pet::before { left:-47px; }
+body[data-pocket-standalone] [data-sheet="chat"] .bubble.mine::before { right:-47px; background-image:url("assets/journal/heart.webp"); }
+body[data-pocket-standalone] .ks-stage [hidden] { display:none; }
+body[data-pocket-standalone] .ks-stage .ks-speech { align-self:center; padding:9px 14px; border-radius:20px; }
+body[data-pocket-standalone] .ks-stage .ks-show-speech { min-height:42px; }
+@media(min-height:540px) {
+  body[data-pocket-standalone] [data-sheet="generation"] .sheet {
+    position:relative;
+    min-height:96dvh;
+    padding-top:30px;
+  }
+  body[data-pocket-standalone] [data-sheet="generation"] .sheet::before {
+    position:absolute; top:0; left:0; margin:0; width:40%; height:66px;
+    background:url("assets/journal/blossom.webp") left top/contain no-repeat;
+    mask-image:linear-gradient(160deg,black 20%,transparent 68%);
+    pointer-events:none;
+  }
+  body[data-pocket-standalone] [data-sheet="generation"] .sheet .sheet-head { padding-block: 13px; }
+  body[data-pocket-standalone] [data-sheet="generation"] .sheet-head h2 { padding-left:28px; }
+}

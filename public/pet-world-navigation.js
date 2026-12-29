@@ -21,6 +21,9 @@
   const viewToSectionPath = { home: "home", progress: "service", publish: "publish", archive: "archive", profile: "me", tasks: "sitter", line: "sitter", sitterProfile: "sitter" };
 
   function writeLocation(view) {
+    // The path-based owner shell pushes one complete URL in archive-bridge.
+    // Replacing the old entry here would also change the browser's Back destination.
+    if (window.__MOBILE_ROUTE_CONFIG__ && appState.role === "owner") return;
     const url = new URL(location.href);
     const section = viewToSectionPath[view];
     const impliedByPath = Boolean(section) && url.pathname.replace(/\/+$/, "") === `/mobile/${section}`;

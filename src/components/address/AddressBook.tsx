@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Check, MapPin, Pencil, Plus, Trash2 } from "lucide-react";
 import { ErrorState, LoadingState } from "@/components/ui";
-import { CURRENT_LOCATION_DETAIL, type ServiceAddressView } from "@/lib/contracts/service-address";
+import type { ServiceAddressView } from "@/lib/contracts/service-address";
 import { regionCountries, regionProvinces } from "@/lib/regions";
 
 type Form = {
@@ -45,9 +45,9 @@ function payload(form: Form) {
     label: form.label.trim(),
     country: form.country,
     ...(form.province.trim() ? { province: form.province.trim() } : {}),
-    city: city || form.province.trim() || "北京市",
-    district: form.district.trim() || city || "海淀区",
-    detail: form.detail.trim() || CURRENT_LOCATION_DETAIL,
+    city,
+    district: form.district.trim() || city,
+    detail: form.detail.trim(),
     isDefault: form.isDefault,
   };
 }
@@ -75,7 +75,13 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
     const list = Array.isArray(data?.addresses) ? (data.addresses as ServiceAddressView[]) : [];
     setAddresses(list);
     setStatus("ready");
-    if (list.length === 0) setShowForm(true);
+    if (list.length === 0) {
+      setEditingId(null);
+      setForm({ ...blank, isDefault: true });
+      setFieldErrors({});
+      setCustomLabel(false);
+      setShowForm(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -86,6 +92,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
   }, [load]);
 
   const openNew = () => {
+    setFieldErrors({});
     setEditingId(null);
     setForm({ ...blank, isDefault: addresses.length === 0 });
     setCustomLabel(false);
@@ -97,6 +104,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
   const openEdit = (address: ServiceAddressView) => {
     const known = address.country === "中国" && cityList(address.province ?? "").some((item) => item.n === address.city);
     const isPreset = (PRESET_LABELS as readonly string[]).includes(address.label);
+    setFieldErrors({});
     setEditingId(address.id);
     setCustomLabel(!isPreset);
     setForm({
@@ -122,6 +130,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
     if (form.country === "中国") {
       if (!form.province.trim()) nextErrors.province = "【空】请选择省份";
       if (!form.city.trim()) nextErrors.city = "【空】请选择城市";
+      if (districtList(form.province, form.city).length && !form.district.trim()) nextErrors.district = "请选择区或县";
       if (form.city === OTHER_CITY && !form.cityText.trim()) nextErrors.cityText = "【空】请填写城市名称";
     } else if (!form.city.trim()) {
       nextErrors.city = "【空】请填写城市";
@@ -137,6 +146,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
     setError("");
     setFieldErrors({});
     setNotice("");
+    let savedId: string | undefined;
     try {
       const path = editingId ? `/api/addresses/${encodeURIComponent(editingId)}` : "/api/addresses";
       const data = await responseData(
@@ -147,12 +157,16 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
         }),
       );
       const saved = data?.address as ServiceAddressView | undefined;
-      if (conversationId && saved?.id) {
+      savedId = saved?.id;
+      if (!savedId) throw new Error("暂时无法确认保存结果，请刷新地址簿");
+      // A later location or refresh failure must not create a second address on retry.
+      setEditingId(savedId);
+      if (conversationId) {
         await responseData(
           await fetch(`/api/conversations/${encodeURIComponent(conversationId)}/location`, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ addressId: saved.id }),
+            body: JSON.stringify({ addressId: savedId }),
           }),
         );
         window.location.assign(backHref);
@@ -162,7 +176,8 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
       setShowForm(false);
       setNotice(editingId ? "地址已更新" : "地址已保存，发需求时可一键选用");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "地址没有保存");
+      const message = reason instanceof Error ? reason.message : "请稍后重试";
+      setError(savedId ? `地址已保存。${conversationId ? "本次照护尚未选用该地址" : "地址簿刷新失败"}，${message}` : message);
     } finally {
       setBusy(false);
     }
@@ -226,6 +241,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
   if (status === "loading") return <LoadingState title="正在打开服务地址" />;
   if (status === "error") return <ErrorState title={error || "地址簿暂时打不开"} />;
 
+  const firstAddress = !editingId && addresses.length === 0;
   const cities = cityList(form.province);
   const districts = districtList(form.province, form.city);
   const fieldClass =
@@ -257,7 +273,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
               {editingId ? "编辑上门地址" : "新增上门地址"}
             </h2>
             {addresses.length > 0 && (
-              <button type="button" onClick={() => setShowForm(false)} className="owner-address-saved-link">
+              <button type="button" disabled={busy} onClick={() => { setShowForm(false); setError(""); }} className="owner-address-saved-link">
                 查看已存地址（{addresses.length}）
                 <span aria-hidden="true">›</span>
               </button>
@@ -335,7 +351,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                         aria-label="区 / 县"
                         value={form.district}
                         onChange={(e) => setForm((prev) => ({ ...prev, district: e.target.value }))}
-                        className={fieldClass}
+                        className={inputClass("district")}
                       >
                         <option value="">请选择</option>
                         {form.district && !districts.includes(form.district) && (
@@ -354,6 +370,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                         className={fieldClass}
                       />
                     )}
+                    {fieldHint("district")}
                   </label>
                 </div>
               ) : (
@@ -466,10 +483,11 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
             </div>
 
             <label className="owner-address-default flex cursor-pointer items-center justify-between px-3.5 py-3.5">
-              {pawLabel("设为默认上门地址")}
+              {pawLabel(firstAddress ? "首个地址自动设为默认" : "设为默认上门地址")}
               <span className={`owner-address-switch${form.isDefault ? " is-on" : ""}`} aria-hidden="true" />
               <input
                 type="checkbox"
+                disabled={firstAddress || busy}
                 checked={form.isDefault}
                 onChange={(e) => setForm((prev) => ({ ...prev, isDefault: e.target.checked }))}
                 className="sr-only"
@@ -536,10 +554,10 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
                   <span>{address.isDefault ? "默认地址" : "设为默认"}</span>
                 </button>
                 <div className="flex items-center gap-3">
-                  <button type="button" onClick={() => openEdit(address)} className="inline-flex items-center gap-1 font-semibold hover:text-[#3B2B21]">
+                  <button type="button" disabled={busy} onClick={() => openEdit(address)} className="inline-flex items-center gap-1 font-semibold hover:text-[#3B2B21]">
                     <Pencil className="h-3.5 w-3.5" />编辑
                   </button>
-                  <button type="button" onClick={() => void remove(address)} className="inline-flex items-center gap-1 font-semibold text-[#B5442E]">
+                  <button type="button" disabled={busy} onClick={() => void remove(address)} className="inline-flex items-center gap-1 font-semibold text-[#B5442E]">
                     <Trash2 className="h-3.5 w-3.5" />删除
                   </button>
                 </div>
@@ -549,6 +567,7 @@ export function AddressBook({ conversationId, backHref = "/mobile/me" }: { conve
 
           <button
             type="button"
+            disabled={busy}
             onClick={openNew}
             className="owner-address-add"
           >

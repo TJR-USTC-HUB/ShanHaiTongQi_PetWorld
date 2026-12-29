@@ -59,6 +59,14 @@
   };
   let searchTimer = 0;
   let pendingReset = false;
+  let pendingFilter = false;
+  const loadingCards = '<div role="status" class="v3-id-card text-center py-8 text-sm text-[#8B7668]">正在加载宠物档案…</div>';
+  function waitForFilter() {
+    pendingFilter = true;
+    // Keep the live input in place for IME composition. Stale cards must not be actionable.
+    const stream = document.getElementById("archive-cards-stream");
+    if (stream) stream.innerHTML = loadingCards;
+  }
   let activeModal = ""; // "" | "create-choice" | "detail" | "history" | "create" | "edit-manual" | "edit-ai"
   let customDraftRows = []; // [{label, value}]
 
@@ -119,6 +127,7 @@
       const data = await api(`/api/pets?${params.toString()}`);
       if (status !== listState.status || query !== listState.query.trim()) return;
       const rows = Array.isArray(data.pets) ? data.pets : [];
+      pendingFilter = false;
       listState.items = reset ? rows : [...listState.items, ...rows.filter((r) => !listState.items.some((e) => e.id === r.id))];
       listState.page = data.page || nextPage;
       listState.total = Number.isFinite(data.total) ? data.total : listState.items.length;
@@ -127,10 +136,15 @@
       listState.hasMore = Boolean(data.hasMore);
       listState.initialized = true;
       if (status === "active" && !query && reset) {
-        owner.pets = [...listState.items];
+        owner.pets = listState.hasMore ? [...rows, ...owner.pets.filter(p => !rows.some(row => row.id === p.id))] : [...rows];
       }
     } catch (cause) {
       if (status === listState.status && query === listState.query.trim()) {
+        if (pendingFilter) {
+          listState.items = [];
+          listState.hasMore = false;
+          pendingFilter = false;
+        }
         listState.error = cause instanceof Error ? cause.message : "档案列表加载失败";
         listState.initialized = true;
       }
@@ -391,10 +405,10 @@
           <div class="space-y-2">
             ${petOrders.length
               ? petOrders.map((order) => `
-                <button type="button" onclick="ownerCloseArchiveModal(); ownerOpenOrder('${h(order.id)}')" class="v3-detail-row w-full text-left flex items-center justify-between gap-2">
+                <button type="button" onclick="ownerCloseArchiveModal(); ownerOpenOrder('${h(order.id)}','${order.reportsV13?.length ? "report" : "details"}')" class="v3-detail-row w-full text-left flex items-center justify-between gap-2">
                   <div>
                     <div class="text-xs font-semibold text-[#3B2B21]">${h(order.pet?.name || pet.name)} · 照护服务</div>
-                    <div class="text-[11px] text-[#9A8578] mt-0.5">${h(new Date(order.createdAt).toLocaleDateString("zh-CN"))} · 点击查看报告</div>
+                    <div class="text-[11px] text-[#9A8578] mt-0.5">${h(new Date(order.createdAt).toLocaleDateString("zh-CN"))} · ${order.reportsV13?.length ? "查看报告" : "查看订单详情"}</div>
                   </div>
                   <span class="text-[11px] text-[#6d9a7a] bg-[#e9f3ec] px-2 py-0.5 rounded-full font-semibold shrink-0">已完成</span>
                 </button>`).join("")
@@ -522,10 +536,10 @@
       </div>` : ""}
 
       <div class="space-y-2.5" id="archive-cards-stream">
-        ${listState.items.length
+        ${pendingFilter ? loadingCards : listState.items.length
           ? listState.items.map(petCardHtml).join("")
           : listState.loading
-            ? `<div class="v3-id-card text-center py-8 text-sm text-[#8B7668]">正在加载宠物档案…</div>`
+            ? loadingCards
             : listState.error ? "" : `<div class="v3-id-card archive-journal-empty">
                 <div class="archive-empty-medallion" aria-hidden="true">${petIcon(null, 34)}</div>
                 <p class="font-hand text-lg text-[#3B2B21]">${listState.query ? "没有找到匹配的宠物" : listState.status === "archived" ? "还没有已归档的档案" : "还没有毛孩子档案"}</p>
@@ -533,7 +547,7 @@
               </div>`}
       </div>
 
-      ${listState.items.length ? `<div class="archive-count">
+      ${!pendingFilter && listState.items.length ? `<div class="archive-count">
         ${listState.hasMore
           ? `<button type="button" onclick="ownerLoadMorePets()" ${listState.loading ? "disabled" : ""} class="v5-load-more-btn">${listState.loading ? "正在加载更多…" : `已展示 ${listState.items.length} / ${listState.total} 只 · 点击或下滑加载更多`}</button>`
           : `<span>已展示全部 ${listState.items.length} 只档案</span>`}
@@ -548,12 +562,14 @@
 
   window.ownerSearchArchivePets = (value) => {
     listState.query = String(value ?? "");
+    waitForFilter();
     clearTimeout(searchTimer);
     searchTimer = window.setTimeout(() => { void fetchPetsPage({ reset: true }); }, 220);
   };
   window.ownerClearArchiveSearch = () => {
     clearTimeout(searchTimer);
     listState.query = "";
+    waitForFilter();
     const input = document.getElementById("archive-search-input");
     if (input) {
       input.value = "";
@@ -567,6 +583,8 @@
   window.ownerSwitchArchiveStatus = (status) => {
     if (listState.status === status) return;
     listState.status = status === "archived" ? "archived" : "active";
+    clearTimeout(searchTimer);
+    waitForFilter();
     void fetchPetsPage({ reset: true });
   };
   window.ownerLoadMorePets = () => { if (listState.hasMore && !listState.loading) void fetchPetsPage({ reset: false }); };
@@ -631,6 +649,11 @@
     try {
       await post(`/api/pets/${pathId(petId)}/archive`, { archived: Boolean(archived) });
       activeModal = "";
+      // Search results and archived rows are only a subset of the home pet picker.
+      const current = listState.items.find(item => item.id === petId);
+      if (archived) owner.pets = owner.pets.filter(item => item.id !== petId);
+      else if (current && !owner.pets.some(item => item.id === petId)) owner.pets.push(current);
+      if (!owner.pets.some(item => item.id === owner.selectedPetId)) owner.selectedPetId = owner.pets[0]?.id || "";
       if (typeof showToast === "function") showToast(archived ? "已归档，可随时在「已归档」中恢复" : "已恢复到当前档案");
       await fetchPetsPage({ reset: true });
     } catch (cause) {
