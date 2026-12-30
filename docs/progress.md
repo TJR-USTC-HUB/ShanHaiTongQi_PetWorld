@@ -1,3 +1,14 @@
+## 2026-12-30 03:25 Owner seven-issue acceptance/aftersales/care/postcard fix [完成]
+- 做了什么：以服务端验收规则为权威统一主人端整单验收阻断（任务级+订单级）；售后 ANSWERED/CLOSED 文案在列表、徽标、时间线对齐；首页饮食/健康/就医用药编辑保存或取消回到原养护弹层且失败保留输入；关联订单明信片报告页内返回原宠物原明信片，服务内入口仍回时间线。
+- 验收结果：`pnpm exec tsc --noEmit` 通过；定向 eslint（acceptance-gates、contracts/index、fulfillment、OrderReportDetails、render-shell、相关 tests）0 errors；`node --check` 四个前端脚本通过；`pnpm test tests/owner-report-details.test.ts tests/acceptance-gates.test.ts tests/mobile-owner-navigation.test.ts tests/order-progress-view.test.ts` → 4 files / 29 tests passed。本地 `127.0.0.1:3461` 已有进程，静态资源可读到新 cache-bust 脚本（ownerReportBack / reportAcceptanceGate / 售后文案 / postcard 回跳参数）。未登录浏览器四条链路全流程、窄屏交互仍待验；未触发付款/归档/验收/结案写操作。
+- 改动：`src/lib/contracts/acceptance-gates.ts`（新）、`fulfillment.ts`、`OrderReportDetails.tsx`、`pet-world-owner.js`、`pet-world-archive.js`、`order-aftersales.js`、`pocket-app.js`、cache-bust、`tests/acceptance-gates.test.ts`、`tests/owner-report-details.test.ts`
+- 契约变更：报告 details 增加 `orderIssues` 与 `acceptance.{blocked,blockers}`；新增 `acceptance-gates` 共享阻断类型与收集函数
+- fake / 真实模型：无模型依赖；验收仍走服务端校验
+- 遗留问题：浏览器登录后对含真实工单/售后/关联明信片的隔离账号做 390px 联调；运行中的 3461 若未热更到本工作树需重启或强刷 cache-bust
+- 需要甲处理 / 需要乙处理：无
+- 需要决定：无
+- commit：未提交（仅本地工作树）
+
 ## 2026-12-29 10:09 Owner cross-page review [Completed locally]
 - Implementation. 5da9d9878138 updates the owner shell, archive, address book, conversation, agreement, order list, progress, report, wallet entry and pocket screens. Decorative tickets use the editable progress SVG. Live fields, amounts, evidence and actions stay in HTML.
 - Behavior. Preserved deep links, detail sections and list filters across navigation. Blocked stale archive search actions. Kept the selected address visible in a request draft and retained custom contract values. Scoped capture selection, focus and companion drafts to the selected pet. Added three mobile history regression tests.

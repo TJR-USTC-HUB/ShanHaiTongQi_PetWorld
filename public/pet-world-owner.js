@@ -569,6 +569,71 @@
     health: { title: "健康记录", icon: "heart", field: "healthNotes", fallback: "healthSummary", label: "健康备注", types: ["WEIGHT", "EXCRETION", "BEHAVIOR", "GROOM", "OTHER"] },
     medical: { title: "就医与用药", icon: "medical", field: "careNotes", fallback: "careReminders", label: "照护提醒", types: ["VET", "MED"] },
   };
+  // Keep in sync with src/lib/contracts/acceptance-gates.ts (server accept is authoritative).
+  const ACCEPTANCE_BLOCKING_ISSUE_TYPES = new Set(["OWNER_REJECTED", "PET_SAFETY_CONCERN", "EVIDENCE_CAPTURE_UNAVAILABLE", "MISSING_EVIDENCE"]);
+  function isAcceptanceBlockingIssue(issue) {
+    return Boolean(issue) && issue.status !== "RESOLVED" && ACCEPTANCE_BLOCKING_ISSUE_TYPES.has(issue.type);
+  }
+  function reportAcceptanceGate(details) {
+    if (details?.acceptance && typeof details.acceptance.blocked === "boolean") {
+      return {
+        blocked: Boolean(details.acceptance.blocked),
+        blockers: Array.isArray(details.acceptance.blockers) ? details.acceptance.blockers : [],
+      };
+    }
+    const blockers = [];
+    for (const issue of details?.orderIssues || []) {
+      if (!isAcceptanceBlockingIssue(issue)) continue;
+      blockers.push({ issueId: issue.id, type: issue.type, reason: issue.reason || "存在未解决的订单级工单", scope: "order" });
+    }
+    for (const task of details?.tasks || []) {
+      for (const issue of task.issues || []) {
+        if (!isAcceptanceBlockingIssue(issue)) continue;
+        blockers.push({
+          issueId: issue.id, type: issue.type, reason: issue.reason || "存在未解决工单",
+          scope: "task", taskId: task.id, taskTitle: task.title,
+        });
+      }
+    }
+    return { blocked: blockers.length > 0, blockers };
+  }
+  function acceptanceBlockLabel(type) {
+    return ({
+      OWNER_REJECTED: "主人未通过",
+      PET_SAFETY_CONCERN: "安全关注",
+      EVIDENCE_CAPTURE_UNAVAILABLE: "采集不可用",
+      MISSING_EVIDENCE: "缺少证据",
+    })[type] || "待处理工单";
+  }
+  function sanitizeLocalReturn(raw) {
+    const text = String(raw || "").trim();
+    if (!text.startsWith("/") || text.startsWith("//") || text.includes("://") || text.includes("\\")) return "";
+    try {
+      const url = new URL(text, location.origin);
+      if (url.origin !== location.origin) return "";
+      if (!url.pathname.startsWith("/mobile/pocket")) return "";
+      return `${url.pathname}${url.search}${url.hash}`;
+    } catch { return ""; }
+  }
+  function postcardReturnFromQuery() {
+    const url = new URL(location.href);
+    if (url.searchParams.get("from") !== "postcard") return "";
+    const petId = String(url.searchParams.get("petId") || "").trim();
+    const cardId = String(url.searchParams.get("cardId") || "").trim();
+    if (!petId || !cardId) return "";
+    if (!/^[A-Za-z0-9_-]{8,80}$/.test(petId) || !/^[A-Za-z0-9_-]{8,80}$/.test(cardId)) return "";
+    const order = activeOrder();
+    if (order) {
+      const orderPet = order.pet?.id || order.petId;
+      if (orderPet && orderPet !== petId) return "";
+    }
+    return `/mobile/pocket/postcards/${encodeURIComponent(cardId)}?petId=${encodeURIComponent(petId)}`;
+  }
+  window.ownerReportBack = () => {
+    const target = sanitizeLocalReturn(new URL(location.href).searchParams.get("returnTo")) || postcardReturnFromQuery();
+    if (target) { location.assign(target); return; }
+    navigateTo("progress");
+  };
   window.ownerOpenHomeCare = async (kind) => {
     const pet = activePet();
     const section = homeCare[kind];
@@ -583,6 +648,8 @@
     const dialog = document.createElement("dialog");
     dialog.className = "ledger-dialog";
     dialog.setAttribute("aria-label", section.title);
+    dialog.dataset.careKind = kind;
+    dialog.dataset.carePetId = pet.id;
     dialog.innerHTML = `<form method="dialog">
       <header><img src="/mobile-v2/assets/journal/${section.icon}.webp" alt=""><h2>${h(pet.name)} · ${section.title}</h2><button value="close" aria-label="关闭">×</button></header>
       ${summary ? `<p>${h(section.label)} · ${h(summary)}</p>` : ""}
@@ -596,7 +663,8 @@
       if (schedule) return window.ownerOpenOrders();
       navigateTo("archive");
       window.ownerSwitchPet(pet.id);
-      window.ownerStartPetEdit("manual");
+      owner.careEditReturn = { kind, petId: pet.id, field: section.field };
+      window.ownerStartPetEdit("manual", { fromHomeCare: true });
       requestAnimationFrame(() => {
         const input = document.querySelector(`.archive-journal-sheet [name="${section.field}"]`);
         input?.scrollIntoView({ block: "center" });
@@ -618,6 +686,15 @@
     } catch {
       content.textContent = "读取失败，请稍后重新打开。";
     }
+  };
+  window.ownerResumeHomeCareReturn = () => {
+    const ret = owner.careEditReturn;
+    owner.careEditReturn = null;
+    owner.petEditDraft = null;
+    if (!ret?.kind || !ret.petId || !homeCare[ret.kind] || ret.kind === "schedule") return;
+    if (owner.selectedPetId !== ret.petId) owner.selectedPetId = ret.petId;
+    navigateTo("home");
+    requestAnimationFrame(() => { void window.ownerOpenHomeCare(ret.kind); });
   };
 
   renderHomePage = function () {
@@ -1748,7 +1825,9 @@
       return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="due" data-testid="owner-pay-panel">${purseArt}<h3 class="font-hand text-lg">服务完成，去付款</h3><p class="pw-pay-amount">${money(quote)}</p><dl><div><dt>演示余额</dt> <dd>${balance === null ? "读取中" : money(balance)}</dd></div><div><dt>付款后余额</dt> <dd>${after === null ? "—" : money(after)}</dd></div></dl>${enough ? '<p>模拟余额只在站内记账，不涉及真实支付</p>' : '<p class="pw-care-balance-error">演示余额不足，无法付款。</p>'}<button type="button" onclick="ownerPay()" ${owner.busy || !enough ? "disabled" : ""} class="${buttonClass}" data-testid="owner-pay-btn">${buttonArt}模拟付款（扣除演示余额）</button></section>`;
     }
     if (ORDER_FILTER_VERIFY.includes(order.status) && hasReport(order)) {
-      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="review" data-testid="owner-pay-panel"><h3 class="font-hand text-lg">服务已提交，等你验收</h3><p>查看服务报告与现场材料，确认后可模拟付款。</p><button type="button" onclick="navigateTo('report')" class="${buttonClass}">${buttonArt}查看报告并验收</button></section>`;
+      const gate = reportAcceptanceGate(owner.order?.id === order.id ? owner.reportDetails : null);
+      const blocked = gate.blocked;
+      return `<section class="scrap-card pw-care-receipt pw-pay-panel" data-pay-state="review" data-testid="owner-pay-panel" data-acceptance-blocked="${blocked ? "1" : "0"}"><h3 class="font-hand text-lg">${blocked ? "整单验收暂不可用" : "服务已提交，等你验收"}</h3><p>${blocked ? "先处理阻断工单，再确认整单验收。单项任务仍可在报告里核对。" : "查看服务报告与现场材料，确认后可模拟付款。"}</p><button type="button" onclick="navigateTo('report')" class="${buttonClass}">${buttonArt}${blocked ? "查看报告 · 工单处理后可验收" : "查看报告并验收"}</button></section>`;
     }
     return "";
   }
@@ -1869,14 +1948,15 @@
         const firstEv = evs[0];
         const thumbSrc = firstEv ? `/api/evidences/${pathId(firstEv.id)}/preview` : "";
         const rejected = task.issues?.find((issue) => issue.type === "OWNER_REJECTED" && issue.status !== "RESOLVED");
+        const taskBlocked = (task.issues || []).some((issue) => isAcceptanceBlockingIssue(issue));
         const passed = task.fulfillmentState === "HUMAN_CONFIRMED";
-        const needsVerify = !passed && !rejected && report?.status !== "ACCEPTED" && (task.status === "SUBMITTED" || evs.length > 0);
+        const needsConfirm = !passed && !rejected && report?.status !== "ACCEPTED" && (task.status === "SUBMITTED" || evs.length > 0);
         const badgeHtml = passed
           ? `<span class="v4-task-badge ok">已通过 ✓</span>`
-          : rejected
-            ? `<span class="v4-task-badge err">已标记不通过</span>`
-            : needsVerify
-              ? `<span class="v4-task-badge wait">待你验收</span>`
+          : rejected || taskBlocked
+            ? `<span class="v4-task-badge err">${rejected ? "已标记不通过" : "工单阻断"}</span>`
+            : needsConfirm
+              ? `<span class="v4-task-badge wait">待你确认</span>`
               : `<span class="v4-task-badge">${h(aiStateName(task, task.fulfillmentState))}</span>`;
         const summaryLine = passed
           ? "你已确认完成"
@@ -1892,7 +1972,7 @@
               </button>`;
             }).join("")}</div>`
           : `<p class="text-[12.5px] text-[#9A8578] mt-2">服务方暂未上传照片证据</p>`;
-        return `${subjectHeader}<article class="v4-task-card${needsVerify ? " highlight" : ""}" data-testid="task-card-${h(task.id)}">
+        return `${subjectHeader}<article class="v4-task-card${needsConfirm || taskBlocked ? " highlight" : ""}" data-testid="task-card-${h(task.id)}">
           <button type="button" onclick="ownerToggleTaskCard('${h(task.id)}')" class="w-full text-left flex items-center justify-between gap-3">
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2 flex-wrap">
@@ -2461,22 +2541,37 @@
   renderReportPage = function () {
     if (owner.loading) return loadingCard("正在加载报告");
     const order = activeOrder(), details = owner.reportDetails, report = details?.report;
+    const fromPostcard = Boolean(postcardReturnFromQuery() || sanitizeLocalReturn(new URL(location.href).searchParams.get("returnTo")));
+    const backLabel = fromPostcard ? "‹ 明信片" : "‹ 时间线";
+    const backAction = "ownerReportBack()";
     if (!order) return `<div class="pw-report-page space-y-3"><header class="pw-report-head"><button type="button" class="pw-care-back" onclick="ownerBackToOrders()">‹ 我的订单</button><h1 class="font-hand">本单存档报告</h1></header>${emptyCard("还没有服务订单。")}</div>`;
-    if (!report) return `<div class="pw-report-page space-y-3"><header class="pw-report-head"><button type="button" class="pw-care-back" onclick="navigateTo('progress')">‹ 时间线</button><h1 class="font-hand">本单存档报告</h1></header>${errorCard()}${selectOrderButtons()}${emptyCard("报告尚未生成；签退后由服务方提交任务记录。")}</div>`;
+    if (!report) return `<div class="pw-report-page space-y-3"><header class="pw-report-head"><button type="button" class="pw-care-back" onclick="${backAction}">${backLabel}</button><h1 class="font-hand">本单存档报告</h1></header>${errorCard()}${selectOrderButtons()}${emptyCard("报告尚未生成；签退后由服务方提交任务记录。")}</div>`;
     const tasks = details.tasks || [], items = new Map((report.snapshot?.items || []).map((item) => [item.taskId, item]));
-    const unresolved = tasks.some((task) => task.issues?.some((issue) => issue.status !== "RESOLVED"));
+    const gate = reportAcceptanceGate(details);
+    const blocked = gate.blocked;
     const accepted = report.status === "ACCEPTED";
     const pet = owner.pets.find((item) => item.id === (order.pet?.id || order.petId)) || order.pet;
+    const issueLabels = { OPEN: "待处理", WAITING_RESUBMISSION: "待补证", RECHECKING: "复核中", HUMAN_REVIEW: "人工复核", RESOLVED: "已解决", UNRESOLVED: "未解决" };
+    const issueText = (issue) => (issue.reason || "").replace(/\b(BEFORE|AFTER|SINGLE)\b/g, (role) => ({ BEFORE: "服务前照片", AFTER: "服务后照片", SINGLE: "现场照片" })[role]);
+    const issueRow = (issue) => {
+      const blocking = isAcceptanceBlockingIssue(issue);
+      const tag = issue.status === "RESOLVED" ? "已解决" : blocking ? "阻断整单验收" : "可见不阻断";
+      return `<p class="pw-report-issue" data-blocking="${blocking ? "1" : "0"}">工单（${h(issueLabels[issue.status] || "处理中")} · ${tag}）${h(issueText(issue))}</p>`;
+    };
+    const orderIssueHtml = (details.orderIssues || []).length
+      ? `<div class="pw-report-block" data-testid="report-order-issues"><h3 class="font-hand">订单级工单</h3>${details.orderIssues.map(issueRow).join("")}</div>`
+      : "";
+    const blockerBanner = !accepted && blocked
+      ? `<aside class="pw-inline-error" data-testid="acceptance-blockers" role="status"><strong>工单处理后可整单验收</strong><ul>${gate.blockers.map((item) => `<li>${h(acceptanceBlockLabel(item.type))}：${h(item.reason)}${item.taskTitle ? `（${h(item.taskTitle)}）` : ""}</li>`).join("")}</ul></aside>`
+      : "";
     const taskHtml = tasks.map((task) => {
       const item = items.get(task.id);
       const state = item?.fulfillmentState || task.fulfillmentState;
       const verification = window.PetWorldVerification.latest(task.verifications);
       const done = ["EVIDENCE_SUPPORTED", "HUMAN_CONFIRMED"].includes(state) || task.status === "DONE";
       const timeHint = task.completedAt || task.submittedAt;
-      const resolved = (task.issues || []).filter(issue => issue.status === "RESOLVED");
-      const openIssues = (task.issues || []).filter(issue => issue.status !== "RESOLVED");
-      const issueLabels = { OPEN: "待处理", WAITING_RESUBMISSION: "待补证", RECHECKING: "复核中", HUMAN_REVIEW: "人工复核", RESOLVED: "已解决", UNRESOLVED: "未解决" };
-      const issueRow = issue => `<p class="pw-report-issue">工单（${h(issueLabels[issue.status] || "处理中")}）${h((issue.reason || "").replace(/\b(BEFORE|AFTER|SINGLE)\b/g, role => ({ BEFORE: "服务前照片", AFTER: "服务后照片", SINGLE: "现场照片" })[role]))}</p>`;
+      const resolved = (task.issues || []).filter((issue) => issue.status === "RESOLVED");
+      const openIssues = (task.issues || []).filter((issue) => issue.status !== "RESOLVED");
       return `<article class="pw-report-task" data-state="${h(state || "")}" data-testid="report-task-${h(task.id)}">
         <div class="pw-report-task-head">
           <span class="pw-report-check" aria-hidden="true">${done ? "✓" : "·"}</span>
@@ -2491,21 +2586,21 @@
     }).join("");
     const reviews = tasks.map((task) => {
       const controls = ownerOverrideBlock(task, report);
-      return controls ? `<section class="pw-review-task"><h4>${h(task.title)}</h4>${controls}</section>` : "";
+      return controls ? `<section class="pw-review-task"><h4>${h(task.title)} · 单项确认</h4>${controls}</section>` : "";
     }).join("");
     const evidence = tasks.flatMap((task) => (task.evidences || []).map((item) => ({ ...item, taskTitle: task.title })));
     const evidenceHtml = evidence.map((item) => {
       const src = `/api/evidences/${pathId(item.id)}/preview`;
       return `<button type="button" data-photo-preview data-photo-src="${h(src)}" data-photo-title="${h(item.taskTitle)}" data-photo-time="${h(date(item.receivedAt))}" class="polaroid-frame pw-report-polaroid cursor-pointer"><img src="${h(src)}" alt="${h(item.taskTitle)} ${h(item.evidenceRole)}" loading="lazy"><p class="font-note">${h(({ BEFORE: "服务前", AFTER: "服务后" })[item.evidenceRole] || item.taskTitle)}</p></button>`;
     }).join("");
-    return `<div class="pw-report-page" data-testid="owner-report-page" data-order-id="${h(order.id)}">
+    return `<div class="pw-report-page" data-testid="owner-report-page" data-order-id="${h(order.id)}" data-acceptance-blocked="${blocked ? "1" : "0"}">
       <div class="care-brand" aria-hidden="true"></div>
       <header class="pw-report-head">
-        <button type="button" class="pw-care-back" onclick="navigateTo('progress')">‹ 时间线</button>
+        <button type="button" class="pw-care-back" onclick="${backAction}">${backLabel}</button>
         <div class="pw-care-heading"><h1>本单存档报告</h1></div>
-        <span class="pw-report-status-pill" data-state="${h(report.status)}">${h(accepted ? "已验收" : "待验收")}</span>
+        <span class="pw-report-status-pill" data-state="${h(report.status)}">${h(accepted ? "已验收" : blocked ? "工单阻断" : "待验收")}</span>
       </header>
-      ${errorCard()}
+      ${errorCard()}${blockerBanner}
       <section class="scrap-card-kraft pw-report-dossier">
         <div class="pw-report-dossier-clip" aria-hidden="true"></div>
         <div class="pw-report-dossier-top">
@@ -2516,6 +2611,7 @@
           </div>
         </div>
         ${report.snapshot?.summary ? `<p class="pw-report-summary">${h(report.snapshot.summary)}</p>` : ""}
+        ${orderIssueHtml}
         <div class="pw-report-block">
           <h3 class="font-hand">今天做了这些事</h3>
           <div class="pw-report-task-list">${taskHtml || '<p class="text-base">尚无任务记录</p>'}</div>
@@ -2527,11 +2623,11 @@
         ${details.billing?.length ? `<div class="receipt-box pw-report-billing"><strong>费用记录</strong>${details.billing.map((item) => `<p>${h(item.feeType)} · 平台费用 ${money(item.platformFeeCents)} · ${h(item.state === "SIMULATED" ? "模拟计费" : item.state)}</p>`).join("")}</div>` : ""}
       </section>
       <section class="scrap-card pw-report-accept">
-        <h3 class="font-hand">验收与评分</h3>
+        <h3 class="font-hand">整单验收与评分</h3>
         ${reviews}
         ${accepted
           ? `<p class="pw-report-accepted">${window.petWorldIcon("owner", "owner-home-paw", 16)} 已于 ${date(report.acceptedAt)} 验收</p>`
-          : `<button type="button" onclick="acceptReport()" ${unresolved || owner.busy ? "disabled" : ""} class="coral-sticker-btn pw-report-accept-btn" data-testid="accept-report-btn">${unresolved ? "工单处理后可验收" : "确认验收这一单"}</button>`}
+          : `<button type="button" onclick="acceptReport()" ${blocked || owner.busy ? "disabled" : ""} class="coral-sticker-btn pw-report-accept-btn" data-testid="accept-report-btn">${blocked ? "工单处理后可验收" : "确认验收这一单"}</button>`}
         ${order.status === "COMPLETED" ? `<div class="pw-report-stars" role="group" aria-label="服务评分">${[1,2,3,4,5].map((score) => `<button type="button" onclick="setReportScore(${score})" class="score-star ${owner.score >= score ? "on" : ""}" aria-label="${score} 分">★</button>`).join("")}</div><button type="button" onclick="ownerRateService()" ${owner.score < 1 || owner.busy ? "disabled" : ""} class="pw-btn pw-btn-primary mt-2">提交服务评分</button>` : ""}
       </section>
       ${accepted ? ownerOrderActions(order, true) : ""}

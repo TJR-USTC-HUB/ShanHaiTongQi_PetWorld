@@ -3,7 +3,7 @@ import { mkdir, open, unlink } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { Prisma, type FulfillmentStateV13 } from "@prisma/client";
-import { reportSnapshotSchema } from "@/lib/contracts";
+import { collectAcceptanceBlockers, isAcceptanceBlockingIssue, reportSnapshotSchema } from "@/lib/contracts";
 import { prisma as defaultPrisma } from "@/server/db";
 import { appendOrderEvent, OrderError, transitionOrder } from "@/server/orders/state-machine";
 import { recordEvidence, recordEvidenceInTx } from "@/server/orders/evidence";
@@ -890,18 +890,15 @@ export async function acceptFulfillmentReport(reportId: string, ownerId: string,
       where: { orderId: report.orderId, taskId: null, status: { not: "RESOLVED" } },
       select: { id: true, type: true, status: true },
     });
-    const orderBlockingTypes = new Set(["OWNER_REJECTED", "PET_SAFETY_CONCERN", "EVIDENCE_CAPTURE_UNAVAILABLE", "MISSING_EVIDENCE"]);
-    if (orderIssues.some((issue) => orderBlockingTypes.has(issue.type))) throw new OrderError("CONFLICT", "存在未解决的订单级工单，请先处理后再验收");
+    if (orderIssues.some((issue) => isAcceptanceBlockingIssue(issue))) throw new OrderError("CONFLICT", "存在未解决的订单级工单，请先处理后再验收");
     for (const task of liveTasks) {
       const unresolved = task.issues.filter((issue) => issue.status !== "RESOLVED");
-      // Any unresolved OWNER_REJECTED blocks regardless of the task's fulfillmentState;
-      // a HUMAN_CONFIRMED task can still carry a later rejection that must be handled.
-      if (unresolved.some((issue) => issue.type === "OWNER_REJECTED")) throw new OrderError("CONFLICT", "存在主人未通过且未解决的工单，请先处理后再验收");
-      // Any unresolved safety / evidence issue blocks acceptance regardless of the
-      // exact non-RESOLVED status (HUMAN_REVIEW, OPEN, WAITING_RESUBMISSION, ...).
-      // It must be judged before the HUMAN_CONFIRMED short-circuit below.
-      const blockingTypes = new Set(["PET_SAFETY_CONCERN", "EVIDENCE_CAPTURE_UNAVAILABLE", "MISSING_EVIDENCE"]);
-      if (unresolved.some((issue) => blockingTypes.has(issue.type))) throw new OrderError("CONFLICT", "存在待人工复核的安全或证据工单，不能验收");
+      // Blocking types must be judged before the HUMAN_CONFIRMED short-circuit below.
+      if (unresolved.some((issue) => isAcceptanceBlockingIssue(issue))) {
+        throw new OrderError("CONFLICT", unresolved.some((issue) => issue.type === "OWNER_REJECTED")
+          ? "存在主人未通过且未解决的工单，请先处理后再验收"
+          : "存在待人工复核的安全或证据工单，不能验收");
+      }
       const latest = task.verifications[0];
       const latestId = latest?.id ?? null;
       const latestState = latest?.fulfillmentState ?? null;
@@ -979,7 +976,8 @@ export async function getFulfillmentReportDetails(orderId: string, actorId: stri
   const order = await db.order.findUnique({ where: { id: orderId }, select: { ownerId: true, sitterId: true } });
   if (!order || order.ownerId !== actorId && order.sitterId !== actorId) throw new OrderError(order ? "FORBIDDEN" : "NOT_FOUND", "无权查看报告");
   await ensureReportDraft(orderId, actorId, db);
-  const [acceptedReport, currentDraft, tasks, billing] = await Promise.all([
+  const issueSelect = { id: true, type: true, severity: true, status: true, reason: true, resolution: true, resubmissionCount: true, createdAt: true, updatedAt: true, taskId: true } as const;
+  const [acceptedReport, currentDraft, tasks, billing, orderIssues] = await Promise.all([
     db.reportV13.findFirst({ where: { orderId, status: "ACCEPTED" }, orderBy: { version: "desc" } }),
     currentDraftReport(orderId, db),
     db.taskV13.findMany({
@@ -988,16 +986,28 @@ export async function getFulfillmentReportDetails(orderId: string, actorId: stri
         id: true, title: true, code: true, status: true, fulfillmentState: true,
         evidences: { orderBy: { receivedAt: "asc" }, select: { id: true, evidenceRole: true, sourceState: true, sha256: true, duplicateFlag: true, receivedAt: true } },
         verifications: { orderBy: { version: "asc" }, select: { id: true, version: true, fulfillmentState: true, ruleFindings: true, reason: true, recommendedAction: true, createdAt: true } },
-        issues: { orderBy: { createdAt: "asc" }, select: { id: true, type: true, severity: true, status: true, reason: true, resolution: true, resubmissionCount: true, createdAt: true, updatedAt: true } },
+        issues: { orderBy: { createdAt: "asc" }, select: issueSelect },
       },
     }),
     db.billingEntryV13.findMany({ where: { orderId }, orderBy: { createdAt: "asc" }, select: { id: true, feeType: true, grossAmountCents: true, platformFeeCents: true, state: true, createdAt: true } }),
+    db.issueV13.findMany({
+      where: { orderId, taskId: null },
+      orderBy: { createdAt: "asc" },
+      select: issueSelect,
+    }),
   ]);
+  const blockers = collectAcceptanceBlockers({ orderIssues, tasks });
   // A summary workflow may create a newer draft after the owner has already
   // accepted a report. Keep the accepted result visible as the authoritative
   // read model so the page cannot ask for a second acceptance. Invalidated
   // drafts are never surfaced as the current report.
-  return { report: acceptedReport ?? currentDraft, tasks, billing };
+  return {
+    report: acceptedReport ?? currentDraft,
+    tasks,
+    billing,
+    orderIssues,
+    acceptance: { blocked: blockers.length > 0, blockers },
+  };
 }
 
 export async function getEvidenceForActor(evidenceId: string, actorId: string, db: Db = defaultPrisma) {

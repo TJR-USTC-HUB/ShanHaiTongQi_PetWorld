@@ -67,3 +67,4 @@ export * from './care-contract';
 export * from './capabilities';
 export * from './service-address';
 export * from './service-type';
+export * from './acceptance-gates';

@@ -494,9 +494,14 @@
     IN_PROGRESS: "处理中",
     WAITING_RESPONDENT: "等待对方补充说明",
     WAITING_COMPLAINANT: "等待你补充说明",
-    ANSWERED: "客服已回复",
-    CLOSED: "已关闭",
+    ANSWERED: "客服已回复，待你确认",
+    CLOSED: "已关闭结案",
     WITHDRAWN: "已撤回",
+  };
+  var STAGE_BADGES = {
+    ANSWERED: { label: "客服已回复，待你确认", tone: "warn" },
+    CLOSED: { label: "已关闭结案", tone: "ok" },
+    WITHDRAWN: { label: "已撤回", tone: "ok" },
   };
   var VERDICT_LABELS = { UPHELD: "投诉成立", PARTLY_UPHELD: "部分成立", NOT_UPHELD: "投诉不成立" };
   var RESOLUTION_LABELS = { REFUND_FULL: "全额退款", REFUND_PARTIAL: "部分退款", REDO: "重新服务", EXPLAIN_ONLY: "解释说明" };
@@ -715,12 +720,19 @@
         done: true,
       });
     });
-    var finished = ["ANSWERED", "CLOSED"].indexOf(complaint.status) >= 0;
-    if (finished) {
+    if (complaint.status === "ANSWERED") {
       steps.push({
-        title: "处理完成",
-        at: complaint.answeredAt || complaint.closedAt || complaint.updatedAt,
-        text: (VERDICT_LABELS[complaint.verdict] || "") + (complaint.resolutionType ? " · " + (RESOLUTION_LABELS[complaint.resolutionType] || complaint.resolutionType) : ""),
+        title: "客服已回复，待你确认",
+        at: complaint.answeredAt || complaint.updatedAt,
+        text: [VERDICT_LABELS[complaint.verdict], complaint.resolutionType ? (RESOLUTION_LABELS[complaint.resolutionType] || complaint.resolutionType) : ""].filter(Boolean).join(" · ") || "请查看结论并确认关闭，或申请重新处理。",
+        mediaIds: [],
+        done: true,
+      });
+    } else if (complaint.status === "CLOSED") {
+      steps.push({
+        title: "已关闭结案",
+        at: complaint.closedAt || complaint.answeredAt || complaint.updatedAt,
+        text: [VERDICT_LABELS[complaint.verdict], complaint.resolutionType ? (RESOLUTION_LABELS[complaint.resolutionType] || complaint.resolutionType) : ""].filter(Boolean).join(" · ") || "售后已结案。",
         mediaIds: [],
         done: true,
       });
@@ -830,12 +842,12 @@
     var canConfirm = isComplainant && status === "ANSWERED";
     var canWithdraw = isComplainant && status === "SUBMITTED";
     var canReopen = isComplainant && status === "ANSWERED" && ((complaint.reopenCount || 0) < 1) && complaint.refundState !== "DONE";
-    var finished = ["ANSWERED", "CLOSED"].indexOf(status) >= 0;
-    var badge = {
-      label: finished ? "已处理" : (status === "WITHDRAWN" ? "已撤回" : "处理中"),
-      tone: finished || status === "WITHDRAWN" ? "ok" : "warn",
+    var closed = status === "CLOSED";
+    var badge = STAGE_BADGES[status] || {
+      label: status === "WITHDRAWN" ? "已撤回" : "处理中",
+      tone: status === "WITHDRAWN" ? "ok" : "warn",
     };
-    var ticketOrder = order || activeOrder() || { id: complaint.orderId, status: finished ? "COMPLETED" : "IN_PROGRESS" };
+    var ticketOrder = order || activeOrder() || { id: complaint.orderId, status: closed ? "COMPLETED" : "IN_PROGRESS" };
     return renderTicket(ticketOrder, badge) +
       '<p class="pwoas-muted">' + escapeHtml(complaint.complaintNo || complaint.id) + ' · ' + escapeHtml(categoryLabel(complaint.category)) +
         ' · <span class="pwoas-badge" data-tone="' + badge.tone + '">' + escapeHtml(statusLabel(status)) + '</span></p>' +
@@ -920,8 +932,8 @@
     var errNode = dialog.querySelector("[data-error]");
     var body = dialog.querySelector("[data-body]");
     var foot = dialog.querySelector("[data-foot]");
-    var finished = ["ANSWERED", "CLOSED"].indexOf(complaint.status) >= 0;
-    foot.innerHTML = finished
+    var answeredOrClosed = ["ANSWERED", "CLOSED"].indexOf(complaint.status) >= 0;
+    foot.innerHTML = answeredOrClosed
       ? '<button type="button" class="pwoas-btn" data-primary data-cancel>' + iconSvg("paw") + ' 返回订单详情</button>'
       : '<button type="button" class="pwoas-btn" data-cancel>关闭</button>';
     foot.querySelector("[data-cancel]").addEventListener("click", ctx.closer);

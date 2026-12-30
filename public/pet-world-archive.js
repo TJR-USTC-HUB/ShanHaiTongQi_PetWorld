@@ -419,16 +419,19 @@
     }
 
     if (activeModal === "edit-manual") {
-      const input = (key, label, value, required = false) => `<label><span class="v5-lbl-row">${label} ${reqBadge(required)}</span><input aria-label="${h(label)}" name="${key}" value="${h(value)}" maxlength="${key === "name" ? 40 : key === "species" || key === "birthApprox" ? 30 : 300}" ${required ? "required" : ""}></label>`;
-      const textarea = (key, label) => `<label><span class="v5-lbl-row">${label} ${reqBadge(false)}</span><textarea aria-label="${h(label)}" name="${key}" rows="2" maxlength="1000">${h(profile[key] ? profileText(profile[key]) : "")}</textarea></label>`;
-      return mountModal(`<div class="v3-modal-backdrop" onclick="if(event.target===this)ownerCloseArchiveModal()">
+      const draft = owner.petEditDraft?.petId === pet.id ? owner.petEditDraft : null;
+      const fieldValue = (key, fallback = "") => draft && Object.prototype.hasOwnProperty.call(draft, key) ? String(draft[key] ?? "") : String(fallback ?? "");
+      const input = (key, label, value, required = false) => `<label><span class="v5-lbl-row">${label} ${reqBadge(required)}</span><input aria-label="${h(label)}" name="${key}" value="${h(fieldValue(key, value))}" maxlength="${key === "name" ? 40 : key === "species" || key === "birthApprox" ? 30 : 300}" ${required ? "required" : ""}></label>`;
+      const textarea = (key, label) => `<label><span class="v5-lbl-row">${label} ${reqBadge(false)}</span><textarea aria-label="${h(label)}" name="${key}" rows="2" maxlength="1000">${h(fieldValue(key, profile[key] ? profileText(profile[key]) : ""))}</textarea></label>`;
+      const fromHomeCare = Boolean(owner.careEditReturn?.petId === pet.id);
+      return mountModal(`<div class="v3-modal-backdrop" onclick="if(event.target===this)ownerCancelPetEdit()">
         <div class="v3-modal-card v5-modal-scroll archive-journal-sheet" role="dialog" aria-modal="true" aria-label="手动修改档案">
           <div class="v2-modal-head">
             <div>
               <h3 class="v2-modal-title">手动修改档案</h3>
               <p class="text-[11px] text-[#8B7668] mt-0.5">仅名字和种类必填，可自由新增自定义说明</p>
             </div>
-            <button type="button" class="v2-modal-close" onclick="ownerCloseArchiveModal()">关闭</button>
+            <button type="button" class="v2-modal-close" onclick="ownerCancelPetEdit()">关闭</button>
           </div>
           <form onsubmit="ownerSavePet(event)" class="v2-field-stack archive-journal-form">
             ${input("name", "名字", pet.name, true)}
@@ -439,7 +442,7 @@
             ${customRowsHtml()}
             <div class="flex gap-2 pt-2">
               <button type="submit" ${owner.busy ? "disabled" : ""} class="v2-btn-solid flex-1">保存档案</button>
-              <button type="button" onclick="ownerOpenPetDetail('${h(pet.id)}')" class="v2-btn-outline px-4">返回</button>
+              <button type="button" onclick="ownerCancelPetEdit()" class="v2-btn-outline px-4">${fromHomeCare ? "取消" : "返回"}</button>
             </div>
           </form>
         </div>
@@ -670,16 +673,33 @@
     }
     renderCurrentPage();
   };
-  window.ownerStartPetEdit = (mode) => {
+  window.ownerStartPetEdit = (mode, opts = {}) => {
     const pet = activePet();
     owner.editingPetId = pet?.id || "";
+    owner.petEditDraft = null;
+    if (!opts.fromHomeCare) owner.careEditReturn = null;
     customDraftRows = pet ? customFieldsOf(pet.profile).map((x) => ({ ...x })) : [];
     activeModal = mode === "ai" ? "edit-ai" : "edit-manual";
-    if (activeModal === "edit-ai") owner.petAiDraft = savedDraftFor(owner.editingPetId);
+    if (activeModal === "edit-ai") {
+      owner.careEditReturn = null;
+      owner.petAiDraft = savedDraftFor(owner.editingPetId);
+    }
     owner.error = "";
     renderCurrentPage();
   };
-  window.ownerCancelPetEdit = () => { activeModal = "detail"; owner.error = ""; renderCurrentPage(); };
+  window.ownerCancelPetEdit = () => {
+    owner.error = "";
+    owner.petEditDraft = null;
+    if (owner.careEditReturn?.petId) {
+      activeModal = "";
+      owner.editingPetId = "";
+      if (typeof window.ownerResumeHomeCareReturn === "function") window.ownerResumeHomeCareReturn();
+      else renderCurrentPage();
+      return;
+    }
+    activeModal = "detail";
+    renderCurrentPage();
+  };
   window.ownerSetPetAiInput = (value) => { owner.petAiInput = value; };
   window.ownerSavePet = async (event) => {
     event.preventDefault();
@@ -687,26 +707,52 @@
     if (!pet || owner.busy) return;
     const form = new FormData(event.currentTarget);
     const value = (key) => String(form.get(key) || "").trim();
-    const name = value("name"), species = value("species");
-    if (!name || !species) { owner.error = "名字和种类不能为空"; renderCurrentPage(); return; }
+    const draft = {
+      petId: pet.id,
+      name: value("name"),
+      species: value("species"),
+      birthApprox: value("birthApprox"),
+      color: value("color"),
+      weight: value("weight"),
+      personality: value("personality"),
+      diet: value("diet"),
+      taboos: value("taboos"),
+      healthNotes: value("healthNotes"),
+      careNotes: value("careNotes"),
+    };
+    owner.petEditDraft = draft;
+    if (!draft.name || !draft.species) { owner.error = "名字和种类不能为空"; renderCurrentPage(); return; }
     const profile = { ...record(pet.profile) };
-    for (const key of ["color", "weight", "personality", "diet", "taboos", "healthNotes", "careNotes"]) profile[key] = value(key);
-    for (const [canonical, legacy] of Object.entries({ coatColor: "color", temperament: "personality", dietaryTaboo: "taboos", careReminders: "careNotes" })) profile[canonical] = value(legacy);
+    for (const key of ["color", "weight", "personality", "diet", "taboos", "healthNotes", "careNotes"]) profile[key] = draft[key];
+    for (const [canonical, legacy] of Object.entries({ coatColor: "color", temperament: "personality", dietaryTaboo: "taboos", careReminders: "careNotes" })) profile[canonical] = draft[legacy];
     profile.customFields = collectCustomFields();
     owner.busy = true;
+    renderCurrentPage();
     try {
       const result = await api(`/api/pets/${pathId(pet.id)}`, {
         method: "PATCH", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name, species, birthApprox: value("birthApprox"), profile }),
+        body: JSON.stringify({ name: draft.name, species: draft.species, birthApprox: draft.birthApprox, profile }),
       });
       updatePetInArchive(result.pet);
       const oIdx = owner.pets.findIndex((item) => item.id === pet.id);
       if (oIdx >= 0) owner.pets[oIdx] = result.pet;
-      activeModal = "detail"; owner.editingPetId = ""; owner.error = "";
+      owner.editingPetId = "";
+      owner.petEditDraft = null;
+      owner.error = "";
       if (typeof showToast === "function") showToast("档案已保存");
+      if (owner.careEditReturn?.petId === pet.id) {
+        activeModal = "";
+        if (typeof window.ownerResumeHomeCareReturn === "function") window.ownerResumeHomeCareReturn();
+        else renderCurrentPage();
+      } else {
+        activeModal = "detail";
+        renderCurrentPage();
+      }
+    } catch (cause) {
+      owner.error = cause instanceof Error ? cause.message : "保存档案失败";
+      activeModal = "edit-manual";
       renderCurrentPage();
-    } catch (cause) { owner.error = cause instanceof Error ? cause.message : "保存档案失败"; renderCurrentPage(); }
-    finally { owner.busy = false; renderCurrentPage(); }
+    } finally { owner.busy = false; renderCurrentPage(); }
   };
 
   window.ownerGeneratePetUpdate = async (event) => {
